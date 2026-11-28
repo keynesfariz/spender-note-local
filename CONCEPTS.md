@@ -10,7 +10,7 @@ Magic enrichment adds unmatched tag names to the transaction draft. Saving or co
 
 ## Magic enrichment
 
-An action that uses source emails to suggest transaction details and fills the form draft for review before saving.
+An action that uses source emails and each selected transaction's existing details to suggest updated fields and fills the form draft for review before saving.
 
 ## Combine
 

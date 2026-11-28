@@ -1,75 +1,120 @@
 ---
-title: SQLite table-rebuild migrations under Next.js goRoutes must use BEGIN IMMEDIATE and re-check DDL inside the lock
+title: SQLite table-rebuild migrations must serialize startup and disable foreign keys outside BEGIN IMMEDIATE
 date: 2026-11-23
+last_updated: 2026-11-28
 category: database-issues
 module: SQLite Startup Migrations
 problem_type: database_issue
 component: database
 symptoms:
-  - "Multiple Next.js goRoutes API processes boot concurrently on first page load and call OpenDatabase in parallel"
-  - "GORM DEFERRED transactions allow two processes to observe legacy sqlite_master DDL before either acquires SQLite's write lock"
-  - "Concurrent table-rebuild migrations race on CREATE TABLE *_new and DROP TABLE, failing startup with table-already-exists or SQLITE_BUSY errors"
-root_cause: concurrency
+  - "Multiple Next.js goRoutes API processes call OpenDatabase concurrently on startup and race on schema migrations"
+  - "Dropping a rebuilt parent table such as transactions while PRAGMA foreign_keys = ON cascade-deletes child rows in transaction_sources and transaction_tags and nulls transfer_requests.transaction_id"
+  - "Placing PRAGMA foreign_keys = OFF inside an active BEGIN IMMEDIATE transaction is silently ignored by SQLite"
+  - "Renaming the original parent table via ALTER TABLE ... RENAME TO *_old rewrites child foreign-key targets in sqlite_master to the temporary table name"
+root_cause: data_integrity
 resolution_type: migration
 severity: high
-tags: [sqlite, strict-tables, migrations, nextjs-goroutes, concurrency, gorm, go]
+tags: [sqlite, strict-tables, migrations, foreign-keys, golang-migrate, nextjs-goroutes, concurrency, go]
 ---
 
-# SQLite table-rebuild migrations under Next.js goRoutes must use BEGIN IMMEDIATE and re-check DDL inside the lock
+# SQLite table-rebuild migrations must serialize startup and disable foreign keys outside BEGIN IMMEDIATE
 
 ## Problem
-In PortSpenderNote, SQLite tables use `STRICT` with inline `CHECK` constraints (`internal/db/db.go`), which SQLite cannot alter in place with `ALTER TABLE`. Updating constraints (such as migrating `app_settings` from `gguf` to `openai_compatible` or adding `'syncing'` to `sync_runs.phase`) requires a table-rebuild migration (`CREATE TABLE *_new`, `INSERT ... SELECT`, `DROP TABLE`, `ALTER TABLE RENAME`). Under Next.js `experimental: { goRoutes: true }`, loading a page like `/settings` fires multiple parallel API route requests (`/api/settings`, `/api/senders`, `/api/gmail/status`, `/api/accounts`, `/api/sync`), each running in its own Go process and calling `db.OpenDatabase` on startup.
+
+In PortSpenderNote, SQLite tables use `STRICT` with inline `CHECK` constraints (`internal/db/migrations/`), which SQLite cannot modify in place with `ALTER TABLE` and therefore require a table-rebuild migration (`CREATE TABLE *_new`, `INSERT ... SELECT`, `DROP TABLE`, `ALTER TABLE RENAME`).
+
+Two hazards combine during startup migrations:
+
+1. **Multi-process startup contention:** Under Next.js `experimental: { goRoutes: true }`, loading a page fires concurrent API route requests, each running in its own Go process and calling `db.OpenDatabase` (`internal/db/db.go`).
+2. **Incoming foreign keys on parent tables:** Tables like `transactions` are referenced by child tables (`transaction_sources` and `transaction_tags` with `ON DELETE CASCADE`, and `transfer_requests` with `ON DELETE SET NULL` in `internal/db/migrations/000001_baseline.up.sql`). Rebuilding a referenced parent table without properly scoping `PRAGMA foreign_keys` either destroys child data or breaks child table definitions.
 
 ## Symptoms
-- Opening the app after a schema-constraint upgrade triggers parallel `OpenDatabase` -> `migrateSchema` calls across multiple Go route processes.
-- Using GORM's `gdb.Transaction(...)` (which opens a `DEFERRED` transaction) allows two processes to read `sqlite_master` concurrently, see the legacy DDL, and race when creating `*_new` or dropping the original table.
+
+- Concurrent `OpenDatabase` calls across Next.js Go route processes collide if migrations are not serialized before schema inspection and execution.
+- Executing `DROP TABLE transactions` during a rebuild while `PRAGMA foreign_keys = ON` cascade-deletes rows from `transaction_sources` and `transaction_tags` and sets `transfer_requests.transaction_id` to `NULL`.
+- Putting `PRAGMA foreign_keys = OFF` inside a migration script executed inside `BEGIN IMMEDIATE` or `sql.Tx` succeeds without error while SQLite silently ignores the pragma change.
+- Renaming the original parent table first (`ALTER TABLE transactions RENAME TO transactions_old`) in SQLite causes SQLite to rewrite child `REFERENCES transactions(id)` clauses to `transactions_old(id)`, leaving dangling foreign-key targets once `transactions_old` is dropped.
 
 ## What Didn't Work
-- **Wrapping the table rebuild in `gdb.Transaction(...)` with a pre-check outside the transaction:** `gdb.Transaction` starts a `DEFERRED` transaction that does not acquire SQLite's write lock until the first write statement. Two processes both pass the `sqlite_master` check and collide at `CREATE TABLE app_settings_new`.
-- **Trying to bind a raw `*sql.Conn` back into `gorm.Session{ConnPool: conn}`:** GORM's `gorm.Session` struct does not expose a `ConnPool` field, and `gdb.Statement.Context` can be `nil` during `OpenDatabase` initialization.
+
+- **GORM `DEFERRED` transactions (`gdb.Transaction(...)`) for table rebuilds:** `DEFERRED` transactions do not acquire SQLite's write lock until the first write, allowing concurrent route processes to inspect `sqlite_master` simultaneously and race on `*_new`.
+- **Putting `PRAGMA foreign_keys = OFF` or transaction control inside `.sql` migration files:** SQLite ignores `PRAGMA foreign_keys` inside any active transaction, and explicit `BEGIN`/`COMMIT` statements conflict with the driver's outer `BEGIN IMMEDIATE` transaction.
+- **Toggling `PRAGMA foreign_keys` on a pooled `*sql.DB` or before `ROLLBACK`:** Without pinning a dedicated `*sql.Conn`, pragmas can hit different connections; restoring `PRAGMA foreign_keys = ON` while the transaction is still active (before `ROLLBACK`) is likewise ignored, leaving the sole pooled writer connection (`SetMaxOpenConns(1)`) with foreign keys off.
+- **Renaming the old table (`ALTER TABLE transactions RENAME TO transactions_old`):** Rewrites child foreign-key references in `sqlite_master` to point at `transactions_old`.
+- **Running rebuild `.up.sql` / `.down.sql` scripts directly via `sqlite3` CLI:** Bypasses both `withMigrationLock` (`flock`) and `sqliteMigrateDriver.Run`'s outer `PRAGMA foreign_keys = OFF` lifecycle, risking `CASCADE` / `SET NULL` data loss if `foreign_keys = ON` is active.
 
 ## Solution
-Use `runImmediateMigration` in `internal/db/db.go` for any SQLite table-rebuild migration:
 
-1. Acquire a dedicated `*sql.Conn` from `sqlDB.Conn(context.Background())` and execute `BEGIN IMMEDIATE` to take SQLite's reserved write lock immediately (respecting `PRAGMA busy_timeout = 5000`).
-2. Re-read `sqlite_master` (`getTableCreateSQLConn`) *after* `BEGIN IMMEDIATE` succeeds so any process that waited on the lock observes the already-migrated schema and exits cleanly as a no-op.
-3. Run `DROP TABLE IF EXISTS <table>_new` before creating the replacement table, copy rows, drop the old table, rename, recreate indexes, and `COMMIT` (or `ROLLBACK` on any error).
+PortSpenderNote serializes startup migrations across processes with a file lock and executes each `golang-migrate` SQL script inside a single-connection driver (`sqliteMigrateDriver.Run`) that scopes `PRAGMA foreign_keys = OFF` strictly outside `BEGIN IMMEDIATE`:
+
+1. **Cross-process startup lock & single writer pool (`internal/db/db.go`):**
+   - `OpenDatabase` wraps file preparation, `PRAGMA` setup (`journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`), `sqlDB.SetMaxOpenConns(1)`, and `runMigrations` inside `withMigrationLock` (`syscall.Flock` `LOCK_EX` on `<dbPath>.migrate.lock` for file-backed databases).
+   - `runMigrations` loads embedded `internal/db/migrations/*.sql` via `iofs`, initializes `newSQLiteMigrateDriver(sqlDB)`, rejects unversioned legacy databases (`version < 1` when `app_settings` exists), and runs `m.Up()`.
+
+2. **Pinned connection & outside-tx `PRAGMA foreign_keys` lifecycle (`internal/db/migrate_driver.go`):**
+   - `sqliteMigrateDriver.Run` acquires a single dedicated `*sql.Conn` (`d.db.Conn(ctx)`).
+   - It executes `PRAGMA foreign_keys = OFF` **before** `BEGIN IMMEDIATE`, and registers `defer` cleanups in LIFO order: `defer conn.Close()`, then conditional `PRAGMA foreign_keys = ON` (`if !fkRestored`), then conditional `ROLLBACK` (`if !committed`). On any error before commit, `ROLLBACK` runs *first* (exiting the active transaction), then `PRAGMA foreign_keys = ON` restores enforcement on the connection, then `conn.Close()` returns it to the pool.
+   - Inside `BEGIN IMMEDIATE`, it executes the migration body, runs `PRAGMA foreign_key_check` (scanning and closing rows and returning an error if `fkViolations > 0`), runs `COMMIT`, and restores `PRAGMA foreign_keys = ON`.
 
 ```go
-func runImmediateMigration(gdb *gorm.DB, fn func(ctx context.Context, conn *sql.Conn) error) error {
-	sqlDB, err := gdb.DB()
-	if err != nil {
-		return err
-	}
-	ctx := context.Background()
-	conn, err := sqlDB.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
+// Abridged from internal/db/migrate_driver.go (sqliteMigrateDriver.Run)
+conn, err := d.db.Conn(ctx)
+defer conn.Close()
 
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return fmt.Errorf("begin immediate migration tx: %w", err)
+// Disable foreign keys outside the transaction because SQLite ignores PRAGMA foreign_keys inside an active tx.
+_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF")
+fkRestored := false
+defer func() {
+	if !fkRestored {
+		_, _ = conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON")
 	}
-	if err := fn(ctx, conn); err != nil {
-		_, _ = conn.ExecContext(ctx, "ROLLBACK")
-		return err
+}()
+
+_, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE")
+committed := false
+defer func() {
+	if !committed {
+		_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
 	}
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		_, _ = conn.ExecContext(ctx, "ROLLBACK")
-		return fmt.Errorf("commit migration tx: %w", err)
-	}
-	return nil
-}
+}()
+
+_, err = conn.ExecContext(ctx, string(body))
+rows, err := conn.QueryContext(ctx, "PRAGMA foreign_key_check")
+// Count rows, close rows, fail if fkViolations > 0 (triggers ROLLBACK -> PRAGMA foreign_keys = ON)
+
+_, err = conn.ExecContext(ctx, "COMMIT")
+committed = true
+_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = ON")
+fkRestored = true
 ```
 
+3. **`CREATE *_new` -> copy -> `DROP` -> `ALTER RENAME` SQL sequence (`internal/db/migrations/000002_remove_transaction_merchant.up.sql`):**
+   - `DROP TABLE IF EXISTS transactions_new;`
+   - `CREATE TABLE transactions_new (...) STRICT;` with updated columns and `CHECK` constraints
+   - `INSERT INTO transactions_new (...) SELECT ... FROM transactions;`
+   - `DROP TABLE transactions;`
+   - `ALTER TABLE transactions_new RENAME TO transactions;`
+   - Recreate all 6 indexes on `transactions` (and verify any triggers or views referencing the rebuilt table).
+
 ## Why This Works
-`BEGIN IMMEDIATE` serializes writers across separate OS processes via SQLite's file lock before any schema inspection runs. Combined with `busy_timeout(5000)` and the post-lock `sqlite_master` re-check, the first Go route process completes the atomic rebuild and commits while all concurrent route processes wait briefly, see the updated DDL inside their own lock, and no-op without touching `*_new`.
+
+- **Cross-process serialization:** `withMigrationLock` (`flock`) plus `BEGIN IMMEDIATE` and `PRAGMA busy_timeout = 5000` ensure only one Go route process runs pending `golang-migrate` versions while sibling processes wait cleanly and observe the updated `schema_migrations` version as a no-op (`migrate.ErrNoChange`).
+- **Connection-pinned FK suppression & clean rollback:** Because `PRAGMA foreign_keys` is connection-scoped and SQLite ignores changes to it inside a transaction in *both* directions (`OFF` and `ON`), pinning `*sql.Conn` and ordering LIFO defers (`ROLLBACK` before `PRAGMA foreign_keys = ON`) ensures foreign keys are off for `DROP TABLE` and reliably restored on `COMMIT` or `ROLLBACK`.
+- **Child FK preservation:** Because `DROP TABLE transactions` runs with foreign keys off, SQLite does not fire child `ON DELETE CASCADE` or `ON DELETE SET NULL` actions, and because the table is recreated as `transactions_new` and renamed to `transactions` (never `transactions RENAME TO transactions_old`), child schemas (`transaction_sources`, `transaction_tags`, `transfer_requests`) keep referencing `transactions(id)`.
+- **Atomic referential verification & caveats:** Running `PRAGMA foreign_key_check` before `COMMIT` catches orphaned child or parent references and rolls back the DDL and data copy atomically. Note two migration caveats: `golang-migrate` records `dirty = true` in `schema_migrations` outside `Run`'s transaction before running the SQL, so a failed migration rolls back schema/data cleanly while leaving `schema_migrations` marked dirty until resolved; and `.down.sql` rebuilds are lossy for dropped data (`000002_remove_transaction_merchant.down.sql` backfills `merchant` from `remark`).
 
 ## Prevention
-- Always route future SQLite `STRICT`/`CHECK` table-rebuild migrations in `internal/db/db.go` through `runImmediateMigration` with a double-checked `sqlite_master` guard inside the lock.
-- Add legacy-schema upgrade and idempotency tests in `internal/db/db_test.go` using a real temp file (not only `:memory:`) to verify reopen idempotency.
 
-## Related Issues
-- `internal/db/db.go` (`runImmediateMigration`, `migrateAppSettingsTable`, `migrateSyncRunsTable`)
-- `internal/db/db_test.go` (`TestOpenDatabase_MigratesLegacyGgufAppSettingsAndSyncRuns`)
+- Always run schema upgrades through embedded `golang-migrate` migrations (`runMigrations` / `sqliteMigrateDriver.Run`). Never pipe table-rebuild `.up.sql` or `.down.sql` scripts directly into `sqlite3` (which bypasses `<dbPath>.migrate.lock` and risks `PRAGMA foreign_keys = ON` cascades).
+- Keep `.up.sql` and `.down.sql` scripts free of `BEGIN`/`COMMIT`/`ROLLBACK` and `PRAGMA foreign_keys` statements; `sqliteMigrateDriver.Run` manages both around the script.
+- For every `STRICT`/`CHECK` parent-table rebuild, use `DROP TABLE IF EXISTS <table>_new` -> `CREATE TABLE <table>_new` -> `INSERT ... SELECT` -> `DROP TABLE <table>` -> `ALTER TABLE <table>_new RENAME TO <table>` -> recreate every index (and inspect `sqlite_master` for triggers or views referencing `<table>`, since `PRAGMA foreign_key_check` only validates FK rows). Never rename an existing parent table to `*_old`.
+- Add file-backed (`t.TempDir()`, not only `:memory:`) up, idempotent reopen, down, and failure-rollback tests in `internal/db/db_test.go` with populated child FK rows, asserting preserved child counts, empty `pragma_foreign_key_check`, recreated indexes, and `PRAGMA foreign_keys = 1` afterward (see `TestOpenDatabase_MigratesV1RemoveMerchantPreservingForeignKeysAndDown` and `TestSQLiteMigrateDriver_RollsBackAndRestoresForeignKeysOnFailure`).
+
+## Related
+
+- [Let SQLite backfill transactions finish after HTTP cancellation](sqlite-immediate-backfill-request-cancellation.md) — shared pinned-connection `BEGIN IMMEDIATE` and non-canceled context for `ROLLBACK` under `SetMaxOpenConns(1)`
+- [Database setup and flock migration lock](../../../internal/db/db.go)
+- [SQLite golang-migrate driver](../../../internal/db/migrate_driver.go)
+- [Transactions parent-table rebuild migration](../../../internal/db/migrations/000002_remove_transaction_merchant.up.sql)
+- [Transactions parent-table rebuild down migration](../../../internal/db/migrations/000002_remove_transaction_merchant.down.sql)
+- [Migration FK preservation and rollback tests](../../../internal/db/db_test.go)

@@ -129,7 +129,7 @@ func TestBuildEnrichmentPrompt_AndNormalizeEnrichedResult(t *testing.T) {
 				Subject:       "Card Charge IDR 75,000",
 				ReceivedAtUtc: "2026-11-23T05:15:00Z",
 				EffectiveRole: "card_charge",
-				CleanedText:   "Transaksi kartu sebesar IDR 75.000 di GOPAY*GOFOOD pada 23-11-2026 12:14:00 WIB",
+				CleanedText:   "Transaksi kartu sebesar IDR 75.000 di GOPAY*GOFOOD pada 23-11-26 12:14:00 WIB",
 			},
 			{
 				EmailID:       "e2",
@@ -138,6 +138,13 @@ func TestBuildEnrichmentPrompt_AndNormalizeEnrichedResult(t *testing.T) {
 				ReceivedAtUtc: "2026-11-23T05:48:00Z",
 				EffectiveRole: "receipt",
 				CleanedText:   "Sate Khas Senayan: 10x Sate Ayam, 1x Nasi Putih, 1x Es Teh Manis",
+			},
+		},
+		Transactions: []EnrichTransactionContext{
+			{
+				Remark:   "GOPAY*GOFOOD",
+				Category: "Other",
+				Tags:     []string{"Work"},
 			},
 		},
 		UserCountry:        &country,
@@ -149,19 +156,25 @@ func TestBuildEnrichmentPrompt_AndNormalizeEnrichedResult(t *testing.T) {
 	}
 
 	sysPrompt, userPrompt := BuildEnrichmentPrompt(input)
-	for _, want := range []string{"card_charge", "receipt", "merchant", "category", "tags", "note", "card_charge"} {
+	for _, want := range []string{"card_charge", "receipt", "remark", "category", "tags", "note", "current transaction details"} {
 		if !strings.Contains(strings.ToLower(sysPrompt), want) {
 			t.Fatalf("expected system prompt to contain %q, got:\n%s", want, sysPrompt)
 		}
 	}
-	for _, want := range []string{"Email 1", "Email 2", "alerts@bank.co.id", "GOPAY*GOFOOD", "Sate Khas Senayan", "Dining Out, Groceries, Other", "Work, Weekend", "User-Country: ID", "User-Timezone: Asia/Jakarta", "Default-Currency: IDR"} {
+	for _, want := range []string{"Email 1", "Email 2", "alerts@bank.co.id", "GOPAY*GOFOOD", "Sate Khas Senayan", "Dining Out, Groceries, Other", "Work, Weekend", "User-Country: ID", "User-Timezone: Asia/Jakarta", "Default-Currency: IDR", `"remark":"GOPAY*GOFOOD"`} {
 		if !strings.Contains(userPrompt, want) {
 			t.Fatalf("expected user prompt to contain %q, got:\n%s", want, userPrompt)
 		}
 	}
 
+	schema := BuildEnrichmentJSONSchema(input.Categories)
+	props := schema["properties"].(map[string]any)
+	if _, hasMerchant := props["merchant"]; hasMerchant {
+		t.Fatalf("expected enrichment schema to omit merchant property")
+	}
+
 	raw, cleaned, err := ParseAndValidateEnrichment(`{
-		"merchant": "  Sate Khas Senayan ",
+		"remark": "  Sate Khas Senayan ",
 		"category": "dining out",
 		"tags": ["Weekend", "GoFood"],
 		"note": " 10x Sate Ayam, Nasi Putih, Es Teh Manis via GoFood ",
@@ -176,8 +189,8 @@ func TestBuildEnrichmentPrompt_AndNormalizeEnrichedResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalize enrichment: %v", err)
 	}
-	if res.Merchant != "Sate Khas Senayan" {
-		t.Fatalf("expected trimmed merchant, got %q", res.Merchant)
+	if res.Remark != "Sate Khas Senayan" {
+		t.Fatalf("expected trimmed remark, got %q", res.Remark)
 	}
 	if res.Category != "Dining Out" {
 		t.Fatalf("expected canonical casing Dining Out, got %q", res.Category)
@@ -199,8 +212,8 @@ func TestNormalizeEnrichedResult_CoercesUnknownAndNullCategoryToOther(t *testing
 		Categories:   []string{"Dining", "Other"},
 	}
 	for _, jsonBody := range []string{
-		`{"merchant":"Corner Cafe","category":"Fast Food","tags":[],"note":null,"transaction_date":null,"transaction_time":null,"timezone_offset":null}`,
-		`{"merchant":"Corner Cafe","category":null,"tags":[],"note":null,"transaction_date":null,"transaction_time":null,"timezone_offset":null}`,
+		`{"remark":"Corner Cafe","category":"Fast Food","tags":[],"note":null,"transaction_date":null,"transaction_time":null,"timezone_offset":null}`,
+		`{"remark":"Corner Cafe","category":null,"tags":[],"note":null,"transaction_date":null,"transaction_time":null,"timezone_offset":null}`,
 	} {
 		raw, cleaned, err := ParseAndValidateEnrichment(jsonBody)
 		if err != nil {
@@ -226,7 +239,7 @@ func TestNormalizeEnrichedResult_DeduplicatesAndMatchesExistingTags(t *testing.T
 		Tags:         []string{"Work", "Weekend"},
 	}
 	raw, cleaned, err := ParseAndValidateEnrichment(`{
-		"merchant": "Noodle House",
+		"remark": "Noodle House",
 		"category": "Dining",
 		"tags": ["weekend", " GoFood ", "Weekend", "  ", "gofood"],
 		"note": null,
@@ -236,6 +249,9 @@ func TestNormalizeEnrichedResult_DeduplicatesAndMatchesExistingTags(t *testing.T
 	}`)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
+	}
+	if _, _, err := ParseAndValidateEnrichment(`{"remark":"   ","category":"Dining","tags":[],"note":null,"transaction_date":null,"transaction_time":null,"timezone_offset":null}`); !IsExtractionError(err) {
+		t.Fatalf("expected ExtractionError for blank remark, got %v", err)
 	}
 	res, err := NormalizeEnrichedResult(raw, cleaned, input)
 	if err != nil {
@@ -377,13 +393,13 @@ func TestNormalizeExtractedResult_NonTransactionDraftPreservationAndZeroFallback
 	}
 }
 
-func TestParseAndValidateEnrichment_RejectsInvalidOrMissingMerchant(t *testing.T) {
+func TestParseAndValidateEnrichment_RejectsInvalidOrMissingRemark(t *testing.T) {
 	for _, bad := range []string{
 		"",
 		"not json",
 		"{}",
-		`{"merchant":null,"category":"Other","tags":[]}`,
-		`{"merchant":"   ","category":"Other","tags":[]}`,
+		`{"remark":null,"category":"Other","tags":[]}`,
+		`{"remark":"   ","category":"Other","tags":[]}`,
 	} {
 		_, _, err := ParseAndValidateEnrichment(bad)
 		if !IsExtractionError(err) {

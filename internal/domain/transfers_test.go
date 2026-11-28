@@ -245,7 +245,7 @@ func TestReclassificationDistinguishesMetadataEditsFromCombinedAmounts(t *testin
 	}
 	first, second := add("first"), add("second")
 	combined, err := CombineTransactions(gdb, CombineTransactionsInput{
-		TransactionIDs: []string{first, second}, OccurredAtUtc: when, Category: strPtr(DefaultCategory), Merchant: "Combined",
+		TransactionIDs: []string{first, second}, OccurredAtUtc: when, Category: strPtr(DefaultCategory), Remark: "Combined",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -256,5 +256,58 @@ func TestReclassificationDistinguishesMetadataEditsFromCombinedAmounts(t *testin
 	}
 	if err := pay("second", detached); err == nil {
 		t.Fatal("a split source still represented by a combined amount was converted")
+	}
+}
+
+func TestConvertToTransfer_ResetsRemarkUserEditedToFalse(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	configureTestLocale(t, gdb, "Asia/Jakarta", "IDR")
+	when := "2026-11-23T08:00:00Z"
+	account := seedTestAccount(t, gdb, "source", "Funding", "IDR")
+	dest := seedTestAccount(t, gdb, "dest", "Receiving Card", "IDR")
+	seedTestEmail(t, gdb, "paid", 1795420800000, when)
+
+	ownerID, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: "paid", EmailKind: "card_charge", AmountMinor: 900000, Currency: "IDR",
+		OccurredAtUtc: when, MerchantRaw: "Paid", ResolvedAccountID: &account,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	editedRemark := "Manual Custom Title"
+	if _, err := UpdateTransaction(gdb, ownerID, UpdateTransactionInput{Remark: &editedRemark}); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := ApplyTransfers(gdb, TransferInput{Action: "record", Items: []TransferItemInput{{
+		EmailIDs: []string{"paid"}, ExpectedTransactionID: ownerID,
+		AccountID: account, DestinationAccountID: dest, AmountMinor: 900000, OccurredAtUtc: when,
+	}}})
+	if err != nil {
+		t.Fatalf("ApplyTransfers convert: %v", err)
+	}
+	if len(result.Items) != 1 || result.Items[0].RemarkUserEdited {
+		t.Fatalf("expected transfer conversion to reset remark_user_edited to false, got %+v", result.Items)
+	}
+	if result.Items[0].Remark != "Credit card payment" {
+		t.Fatalf("expected generated transfer remark, got %q", result.Items[0].Remark)
+	}
+
+	// Editing an already-existing transfer preserves a migrated/existing custom user-edited remark.
+	customTransferRemark := "Monthly Card Settlement"
+	if err := gdb.Model(&db.Transaction{}).Where("id = ?", result.Items[0].ID).Updates(map[string]any{
+		"remark":             customTransferRemark,
+		"remark_user_edited": true,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	edited, err := ApplyTransfers(gdb, TransferInput{Action: "record", Items: []TransferItemInput{{
+		ID: result.Items[0].ID, AccountID: account, DestinationAccountID: dest, AmountMinor: 950000, OccurredAtUtc: when,
+	}}})
+	if err != nil {
+		t.Fatalf("ApplyTransfers edit: %v", err)
+	}
+	if len(edited.Items) != 1 || edited.Items[0].Remark != customTransferRemark || !edited.Items[0].RemarkUserEdited {
+		t.Fatalf("expected transfer edit to preserve custom remark and provenance, got %+v", edited.Items)
 	}
 }

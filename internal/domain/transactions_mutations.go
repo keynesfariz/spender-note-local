@@ -14,7 +14,7 @@ type CreateManualTransactionInput struct {
 	Kind          string   `json:"kind"`
 	AmountMinor   int64    `json:"amount_minor"`
 	OccurredAtUtc string   `json:"occurred_at_utc"`
-	Merchant      string   `json:"merchant"`
+	Remark        string   `json:"remark"`
 	Category      *string  `json:"category"`
 	TagIDs        []string `json:"tag_ids"`
 	AccountID     *string  `json:"account_id"`
@@ -193,12 +193,12 @@ func CreateManualTransaction(gdb *gorm.DB, input CreateManualTransactionInput) (
 	if !IsValidUtcIsoSeconds(occurred) {
 		return nil, errors.New("Transaction date must be a valid UTC ISO-8601 timestamp.")
 	}
-	merchant := strings.TrimSpace(input.Merchant)
-	if kind == "income" && merchant == "" {
-		merchant = "Income"
+	remark := strings.TrimSpace(input.Remark)
+	if kind == "income" && remark == "" {
+		remark = "Income"
 	}
-	if merchant == "" {
-		return nil, errors.New("Merchant name is required.")
+	if remark == "" {
+		return nil, errors.New("Remark is required.")
 	}
 	category := DefaultCategory
 	if input.Category != nil && strings.TrimSpace(*input.Category) != "" {
@@ -243,7 +243,7 @@ func CreateManualTransaction(gdb *gorm.DB, input CreateManualTransactionInput) (
 			AmountMinor:    input.AmountMinor,
 			Currency:       currency,
 			OccurredAtUtc:  occurred,
-			Merchant:       merchant,
+			Remark:         remark,
 			CategoryID:     categoryID,
 			ManualOverride: 0,
 			Reviewed:       1,
@@ -274,7 +274,6 @@ type UpdateTransactionInput struct {
 	RemarkUserEdited       *bool    `json:"remark_user_edited"`
 	AmountMinor            *int64   `json:"amount_minor"`
 	OccurredAtUtc          *string  `json:"occurred_at_utc"`
-	Merchant               *string  `json:"merchant"`
 	Category               *string  `json:"category"`
 	HasTagIDs              bool     `json:"-"`
 	TagIDs                 []string `json:"tag_ids"`
@@ -315,17 +314,6 @@ func UpdateTransaction(gdb *gorm.DB, id string, patch UpdateTransactionInput) (*
 		}
 		if !IsValidUtcIsoSeconds(occurred) {
 			return errors.New("Transaction date must be a valid UTC ISO-8601 timestamp.")
-		}
-
-		merchant := current.Merchant
-		if patch.Merchant != nil {
-			merchant = strings.TrimSpace(*patch.Merchant)
-		}
-		if current.Kind == "income" && merchant == "" {
-			merchant = "Income"
-		}
-		if merchant == "" {
-			return errors.New("Merchant name is required.")
 		}
 
 		categoryID := current.CategoryID
@@ -383,7 +371,10 @@ func UpdateTransaction(gdb *gorm.DB, id string, patch UpdateTransactionInput) (*
 			}
 			nextCurrency = receivingCurrency
 		}
-		remark, remarkUserEdited := applyTransactionRemark(current, merchant, patch.Remark, patch.RemarkUserEdited)
+		remark, remarkUserEdited, err := applyTransactionRemark(current, patch.Remark, patch.RemarkUserEdited)
+		if err != nil {
+			return err
+		}
 		manualOverride := current.ManualOverride
 		if current.SourceType == "gmail" {
 			manualOverride = 1
@@ -395,7 +386,6 @@ func UpdateTransaction(gdb *gorm.DB, id string, patch UpdateTransactionInput) (*
 			"amount_minor":       amountMinor,
 			"currency":           nextCurrency,
 			"occurred_at_utc":    occurred,
-			"merchant":           merchant,
 			"remark":             remark,
 			"remark_user_edited": remarkUserEdited,
 			"category_id":        categoryID,
@@ -588,10 +578,9 @@ func DuplicateMergeTransactions(gdb *gorm.DB, keepID, dropID string) (*Transacti
 }
 
 type CombineTransactionsInput struct {
-	Remark           *string  `json:"remark"`
+	Remark           string   `json:"remark"`
 	RemarkUserEdited *bool    `json:"remark_user_edited"`
 	TransactionIDs   []string `json:"transactionIds"`
-	Merchant         string   `json:"merchant"`
 	Category         *string  `json:"category"`
 	HasTagIDs        bool     `json:"-"`
 	TagIDs           []string `json:"tag_ids"`
@@ -603,23 +592,24 @@ type CombineTransactionsInput struct {
 	Note             *string  `json:"note"`
 }
 
-// applyTransactionRemark keeps provenance on an unchanged title and clears it
-// when the user returns to the merchant fallback.
-func applyTransactionRemark(current db.Transaction, nextMerchant string, input *string, userEdited *bool) (*string, bool) {
+func applyTransactionRemark(current db.Transaction, input *string, userEdited *bool) (string, bool, error) {
 	if input == nil {
-		return current.Remark, current.RemarkUserEdited
+		return current.Remark, current.RemarkUserEdited, nil
 	}
 	remark := strings.TrimSpace(*input)
 	if remark == "" {
-		return nil, false
+		if current.Kind == "income" {
+			return "Income", false, nil
+		}
+		return "", false, errors.New("Remark is required.")
 	}
-	if current.Remark != nil && remark == *current.Remark {
-		return current.Remark, current.RemarkUserEdited
+	if userEdited != nil && !*userEdited {
+		return remark, false, nil
 	}
-	if current.Remark == nil && remark == strings.TrimSpace(nextMerchant) {
-		return nil, false
+	if remark == current.Remark {
+		return current.Remark, current.RemarkUserEdited, nil
 	}
-	return &remark, userEdited == nil || *userEdited
+	return remark, userEdited == nil || *userEdited, nil
 }
 
 func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*TransactionListItem, error) {
@@ -628,9 +618,9 @@ func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*Transac
 		return nil, errors.New("Combine transactions requires at least 2 distinct transactions.")
 	}
 
-	merchant := strings.TrimSpace(input.Merchant)
-	if merchant == "" && input.Remark == nil {
-		return nil, errors.New("Merchant name is required.")
+	remarkInput := strings.TrimSpace(input.Remark)
+	if remarkInput == "" {
+		return nil, errors.New("Remark is required.")
 	}
 	occurred := strings.TrimSpace(input.OccurredAtUtc)
 	if !IsValidUtcIsoSeconds(occurred) {
@@ -671,10 +661,10 @@ func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*Transac
 			totalAmount += row.AmountMinor
 		}
 
-		if merchant == "" {
-			merchant = survivor.Merchant
+		remark, remarkUserEdited, err := applyTransactionRemark(survivor, &remarkInput, input.RemarkUserEdited)
+		if err != nil {
+			return err
 		}
-		remark, remarkUserEdited := applyTransactionRemark(survivor, merchant, input.Remark, input.RemarkUserEdited)
 
 		accountID := baseAccountID
 		if input.HasAccountID {
@@ -738,7 +728,6 @@ func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*Transac
 			"account_id":              accountID,
 			"amount_minor":            totalAmount,
 			"occurred_at_utc":         occurred,
-			"merchant":                merchant,
 			"remark":                  remark,
 			"remark_user_edited":      remarkUserEdited,
 			"category_id":             categoryID,

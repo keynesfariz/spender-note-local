@@ -46,7 +46,7 @@ test("parseManualImportJson strips markdown fences, matches categories/tags case
           date: "2026-11-15",
           amount: 45000,
           kind: "expense",
-          merchant: "Kopi Kenangan",
+          remark: "Kopi Kenangan",
           category: "Dining Out",
           tags: ["Work", "invented-tag"],
           note: "Team coffee",
@@ -77,15 +77,17 @@ test("parseManualImportJson strips markdown fences, matches categories/tags case
 
 test("parseManualImportJson flags invalid rows while keeping valid rows selectable", () => {
   const payload = JSON.stringify([
-    { date: "2026-11-15", amount: 10000, kind: "expense", merchant: "A" },
-    { date: "2026-11-15", amount: 0, kind: "expense", merchant: "Bad Amount" },
+    { date: "2026-11-15", amount: 10000, kind: "expense", remark: "A" },
+    { date: "2026-11-15", amount: 0, kind: "expense", remark: "Bad Amount" },
     {
       date: "2026-11-15",
       amount: 20000,
       kind: "transfer",
-      merchant: "Bad Kind",
+      remark: "Bad Kind",
     },
-    { date: "2026-11-15", amount: 30000, kind: "income", merchant: "Salary" },
+    { date: "2026-11-15", amount: 30000, kind: "income", remark: "Salary" },
+    { date: "2026-11-15", amount: 15000, kind: "expense", merchant: "Legacy Alias" },
+    { date: "2026-11-15", amount: 25000, kind: "income" },
   ])
 
   const result = parseManualImportJson(payload, {
@@ -95,10 +97,14 @@ test("parseManualImportJson flags invalid rows while keeping valid rows selectab
     tags: ["work", "reimbursable"],
   })
   assert.equal(result.error, undefined)
-  assert.equal(result.rows.length, 4)
-  assert.equal(result.rows.filter((r) => r.valid).length, 2)
+  assert.equal(result.rows.length, 6)
+  assert.equal(result.rows.filter((r) => r.valid).length, 3)
   assert.equal(result.rows[1].valid, false)
   assert.equal(result.rows[2].valid, false)
+  assert.equal(result.rows[4].valid, false)
+  assert.match(result.rows[4].error ?? "", /Remark is required/)
+  assert.equal(result.rows[5].valid, true)
+  assert.equal(result.rows[5].remark, "Income")
 })
 
 test("parseManualImportJson returns a top-level error on invalid JSON syntax", () => {

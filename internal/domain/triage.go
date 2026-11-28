@@ -386,7 +386,7 @@ func admitPromotedTransactionInTx(
 	amountMinor int64,
 	currency string,
 	occurredAt string,
-	merchant string,
+	merchantRaw *string,
 	category string,
 	bankHint *string,
 	pmRaw *string,
@@ -415,13 +415,17 @@ func admitPromotedTransactionInTx(
 		}
 	}
 
+	rawMerchant := ""
+	if merchantRaw != nil {
+		rawMerchant = strings.TrimSpace(*merchantRaw)
+	}
 	txID, err = SaveExtractedTransactionInTx(tx, ExtractedTransactionInput{
 		EmailID:       emailID,
 		EmailKind:     effectiveRole,
 		AmountMinor:   amountMinor,
 		Currency:      currency,
 		OccurredAtUtc: occurredAt,
-		MerchantRaw:   merchant,
+		MerchantRaw:   rawMerchant,
 		Category:      category,
 
 		ReferenceCode:     refCode,
@@ -596,16 +600,6 @@ func ApplyTriageVerdict(gdb *gorm.DB, input ApplyTriageVerdictInput) (*TriageVer
 				occurredAt = strings.TrimSpace(*sib.OccurredAtUtc)
 			}
 			currency := strings.ToUpper(strings.TrimSpace(*sib.Currency))
-			merchant := ""
-			if sib.MerchantRaw != nil {
-				merchant = strings.TrimSpace(*sib.MerchantRaw)
-			}
-			if merchant == "" {
-				merchant = strings.TrimSpace(sib.Subject)
-			}
-			if merchant == "" {
-				merchant = "Unknown Merchant"
-			}
 			rawCat := ""
 			if sib.Category != nil {
 				rawCat = *sib.Category
@@ -615,7 +609,7 @@ func ApplyTriageVerdict(gdb *gorm.DB, input ApplyTriageVerdictInput) (*TriageVer
 
 			txID, createdProvID, saveErr := admitPromotedTransactionInTx(
 				tx, sib.EmailID, sib.SenderID, sib.FromAddress, effectiveRole,
-				*sib.AmountMinor, currency, occurredAt, merchant, category,
+				*sib.AmountMinor, currency, occurredAt, sib.MerchantRaw, category,
 				sib.BankAccountHint, sib.PaymentMethodRaw, sib.LlmAccountID, sib.AccountTypeGuess, sib.ReferenceCode, nowUtc,
 			)
 			if saveErr != nil {
@@ -1277,14 +1271,14 @@ func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*Pr
 		curRow := current[0]
 
 		var amountMinor int64
-		var currency, occurredAt, merchant, category, rawKind string
-		var bankHint, pmRaw, llmAcctID, acctTypeGuess, refCode *string
+		var currency, occurredAt, category, rawKind string
+		var merchantRaw, bankHint, pmRaw, llmAcctID, acctTypeGuess, refCode *string
 
 		if usedLlm {
 			amountMinor = extracted.AmountMinor
 			currency = strings.ToUpper(strings.TrimSpace(extracted.Currency))
 			occurredAt = extracted.OccurredAtUtc
-			merchant = extracted.MerchantRaw
+			merchantRaw = strPtrOrNil(extracted.MerchantRaw)
 			category = ResolveKnownCategory(tx, extracted.Category)
 			rawKind = extracted.EmailKind
 
@@ -1300,9 +1294,7 @@ func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*Pr
 			if curRow.OccurredAtUtc != nil && IsValidUtcIsoSeconds(strings.TrimSpace(*curRow.OccurredAtUtc)) {
 				occurredAt = strings.TrimSpace(*curRow.OccurredAtUtc)
 			}
-			if curRow.MerchantRaw != nil {
-				merchant = strings.TrimSpace(*curRow.MerchantRaw)
-			}
+			merchantRaw = curRow.MerchantRaw
 			rawCat := ""
 			if curRow.Category != nil {
 				rawCat = *curRow.Category
@@ -1317,19 +1309,9 @@ func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*Pr
 			refCode = curRow.ReferenceCode
 		}
 
-		if merchant == "" {
-			merchant = strings.TrimSpace(curRow.Subject)
-		}
-		if merchant == "" {
-			merchant = "Unknown Merchant"
-		}
 		effectiveRole := ResolveEffectiveEmailRole(curRow.SenderRoleHint, rawKind, bankHint)
 
 		if usedLlm {
-			var merchantRaw *string
-			if extracted.MerchantRaw != "" {
-				merchantRaw = &extracted.MerchantRaw
-			}
 			sig := DeriveEmailTemplateSignature(curRow.FromAddress, curRow.Subject, curRow.CleanedText)
 			promoted := "promoted"
 			if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
@@ -1368,7 +1350,7 @@ func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*Pr
 		var saveErr error
 		txID, _, saveErr = admitPromotedTransactionInTx(
 			tx, emailID, curRow.SenderID, curRow.FromAddress, effectiveRole,
-			amountMinor, currency, occurredAt, merchant, category,
+			amountMinor, currency, occurredAt, merchantRaw, category,
 			bankHint, pmRaw, llmAcctID, acctTypeGuess, refCode, nowUtc,
 		)
 		return saveErr

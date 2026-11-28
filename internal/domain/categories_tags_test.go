@@ -139,7 +139,7 @@ func TestCategories_DeleteReassignsTransactionsAndExtractions(t *testing.T) {
 		t.Fatalf("save tx1: %v", err)
 	}
 	tx2, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 20000, OccurredAtUtc: "2026-11-21T09:00:00Z", Merchant: "Board Games", Category: &catB.Name,
+		AmountMinor: 20000, OccurredAtUtc: "2026-11-21T09:00:00Z", Remark: "Board Games", Category: &catB.Name,
 	})
 	if err != nil {
 		t.Fatalf("create tx2: %v", err)
@@ -211,7 +211,7 @@ func TestTags_CRUDCaseInsensitiveUniquenessAndCascadeDelete(t *testing.T) {
 	tx, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   50000,
 		OccurredAtUtc: "2026-11-21T10:00:00Z",
-		Merchant:      "Flight",
+		Remark:        "Flight",
 	})
 	if err != nil {
 		t.Fatalf("create tx: %v", err)

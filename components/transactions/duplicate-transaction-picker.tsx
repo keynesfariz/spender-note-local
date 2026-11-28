@@ -42,9 +42,7 @@ export function DuplicateTransactionPicker({
             />
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="truncate font-medium">
-                  {tx.remark ?? tx.merchant}
-                </span>
+                <span className="truncate font-medium">{tx.remark}</span>
                 <span className="font-medium tabular-nums">
                   {formatMinorCurrency(tx.amount_minor, tx.currency)}
                 </span>

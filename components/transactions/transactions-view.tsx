@@ -627,7 +627,7 @@ export function TransactionsView() {
                 setTransferTargets(
                   selectedTransactions.map((transaction) => ({
                     transaction,
-                    title: transaction.remark ?? transaction.merchant,
+                    title: transaction.remark,
                   }))
                 )
               }

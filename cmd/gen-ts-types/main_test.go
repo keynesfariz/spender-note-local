@@ -87,7 +87,7 @@ func TestGenerateTypeScript_IncludesTransactionEnrichmentPreview(t *testing.T) {
 	generated := full[start : start+end]
 	for _, want := range []string{
 		"export interface TransactionEnrichmentPreview {",
-		"merchant: string",
+		"remark: string",
 		"category: string",
 		"note: string | null",
 		"occurred_at_utc: string | null",

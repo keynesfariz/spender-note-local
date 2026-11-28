@@ -33,7 +33,7 @@ export function ImportPreviewTable({
               />
             </th>
             <th className="px-3 py-2.5">Date</th>
-            <th className="px-3 py-2.5">Merchant</th>
+            <th className="px-3 py-2.5">Remark</th>
             <th className="px-3 py-2.5">Kind</th>
             <th className="px-3 py-2.5">Category &amp; Tags</th>
             <th className="px-3 py-2.5 text-right">Amount</th>

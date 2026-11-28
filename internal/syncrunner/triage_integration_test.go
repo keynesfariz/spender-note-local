@@ -679,7 +679,7 @@ func TestTriageIntegration_HistoricalGhostPromotionPreservesReconciledBalance(t 
 		AmountMinor:   10000,
 		Currency:      "IDR",
 		OccurredAtUtc: "2026-11-24T08:00:00Z",
-		Merchant:      "Post Rec Coffee",
+		Remark:        "Post Rec Coffee",
 		CategoryID:    "cat-dining-out",
 		Reviewed:      1,
 		CreatedAtUtc:  "2026-11-24T08:00:00Z",

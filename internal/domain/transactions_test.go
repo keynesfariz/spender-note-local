@@ -161,7 +161,7 @@ func TestCombineTransactions_SumsAmountsLocksOverrideTransfersEmailsAndMarksRevi
 	note := "Food + driver tip"
 	if _, err := CombineTransactions(gdb, CombineTransactionsInput{
 		TransactionIDs: []string{txFood, txOtherAcct},
-		Merchant:       "GrabFood",
+		Remark:         "GrabFood",
 		Category:       &cat,
 		OccurredAtUtc:  "2026-11-21T08:51:00Z",
 	}); err == nil {
@@ -170,7 +170,7 @@ func TestCombineTransactions_SumsAmountsLocksOverrideTransfersEmailsAndMarksRevi
 
 	combined, err := CombineTransactions(gdb, CombineTransactionsInput{
 		TransactionIDs: []string{txFood, txTip},
-		Merchant:       "GrabFood + Tip",
+		Remark:         "GrabFood + Tip",
 		Category:       &cat,
 		HasAccountID:   true,
 		AccountID:      &acctA,
@@ -216,7 +216,7 @@ func TestManualReviewTransitionsAndDateRangePagination(t *testing.T) {
 	manualTx, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   15000,
 		OccurredAtUtc: "2026-11-21T03:00:00Z",
-		Merchant:      "Manual Snack",
+		Remark:        "Manual Snack",
 		AccountID:     &acctA,
 	})
 	if err != nil {
@@ -257,8 +257,8 @@ func TestManualReviewTransitionsAndDateRangePagination(t *testing.T) {
 		t.Fatalf("expected totalInRange=4 unreviewedInRange=3, got %d and %d", page1.TotalInRangeCount, page1.UnreviewedInRangeCount)
 	}
 
-	newMerchant := "Shop 0 Edited"
-	updated, err := UpdateTransaction(gdb, txIDs[0], UpdateTransactionInput{Merchant: &newMerchant})
+	newRemark := "Shop 0 Edited"
+	updated, err := UpdateTransaction(gdb, txIDs[0], UpdateTransactionInput{Remark: &newRemark})
 	if err != nil {
 		t.Fatalf("UpdateTransaction: %v", err)
 	}
@@ -287,10 +287,10 @@ func TestManualReviewTransitionsAndDateRangePagination(t *testing.T) {
 	}
 
 	_, _ = CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 1000, OccurredAtUtc: "2026-11-20T16:59:59Z", Merchant: "Prev Day", AccountID: &acctA,
+		AmountMinor: 1000, OccurredAtUtc: "2026-11-20T16:59:59Z", Remark: "Prev Day", AccountID: &acctA,
 	})
 	_, _ = CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 1000, OccurredAtUtc: "2026-11-21T17:00:00Z", Merchant: "Next Day", AccountID: &acctA,
+		AmountMinor: 1000, OccurredAtUtc: "2026-11-21T17:00:00Z", Remark: "Next Day", AccountID: &acctA,
 	})
 	page2, err := ListTransactions(gdb, ListTransactionsParams{
 		StartDate: "2026-11-21",
@@ -334,7 +334,7 @@ func TestMergeEligibilityEdgeCases_CurrencyNullAccountAndManualWithGmail(t *test
 	}
 
 	manualSame, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 25000, OccurredAtUtc: "2026-11-21T08:50:00Z", Merchant: "Manual Store", AccountID: &acctA,
+		AmountMinor: 25000, OccurredAtUtc: "2026-11-21T08:50:00Z", Remark: "Manual Store", AccountID: &acctA,
 	})
 	if err != nil {
 		t.Fatalf("CreateManualTransaction: %v", err)
@@ -378,7 +378,7 @@ func TestDeleteTransactions_DeletesMixedBatchDismissesEmailsAndLeavesOthersIntac
 		t.Fatalf("save txKeep: %v", err)
 	}
 	txManual, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 10000, OccurredAtUtc: "2026-11-21T08:55:00Z", Merchant: "Cash Snack",
+		AmountMinor: 10000, OccurredAtUtc: "2026-11-21T08:55:00Z", Remark: "Cash Snack",
 	})
 	if err != nil {
 		t.Fatalf("create manual tx: %v", err)
@@ -507,7 +507,7 @@ func TestTransactions_MultiTagCreateUpdateClearAndFilter(t *testing.T) {
 	tx1, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   25000,
 		OccurredAtUtc: "2026-11-21T08:00:00Z",
-		Merchant:      "Tokyo Ramen",
+		Remark:        "Tokyo Ramen",
 		Category:      &catFood,
 		TagIDs:        []string{tagWork.ID, tagJapan.ID},
 	})
@@ -521,7 +521,7 @@ func TestTransactions_MultiTagCreateUpdateClearAndFilter(t *testing.T) {
 	tx2, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   15000,
 		OccurredAtUtc: "2026-11-21T09:00:00Z",
-		Merchant:      "Local Cafe",
+		Remark:        "Local Cafe",
 		Category:      &catFood,
 		TagIDs:        []string{tagSnack.ID},
 	})
@@ -542,9 +542,9 @@ func TestTransactions_MultiTagCreateUpdateClearAndFilter(t *testing.T) {
 		t.Fatalf("expected 2 hydrated tags on list item, got %+v", filtered.Items[0].Tags)
 	}
 
-	newMerchant := "Tokyo Ramen Updated"
+	newRemark := "Tokyo Ramen Updated"
 	unchangedTags, err := UpdateTransaction(gdb, tx1.ID, UpdateTransactionInput{
-		Merchant: &newMerchant,
+		Remark: &newRemark,
 	})
 	if err != nil {
 		t.Fatalf("UpdateTransaction without HasTagIDs: %v", err)
@@ -587,7 +587,7 @@ func TestTransactions_DuplicateMergeAndCombinePreserveTagUnion(t *testing.T) {
 	txA, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   50000,
 		OccurredAtUtc: "2026-11-21T08:00:00Z",
-		Merchant:      "Izakaya A",
+		Remark:        "Izakaya A",
 		AccountID:     &acctA,
 		TagIDs:        []string{tagJapan.ID, tagFood.ID},
 	})
@@ -597,7 +597,7 @@ func TestTransactions_DuplicateMergeAndCombinePreserveTagUnion(t *testing.T) {
 	txB, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   50000,
 		OccurredAtUtc: "2026-11-21T08:05:00Z",
-		Merchant:      "Izakaya B",
+		Remark:        "Izakaya B",
 		AccountID:     &acctA,
 		TagIDs:        []string{tagJapan.ID, tagReimb.ID},
 	})
@@ -616,14 +616,14 @@ func TestTransactions_DuplicateMergeAndCombinePreserveTagUnion(t *testing.T) {
 	txC, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   15000,
 		OccurredAtUtc: "2026-11-21T09:00:00Z",
-		Merchant:      "Dessert",
+		Remark:        "Dessert",
 		AccountID:     &acctA,
 		TagIDs:        []string{tagFood.ID},
 	})
 	txD, err2 := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   20000,
 		OccurredAtUtc: "2026-11-21T09:05:00Z",
-		Merchant:      "Tea",
+		Remark:        "Tea",
 		AccountID:     &acctA,
 		TagIDs:        []string{tagJapan.ID, tagReimb.ID},
 	})
@@ -633,7 +633,7 @@ func TestTransactions_DuplicateMergeAndCombinePreserveTagUnion(t *testing.T) {
 	cat := "Dining Out"
 	combined, err := CombineTransactions(gdb, CombineTransactionsInput{
 		TransactionIDs: []string{txC.ID, txD.ID},
-		Merchant:       "Izakaya Evening",
+		Remark:         "Izakaya Evening",
 		Category:       &cat,
 		OccurredAtUtc:  "2026-11-21T09:05:00Z",
 	})
@@ -752,7 +752,7 @@ func TestEnrichTransactionsFromSources_SynthesizesMultipleEmailsWithoutMutatingD
 		AmountMinor:   75000,
 		Currency:      "IDR",
 		OccurredAtUtc: "2026-11-23T05:14:00Z",
-		Merchant:      "GOPAY*GOFOOD",
+		Remark:        "GOPAY*GOFOOD",
 		CategoryID:    "cat-food",
 		CreatedAtUtc:  "2026-11-23T05:14:00Z",
 		UpdatedAtUtc:  "2026-11-23T05:14:00Z",
@@ -768,7 +768,7 @@ func TestEnrichTransactionsFromSources_SynthesizesMultipleEmailsWithoutMutatingD
 	for _, name := range []string{"historical-user", "historical-magic", "historical-category-edit"} {
 		if err := gdb.Create(&db.Transaction{
 			ID: name, SourceType: "gmail", AmountMinor: 1000, Currency: "IDR",
-			Merchant: "GoFood", CategoryID: "cat-food", ManualOverride: 1,
+			Remark: "GoFood", CategoryID: "cat-food", ManualOverride: 1,
 			OccurredAtUtc: "2026-11-22T05:00:00Z", CreatedAtUtc: "2026-11-22T05:00:00Z", UpdatedAtUtc: "2026-11-22T05:00:00Z",
 		}).Error; err != nil {
 			t.Fatal(err)
@@ -776,21 +776,20 @@ func TestEnrichTransactionsFromSources_SynthesizesMultipleEmailsWithoutMutatingD
 	}
 	oldRemark := "GoFood: Previous Restaurant"
 	saved, err := UpdateTransaction(gdb, "historical-user", UpdateTransactionInput{Remark: &oldRemark})
-	if err != nil || !saved.RemarkUserEdited || saved.Merchant != "GoFood" {
-		t.Fatalf("saving a remark should record its provenance and preserve the merchant: %+v, %v", saved, err)
+	if err != nil || !saved.RemarkUserEdited || saved.Remark != oldRemark {
+		t.Fatalf("saving a remark should record its provenance: %+v, %v", saved, err)
 	}
 	fallbackTitle := "GoFood"
 	unchanged, err := UpdateTransaction(gdb, "historical-category-edit", UpdateTransactionInput{Remark: &fallbackTitle})
-	if err != nil || unchanged.Remark != nil || unchanged.RemarkUserEdited {
-		t.Fatalf("saving the unchanged imported title should not create a remark example: %+v, %v", unchanged, err)
+	if err != nil || unchanged.Remark != fallbackTitle || unchanged.RemarkUserEdited {
+		t.Fatalf("saving the unchanged imported title should not mark remark user-edited: %+v, %v", unchanged, err)
 	}
-	normalizedMerchant, generated := "Actual Restaurant", false
+	normalizedTitle, generated := "GoFood Order", false
 	normalized, err := UpdateTransaction(gdb, "historical-category-edit", UpdateTransactionInput{
-		Merchant: &normalizedMerchant, Remark: &fallbackTitle, RemarkUserEdited: &generated,
+		Remark: &normalizedTitle, RemarkUserEdited: &generated,
 	})
-	if err != nil || normalized.Remark == nil || *normalized.Remark != fallbackTitle ||
-		normalized.RemarkUserEdited || normalized.Merchant != normalizedMerchant {
-		t.Fatalf("normalizing the merchant should retain the explicit displayed title: %+v, %v", normalized, err)
+	if err != nil || normalized.Remark != normalizedTitle || normalized.RemarkUserEdited {
+		t.Fatalf("saving a non-user-edited remark should clear remark_user_edited: %+v, %v", normalized, err)
 	}
 	magicRemark, magicEdited := "Magic title", false
 	if _, err := UpdateTransaction(gdb, "historical-magic", UpdateTransactionInput{Remark: &magicRemark, RemarkUserEdited: &magicEdited}); err != nil {
@@ -801,8 +800,7 @@ func TestEnrichTransactionsFromSources_SynthesizesMultipleEmailsWithoutMutatingD
 	startEnrichTestServer(t, gdb, func(userPrompt string) map[string]any {
 		capturedPrompt = userPrompt
 		return map[string]any{
-			"merchant":         "Sate Khas Senayan",
-			"remark":           "GoFood: [vendor]",
+			"remark":           "GoFood: Sate Khas Senayan",
 			"category":         "Street Food",
 			"tags":             []string{"weekend", "GoFood"},
 			"note":             "10x Sate Ayam, Nasi Putih, Es Teh Manis via GoFood",
@@ -827,9 +825,6 @@ func TestEnrichTransactionsFromSources_SynthesizesMultipleEmailsWithoutMutatingD
 	if preview.Remark != "GoFood: Sate Khas Senayan" {
 		t.Fatalf("expected the suggested remark, got %q", preview.Remark)
 	}
-	if preview.Merchant != "Sate Khas Senayan" {
-		t.Fatalf("expected merchant Sate Khas Senayan, got %q", preview.Merchant)
-	}
 	if preview.Category != "Other" {
 		t.Fatalf("expected unknown category coerced to Other, got %q", preview.Category)
 	}
@@ -852,7 +847,7 @@ func TestEnrichTransactionsFromSources_SynthesizesMultipleEmailsWithoutMutatingD
 	}
 	var persisted db.Transaction
 	gdb.Where("id = ?", txID).First(&persisted)
-	if persisted.Merchant != "GOPAY*GOFOOD" || persisted.CategoryID != "cat-food" || persisted.Note != nil || persisted.Remark != nil {
+	if persisted.Remark != "GOPAY*GOFOOD" || persisted.CategoryID != "cat-food" || persisted.Note != nil {
 		t.Fatalf("expected transaction row untouched by preview, got %+v", persisted)
 	}
 }
@@ -863,7 +858,7 @@ func TestEnrichTransactionsFromSources_UsesOnlyServiceWhenVendorIsMissing(t *tes
 	for _, id := range []string{"previous-order", "service-only-order"} {
 		if err := gdb.Create(&db.Transaction{
 			ID: id, SourceType: "gmail", AmountMinor: 45000, Currency: "IDR",
-			Merchant: "GrabFood", CategoryID: "cat-food", OccurredAtUtc: stamp,
+			Remark: "GrabFood", CategoryID: "cat-food", OccurredAtUtc: stamp,
 			CreatedAtUtc: stamp, UpdatedAtUtc: stamp,
 		}).Error; err != nil {
 			t.Fatal(err)
@@ -877,16 +872,15 @@ func TestEnrichTransactionsFromSources_UsesOnlyServiceWhenVendorIsMissing(t *tes
 		1000, stamp, "payments@grabfood.example", "GrabFood payment", "Your GrabFood payment was successful.", `{}`)
 
 	for _, tc := range []struct {
-		name     string
-		merchant string
-		remark   string
+		name   string
+		remark string
 	}{
-		{"copied placeholder", "GrabFood", "GrabFood: [vendor]"},
-		{"unsupported vendor", "Previous Restaurant", "GrabFood: Previous Restaurant"},
+		{"copied placeholder", "GrabFood: [vendor]"},
+		{"unsupported vendor", "GrabFood: Previous Restaurant"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			startEnrichTestServer(t, gdb, func(prompt string) map[string]any {
-				return map[string]any{"merchant": tc.merchant, "remark": tc.remark, "category": "Food"}
+				return map[string]any{"remark": tc.remark, "category": "Food"}
 			})
 
 			preview, err := EnrichTransactionsFromSources(gdb, context.Background(), []string{"service-only-order"})
@@ -914,7 +908,7 @@ func TestEnrichTransactionsFromSources_CardChargeTimestampAndSenderRoleHintPrece
 	txID := "tx-role-hint"
 	if err := gdb.Create(&db.Transaction{
 		ID: txID, SourceType: "gmail", AmountMinor: 50000, Currency: "IDR",
-		OccurredAtUtc: "2026-11-23T05:14:00Z", Merchant: "MERCHANT", CategoryID: "cat-food",
+		OccurredAtUtc: "2026-11-23T05:14:00Z", Remark: "MERCHANT", CategoryID: "cat-food",
 		CreatedAtUtc: "2026-11-23T05:14:00Z", UpdatedAtUtc: "2026-11-23T05:14:00Z",
 	}).Error; err != nil {
 		t.Fatalf("create tx: %v", err)
@@ -925,7 +919,7 @@ func TestEnrichTransactionsFromSources_CardChargeTimestampAndSenderRoleHintPrece
 
 	startEnrichTestServer(t, gdb, func(userPrompt string) map[string]any {
 		return map[string]any{
-			"merchant":         "Bakery",
+			"remark":           "Bakery",
 			"category":         "Food",
 			"tags":             []string{},
 			"note":             nil,
@@ -966,7 +960,7 @@ func TestEnrichTransactionsFromSources_MultipleTransactionsEarliestCardCharge(t 
 	for _, id := range ids {
 		if err := gdb.Create(&db.Transaction{
 			ID: id, SourceType: "gmail", AmountMinor: 25000, Currency: "IDR",
-			OccurredAtUtc: "2026-11-23T08:00:00Z", Merchant: id, CategoryID: "cat-food",
+			OccurredAtUtc: "2026-11-23T08:00:00Z", Remark: id, CategoryID: "cat-food",
 			CreatedAtUtc: "2026-11-23T08:00:00Z", UpdatedAtUtc: "2026-11-23T08:00:00Z",
 		}).Error; err != nil {
 			t.Fatalf("create %s: %v", id, err)
@@ -979,7 +973,7 @@ func TestEnrichTransactionsFromSources_MultipleTransactionsEarliestCardCharge(t 
 	startEnrichTestServer(t, gdb, func(userPrompt string) map[string]any {
 		capturedPrompt = userPrompt
 		return map[string]any{
-			"merchant":         "Merged Kitchen",
+			"remark":           "Merged Kitchen",
 			"category":         "Dining Out",
 			"tags":             []string{},
 			"note":             "Order + tip",
@@ -1006,7 +1000,7 @@ func TestEnrichTransactionsFromSources_MissingCardChargeTimeFallsBackToLlmOrNil(
 	txID := "tx-fallback-ts"
 	if err := gdb.Create(&db.Transaction{
 		ID: txID, SourceType: "gmail", AmountMinor: 40000, Currency: "IDR",
-		OccurredAtUtc: "2026-11-23T05:00:00Z", Merchant: "Cafe", CategoryID: "cat-food",
+		OccurredAtUtc: "2026-11-23T05:00:00Z", Remark: "Cafe", CategoryID: "cat-food",
 		CreatedAtUtc: "2026-11-23T05:00:00Z", UpdatedAtUtc: "2026-11-23T05:00:00Z",
 	}).Error; err != nil {
 		t.Fatalf("create tx: %v", err)
@@ -1017,7 +1011,7 @@ func TestEnrichTransactionsFromSources_MissingCardChargeTimeFallsBackToLlmOrNil(
 	var llmDate, llmTime any = "2026-11-23", "19:15"
 	startEnrichTestServer(t, gdb, func(string) map[string]any {
 		return map[string]any{
-			"merchant":         "Cafe Cozy",
+			"remark":           "Cafe Cozy",
 			"category":         "Dining Out",
 			"tags":             []string{},
 			"note":             nil,
@@ -1048,7 +1042,7 @@ func TestEnrichTransactionsFromSources_MissingCardChargeTimeFallsBackToLlmOrNil(
 func TestEnrichTransactionsFromSources_ValidationErrors(t *testing.T) {
 	gdb := openDomainTestDB(t)
 	manualTx, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 10000, OccurredAtUtc: "2026-11-23T05:00:00Z", Merchant: "Cash",
+		AmountMinor: 10000, OccurredAtUtc: "2026-11-23T05:00:00Z", Remark: "Cash",
 	})
 	if err != nil {
 		t.Fatalf("CreateManualTransaction: %v", err)
@@ -1084,7 +1078,7 @@ func TestUpdateAndCombineTransactions_AtomicTagNamesPersistence(t *testing.T) {
 	tagWork, _ := CreateTag(gdb, CreateTagInput{Name: "Work"})
 
 	tx1, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 20000, OccurredAtUtc: "2026-11-23T05:00:00Z", Merchant: "Lunch", AccountID: &acctA, TagIDs: []string{tagWork.ID},
+		AmountMinor: 20000, OccurredAtUtc: "2026-11-23T05:00:00Z", Remark: "Lunch", AccountID: &acctA, TagIDs: []string{tagWork.ID},
 	})
 	if err != nil {
 		t.Fatalf("create tx1: %v", err)
@@ -1119,9 +1113,9 @@ func TestUpdateAndCombineTransactions_AtomicTagNamesPersistence(t *testing.T) {
 		t.Fatalf("expected RollbackTag not to persist on transaction failure, got %d tags", len(allTagsAfterFail))
 	}
 
-	changedMerchant := "Changed Merchant"
+	changedRemark := "Changed Remark"
 	if _, err := UpdateTransaction(gdb, tx1.ID, UpdateTransactionInput{
-		Merchant:  &changedMerchant,
+		Remark:    &changedRemark,
 		HasTagIDs: true,
 		TagIDs:    []string{"missing-tag-id"},
 		TagNames:  []string{"RollbackTag"},
@@ -1136,8 +1130,8 @@ func TestUpdateAndCombineTransactions_AtomicTagNamesPersistence(t *testing.T) {
 	if err := gdb.Where("id = ?", tx1.ID).First(&afterTagFail).Error; err != nil {
 		t.Fatalf("reload tx1: %v", err)
 	}
-	if afterTagFail.Merchant != "Lunch" {
-		t.Fatalf("expected merchant update to roll back, got %q", afterTagFail.Merchant)
+	if afterTagFail.Remark != "Lunch" {
+		t.Fatalf("expected remark update to roll back, got %q", afterTagFail.Remark)
 	}
 
 	namesOnly, err := UpdateTransaction(gdb, tx1.ID, UpdateTransactionInput{TagNames: []string{"NamesOnly"}})
@@ -1155,11 +1149,11 @@ func TestUpdateAndCombineTransactions_AtomicTagNamesPersistence(t *testing.T) {
 	}
 
 	tx2, _ := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 10000, OccurredAtUtc: "2026-11-23T06:00:00Z", Merchant: "Drink", AccountID: &acctA, TagIDs: []string{tagWeekend.ID},
+		AmountMinor: 10000, OccurredAtUtc: "2026-11-23T06:00:00Z", Remark: "Drink", AccountID: &acctA, TagIDs: []string{tagWeekend.ID},
 	})
 	combined, err := CombineTransactions(gdb, CombineTransactionsInput{
 		TransactionIDs: []string{tx1.ID, tx2.ID},
-		Merchant:       "Lunch + Drink",
+		Remark:         "Lunch + Drink",
 		OccurredAtUtc:  "2026-11-23T05:00:00Z",
 		HasTagIDs:      true,
 		TagIDs:         []string{tagWork.ID},
@@ -1170,5 +1164,171 @@ func TestUpdateAndCombineTransactions_AtomicTagNamesPersistence(t *testing.T) {
 	}
 	if len(combined.Tags) != 3 || combined.Tags[0].Name != "SplitBill" || combined.Tags[1].Name != "Weekend" || combined.Tags[2].Name != "Work" {
 		t.Fatalf("expected combined tags [SplitBill, Weekend, Work], got %+v", combined.Tags)
+	}
+}
+
+func TestEnrichTransactionsFromSources_IncludesCurrentTransactionsAndMixedCombine(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	tagWork, _ := CreateTag(gdb, CreateTagInput{Name: "Work"})
+	tagTravel, _ := CreateTag(gdb, CreateTagInput{Name: "Travel"})
+
+	manualEarly, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor:   15000,
+		OccurredAtUtc: "2026-11-23T04:00:00Z",
+		Remark:        "Manual Parking",
+		TagIDs:        []string{tagWork.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gmailTxID := "tx-gmail-late"
+	if err := gdb.Create(&db.Transaction{
+		ID: gmailTxID, SourceType: "gmail", AmountMinor: 45000, Currency: "IDR",
+		OccurredAtUtc: "2026-11-23T06:00:00Z", Remark: "GoFood Nasi Padang", CategoryID: "cat-food",
+		CreatedAtUtc: "2026-11-23T06:00:00Z", UpdatedAtUtc: "2026-11-23T06:00:00Z",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Create(&db.TransactionTag{
+		TransactionID: gmailTxID, TagID: tagTravel.ID, CreatedAtUtc: "2026-11-23T06:00:00Z",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	seedRichSourceEmail(t, gdb, gmailTxID, "em-padang", "", "receipt", "receipt", 1000, "2026-11-23T06:00:00Z",
+		"receipts@gofood.co.id", "GoFood Order", "Sari Bundo Padang: 1x Rendang", `{}`)
+
+	var capturedPrompt string
+	startEnrichTestServer(t, gdb, func(userPrompt string) map[string]any {
+		capturedPrompt = userPrompt
+		return map[string]any{
+			"remark":   "GoFood: Sari Bundo + Parking",
+			"category": "Dining Out",
+			"tags":     []string{"Work", "Travel"},
+		}
+	})
+
+	preview, err := EnrichTransactionsFromSources(gdb, context.Background(), []string{manualEarly.ID, gmailTxID})
+	if err != nil {
+		t.Fatalf("EnrichTransactionsFromSources mixed combine: %v", err)
+	}
+	if preview.Remark != "GoFood: Sari Bundo + Parking" {
+		t.Fatalf("unexpected remark %q", preview.Remark)
+	}
+	idxLate := strings.Index(capturedPrompt, `"remark":"GoFood Nasi Padang"`)
+	idxEarly := strings.Index(capturedPrompt, `"remark":"Manual Parking"`)
+	if idxLate < 0 || idxEarly < 0 || idxLate > idxEarly {
+		t.Fatalf("expected Current-Transactions ordered newest first in prompt, got:\n%s", capturedPrompt)
+	}
+	if !strings.Contains(capturedPrompt, `"tags":["Travel"]`) || !strings.Contains(capturedPrompt, `"tags":["Work"]`) {
+		t.Fatalf("expected saved tags per transaction in Current-Transactions, got:\n%s", capturedPrompt)
+	}
+}
+
+func TestTransactionRemarkValidationAndIncomeDefaults(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctID := seedTestAccount(t, gdb, "acct-val", "Bank", "IDR")
+	blank := "   "
+
+	if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 10000, OccurredAtUtc: "2026-11-23T05:00:00Z", Remark: blank, AccountID: &acctID,
+	}); err == nil || err.Error() != "Remark is required." {
+		t.Fatalf("expected CreateManualTransaction to reject blank expense remark, got %v", err)
+	}
+
+	inc, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		Kind: "income", AmountMinor: 50000, OccurredAtUtc: "2026-11-23T05:00:00Z", Remark: blank, AccountID: &acctID,
+	})
+	if err != nil || inc.Remark != "Income" || inc.RemarkUserEdited {
+		t.Fatalf("expected blank income remark to default to Income (edited=false), got %+v, %v", inc, err)
+	}
+
+	exp, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 10000, OccurredAtUtc: "2026-11-23T06:00:00Z", Remark: "Coffee", AccountID: &acctID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpdateTransaction(gdb, exp.ID, UpdateTransactionInput{Remark: &blank}); err == nil || err.Error() != "Remark is required." {
+		t.Fatalf("expected UpdateTransaction to reject blank expense remark, got %v", err)
+	}
+
+	editedInc := "Client Bonus"
+	if _, err := UpdateTransaction(gdb, inc.ID, UpdateTransactionInput{Remark: &editedInc}); err != nil {
+		t.Fatal(err)
+	}
+	resetInc, err := UpdateTransaction(gdb, inc.ID, UpdateTransactionInput{Remark: &blank})
+	if err != nil || resetInc.Remark != "Income" || resetInc.RemarkUserEdited {
+		t.Fatalf("expected blank income update to reset to Income (edited=false), got %+v, %v", resetInc, err)
+	}
+
+	exp2, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 20000, OccurredAtUtc: "2026-11-23T07:00:00Z", Remark: "Snack", AccountID: &acctID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{exp.ID, exp2.ID},
+		Remark:         blank,
+		OccurredAtUtc:  "2026-11-23T07:00:00Z",
+	}); err == nil || err.Error() != "Remark is required." {
+		t.Fatalf("expected CombineTransactions to reject blank remark, got %v", err)
+	}
+}
+
+func TestEnrichTransactionsFromSources_ExampleLengthAndColonlessVendorRecovery(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	stamp := "2026-11-23T05:14:00Z"
+	seed := func(id, remark string, edited bool) {
+		t.Helper()
+		if err := gdb.Create(&db.Transaction{
+			ID: id, SourceType: "gmail", AmountMinor: 10000, Currency: "IDR",
+			Remark: remark, RemarkUserEdited: edited, CategoryID: "cat-food",
+			OccurredAtUtc: stamp, CreatedAtUtc: stamp, UpdatedAtUtc: stamp,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("hist-short", "AI", true)
+	seed("hist-plain", "Parking", true)
+	seed("target-plain", "PARKING CHARGE", false)
+	seedRichSourceEmail(t, gdb, "target-plain", "em-p", "", "receipt", "receipt", 1000, stamp,
+		"notify@mall.example", "Mall Parking Fee", "Paid AI and Parking at exit gate", `{}`)
+
+	var promptPlain string
+	startEnrichTestServer(t, gdb, func(userPrompt string) map[string]any {
+		promptPlain = userPrompt
+		return map[string]any{"remark": "Traveloka: [vendor]", "category": "Transport"}
+	})
+	collapsed, err := EnrichTransactionsFromSources(gdb, context.Background(), []string{"target-plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(promptPlain, `"Parking"`) {
+		t.Fatalf("expected >=3 char plain remark in Saved-Remark-Examples, got:\n%s", promptPlain)
+	}
+	if strings.Contains(promptPlain, `"AI"`) {
+		t.Fatalf("expected <3 char remark excluded from Saved-Remark-Examples, got:\n%s", promptPlain)
+	}
+	if collapsed.Remark != "Traveloka" {
+		t.Fatalf("expected literal [vendor] placeholder without learned service example to collapse to Traveloka, got %q", collapsed.Remark)
+	}
+
+	// Single matching "GoFood: [vendor]" example recovers colonless vendor remark evidenced in email.
+	seed("hist-gofood", "GoFood: Old Place", true)
+	seed("target-colonless", "GOPAY", false)
+	seedRichSourceEmail(t, gdb, "target-colonless", "em-g", "", "receipt", "receipt", 2000, stamp,
+		"orders@gofood.co.id", "GoFood order", "Delivered from Sate Khas Senayan", `{}`)
+
+	startEnrichTestServer(t, gdb, func(userPrompt string) map[string]any {
+		return map[string]any{"remark": "Sate Khas Senayan", "category": "Dining Out"}
+	})
+	recovered, err := EnrichTransactionsFromSources(gdb, context.Background(), []string{"target-colonless"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Remark != "GoFood: Sate Khas Senayan" {
+		t.Fatalf("expected colonless vendor remark to resolve to GoFood: Sate Khas Senayan, got %q", recovered.Remark)
 	}
 }

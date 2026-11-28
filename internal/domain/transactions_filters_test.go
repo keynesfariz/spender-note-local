@@ -20,7 +20,7 @@ func TestTransactions_FilterByCategoryOrTagNamedAll(t *testing.T) {
 	match, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   100,
 		OccurredAtUtc: "2026-11-21T08:00:00Z",
-		Merchant:      "Matching transaction",
+		Remark:        "Matching transaction",
 		Category:      &category.Name,
 		TagIDs:        []string{tag.ID},
 	})
@@ -30,7 +30,7 @@ func TestTransactions_FilterByCategoryOrTagNamedAll(t *testing.T) {
 	if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   200,
 		OccurredAtUtc: "2026-11-21T09:00:00Z",
-		Merchant:      "Other transaction",
+		Remark:        "Other transaction",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestListTransactions_LedgerRange(t *testing.T) {
 	now := time.Date(2026, 11, 25, 18, 0, 0, 0, time.UTC)
 	for _, timestamp := range []string{"2026-11-25T10:00:00Z", "2026-11-25T18:00:00Z"} {
 		if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-			AmountMinor: 100, OccurredAtUtc: timestamp, Merchant: "Test",
+			AmountMinor: 100, OccurredAtUtc: timestamp, Remark: "Test",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +94,7 @@ func TestListTransactions_LedgerRangeDST(t *testing.T) {
 	}
 	for _, stamp := range []string{"2026-03-08T04:59:59Z", "2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z"} {
 		if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-			AmountMinor: 100, OccurredAtUtc: stamp, Merchant: "DST example",
+			AmountMinor: 100, OccurredAtUtc: stamp, Remark: "DST example",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +116,7 @@ func TestListTransactions_LedgerRangeMissingMidnight(t *testing.T) {
 	}
 	now := time.Date(2026, 9, 6, 3, 30, 0, 0, time.UTC)
 	if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 100, OccurredAtUtc: "2026-09-06T03:59:59Z", Merchant: "Before skipped midnight",
+		AmountMinor: 100, OccurredAtUtc: "2026-09-06T03:59:59Z", Remark: "Before skipped midnight",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -171,15 +171,15 @@ func TestMonthlySpending_IncomeFiltersAndMonthlyCardPayments(t *testing.T) {
 		}
 	}
 
-	seed(db.Transaction{ID: "expense", AmountMinor: 1_000_000, Merchant: "Shared dinner", OccurredAtUtc: "2026-11-30T16:59:59Z"}, dinner.ID, extra.ID)
-	seed(db.Transaction{ID: "income", Kind: "income", AmountMinor: 750_000, OccurredAtUtc: "2026-11-30T16:59:59Z"}, dinner.ID)
+	seed(db.Transaction{ID: "expense", AmountMinor: 1_000_000, Remark: "Shared dinner", OccurredAtUtc: "2026-11-30T16:59:59Z"}, dinner.ID, extra.ID)
+	seed(db.Transaction{ID: "income", Kind: "income", AmountMinor: 750_000, Remark: "Income", OccurredAtUtc: "2026-11-30T16:59:59Z"}, dinner.ID)
 	cardAmount, foreignAmount := int64(900_000), int64(1000)
 	localCurrency, foreignCurrency := "IDR", "USD"
-	seed(db.Transaction{ID: "local-paid", Kind: "transfer", AmountMinor: cardAmount, DestinationAccountID: &card, DestinationAmountMinor: &cardAmount, DestinationCurrency: &localCurrency, OccurredAtUtc: "2026-11-25T10:00:00Z"}, dinner.ID)
-	seed(db.Transaction{ID: "foreign-paid", Kind: "transfer", AmountMinor: 200_000, DestinationAccountID: &foreignCard, DestinationAmountMinor: &foreignAmount, DestinationCurrency: &foreignCurrency, OccurredAtUtc: "2026-11-25T10:00:00Z"})
-	seed(db.Transaction{ID: "untagged-income", Kind: "income", AmountMinor: 500_000, OccurredAtUtc: "2026-11-30T16:59:59Z"})
-	seed(db.Transaction{ID: "next-month-income", Kind: "income", AmountMinor: 150_000, OccurredAtUtc: "2026-11-30T17:00:00Z"}, dinner.ID)
-	seed(db.Transaction{ID: "foreign-expense", AmountMinor: 100, Currency: "USD", OccurredAtUtc: "2026-11-27T10:00:00Z"}, dinner.ID)
+	seed(db.Transaction{ID: "local-paid", Kind: "transfer", AmountMinor: cardAmount, Remark: "Local transfer", DestinationAccountID: &card, DestinationAmountMinor: &cardAmount, DestinationCurrency: &localCurrency, OccurredAtUtc: "2026-11-25T10:00:00Z"}, dinner.ID)
+	seed(db.Transaction{ID: "foreign-paid", Kind: "transfer", AmountMinor: 200_000, Remark: "Foreign transfer", DestinationAccountID: &foreignCard, DestinationAmountMinor: &foreignAmount, DestinationCurrency: &foreignCurrency, OccurredAtUtc: "2026-11-25T10:00:00Z"})
+	seed(db.Transaction{ID: "untagged-income", Kind: "income", AmountMinor: 500_000, Remark: "Income", OccurredAtUtc: "2026-11-30T16:59:59Z"})
+	seed(db.Transaction{ID: "next-month-income", Kind: "income", AmountMinor: 150_000, Remark: "Income", OccurredAtUtc: "2026-11-30T17:00:00Z"}, dinner.ID)
+	seed(db.Transaction{ID: "foreign-expense", AmountMinor: 100, Currency: "USD", Remark: "Foreign expense", OccurredAtUtc: "2026-11-27T10:00:00Z"}, dinner.ID)
 	for _, tc := range []struct {
 		name, month, category, tag                                              string
 		expenses, income, net, payments, foreignEntries, foreignPayments, count int64
@@ -203,6 +203,12 @@ func TestMonthlySpending_IncomeFiltersAndMonthlyCardPayments(t *testing.T) {
 			if tc.expenses > 0 && (len(s.ByCategory) != 1 || s.ByCategory[0].TotalMinor != tc.expenses || s.ByCategory[0].Count != 1) {
 				t.Fatalf("expense breakdown must exclude income and count tagged expense once: %+v", s.ByCategory)
 			}
+			if tc.expenses > 0 && len(s.ByTag) != 2 {
+				t.Fatalf("byTag must exclude income, transfers, and foreign expenses: %+v", s.ByTag)
+			}
+			if tc.expenses == 0 && len(s.ByTag) != 0 {
+				t.Fatalf("byTag must be empty when no local expenses exist: %+v", s.ByTag)
+			}
 		})
 	}
 }
@@ -214,7 +220,7 @@ func TestListTransactions_TransferKindMatchesEitherAccount(t *testing.T) {
 	unrelated := seedTestAccount(t, gdb, "unrelated-account", "Unrelated account", "IDR")
 	timestamp, toPosting := "2026-11-22T10:00:00Z", "2026-11-22T11:00:00Z"
 	row, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 100_000, OccurredAtUtc: timestamp, Merchant: "Transfer", AccountID: &from,
+		AmountMinor: 100_000, OccurredAtUtc: timestamp, Remark: "Transfer", AccountID: &from,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +232,7 @@ func TestListTransactions_TransferKindMatchesEitherAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 100_000, OccurredAtUtc: timestamp, Merchant: "Expense", AccountID: &from,
+		AmountMinor: 100_000, OccurredAtUtc: timestamp, Remark: "Expense", AccountID: &from,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +272,7 @@ func TestListTransactions_SourceTypeFilter(t *testing.T) {
 	manualReviewed, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor:   15000,
 		OccurredAtUtc: "2026-11-20T05:00:00Z",
-		Merchant:      "Manual Cafe",
+		Remark:        "Manual Cafe",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +289,7 @@ func TestListTransactions_SourceTypeFilter(t *testing.T) {
 		AmountMinor:   25000,
 		Currency:      "IDR",
 		OccurredAtUtc: "2026-11-20T06:00:00Z",
-		Merchant:      "Gmail Store",
+		Remark:        "Gmail Store",
 		CategoryID:    catID,
 		Reviewed:      0,
 		CreatedAtUtc:  nowUtc,
@@ -296,7 +302,7 @@ func TestListTransactions_SourceTypeFilter(t *testing.T) {
 		AmountMinor:   35000,
 		Currency:      "IDR",
 		OccurredAtUtc: "2026-11-20T07:00:00Z",
-		Merchant:      "Imported Cafe",
+		Remark:        "Imported Cafe",
 		CategoryID:    catID,
 		Reviewed:      0,
 		CreatedAtUtc:  nowUtc,
@@ -342,10 +348,10 @@ func TestListTransactions_FiltersDestinationAccountTypeBeforePagination(t *testi
 		t.Fatal(err)
 	}
 
-	seedTransfer := func(merchant, timestamp, from, to string) string {
+	seedTransfer := func(remark, timestamp, from, to string) string {
 		t.Helper()
 		row, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-			AmountMinor: 100_000, OccurredAtUtc: timestamp, Merchant: merchant, AccountID: &from,
+			AmountMinor: 100_000, OccurredAtUtc: timestamp, Remark: remark, AccountID: &from,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -387,5 +393,146 @@ func TestListTransactions_FiltersDestinationAccountTypeBeforePagination(t *testi
 			t.Fatalf("destination type %q page %d expected count %d and item %q: %+v",
 				tc.destinationType, tc.page, tc.wantCount, tc.wantID, result)
 		}
+	}
+}
+
+func TestMonthlySpending_ByTagMultiTagUntaggedAndNoCap(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	configureTestLocale(t, gdb, "Asia/Jakarta", "IDR")
+	catFood := "Food"
+
+	// Create 11 regular tags plus a user tag literally named "Untagged" (12 tags total).
+	tagNames := []string{
+		"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot",
+		"Golf", "Hotel", "India", "Juliet", "Kilo", "Untagged",
+	}
+	tags := make([]*TagSummary, len(tagNames))
+	for i, name := range tagNames {
+		tg, err := CreateTag(gdb, CreateTagInput{Name: name})
+		if err != nil {
+			t.Fatalf("CreateTag %q: %v", name, err)
+		}
+		tags[i] = tg
+	}
+
+	// Single multi-tag expense attached to all 12 tags counts full amount under each tag.
+	allTagIDs := make([]string, len(tags))
+	for i, tg := range tags {
+		allTagIDs[i] = tg.ID
+	}
+	if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor:   500_000,
+		OccurredAtUtc: "2026-11-10T05:00:00Z",
+		Remark:        "Team offsite",
+		Category:      &catFood,
+		TagIDs:        allTagIDs,
+	}); err != nil {
+		t.Fatalf("create multi-tag tx: %v", err)
+	}
+
+	// Second expense on Alpha only to verify ordering and distinct totals.
+	if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor:   200_000,
+		OccurredAtUtc: "2026-11-11T05:00:00Z",
+		Remark:        "Alpha extra",
+		Category:      &catFood,
+		TagIDs:        []string{tags[0].ID},
+	}); err != nil {
+		t.Fatalf("create Alpha extra tx: %v", err)
+	}
+
+	// Untagged expense should produce synthetic key="untagged", label="Untagged", distinct from user tag.
+	if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor:   150_000,
+		OccurredAtUtc: "2026-11-12T05:00:00Z",
+		Remark:        "Loose cash",
+		Category:      &catFood,
+	}); err != nil {
+		t.Fatalf("create untagged tx: %v", err)
+	}
+
+	unfiltered, err := GetFilteredMonthlySpendingSummary(gdb, "2026-11", "", "")
+	if err != nil {
+		t.Fatalf("GetFilteredMonthlySpendingSummary: %v", err)
+	}
+	if unfiltered.TotalSpentMinor != 850_000 {
+		t.Fatalf("TotalSpentMinor = %d, want 850000", unfiltered.TotalSpentMinor)
+	}
+	if len(unfiltered.ByTag) != 13 {
+		t.Fatalf("expected all 12 user tags + synthetic Untagged without a top-10 cap, got %d: %+v", len(unfiltered.ByTag), unfiltered.ByTag)
+	}
+	if unfiltered.ByTag[0].Key != tags[0].ID || unfiltered.ByTag[0].Label != "Alpha" ||
+		unfiltered.ByTag[0].TotalMinor != 700_000 || unfiltered.ByTag[0].Count != 2 {
+		t.Fatalf("unexpected top tag row: %+v", unfiltered.ByTag[0])
+	}
+
+	var syntheticCount, userUntaggedCount int
+	for _, row := range unfiltered.ByTag {
+		if row.Key == "untagged" {
+			syntheticCount++
+			if row.Label != "Untagged" || row.TotalMinor != 150_000 || row.Count != 1 {
+				t.Fatalf("unexpected synthetic untagged row: %+v", row)
+			}
+		}
+		if row.Key == tags[11].ID {
+			userUntaggedCount++
+			if row.Label != "Untagged" || row.TotalMinor != 500_000 || row.Count != 1 {
+				t.Fatalf("unexpected user Untagged tag row: %+v", row)
+			}
+		}
+	}
+	if syntheticCount != 1 || userUntaggedCount != 1 {
+		t.Fatalf("expected 1 synthetic and 1 user Untagged row, got synthetic=%d user=%d", syntheticCount, userUntaggedCount)
+	}
+
+	// Tag filter retains matching expenses; header stays non-duplicated while byTag stays aligned.
+	byAlpha, err := GetFilteredMonthlySpendingSummary(gdb, "2026-11", catFood, tags[0].ID)
+	if err != nil {
+		t.Fatalf("filtered summary: %v", err)
+	}
+	if byAlpha.TotalSpentMinor != 700_000 {
+		t.Fatalf("filtered TotalSpentMinor = %d, want 700000", byAlpha.TotalSpentMinor)
+	}
+	for _, row := range byAlpha.ByTag {
+		if row.Key == "untagged" {
+			t.Fatalf("filtered by real tag should exclude synthetic untagged row: %+v", row)
+		}
+	}
+}
+
+func TestListTransactions_SearchMatchesRemarkAndNote(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acct := seedTestAccount(t, gdb, "acct-search", "Card", "IDR")
+	seedTestEmail(t, gdb, "em-search", 1795251000000, "2026-11-21T08:50:00Z")
+	extractedID, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: "em-search", EmailKind: "receipt", AmountMinor: 10000, Currency: "IDR",
+		OccurredAtUtc: "2026-11-21T08:50:00Z", MerchantRaw: "HiddenRawMerchant", Category: "Food", ResolvedAccountID: &acct,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	editedRemark := "Friendly Cafe"
+	noteMatch := "Team reimbursement note"
+	if _, err := UpdateTransaction(gdb, extractedID, UpdateTransactionInput{Remark: &editedRemark, HasNote: true, Note: &noteMatch}); err != nil {
+		t.Fatal(err)
+	}
+	other, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 5000, OccurredAtUtc: "2026-11-21T09:00:00Z", Remark: "Bookstore", AccountID: &acct,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	byRemark, err := ListTransactions(gdb, ListTransactionsParams{Search: "friendly", LedgerRange: "all"})
+	if err != nil || len(byRemark.Items) != 1 || byRemark.Items[0].ID != extractedID {
+		t.Fatalf("expected Search on remark to match extractedID (%v), got %+v", err, byRemark)
+	}
+	byNote, err := ListTransactions(gdb, ListTransactionsParams{Search: "reimbursement", LedgerRange: "all"})
+	if err != nil || len(byNote.Items) != 1 || byNote.Items[0].ID != extractedID {
+		t.Fatalf("expected Search on note to match extractedID (%v), got %+v", err, byNote)
+	}
+	byRawMerchant, err := ListTransactions(gdb, ListTransactionsParams{Search: "HiddenRawMerchant", LedgerRange: "all"})
+	if err != nil || len(byRawMerchant.Items) != 0 {
+		t.Fatalf("expected Search not to match unreferenced email_extractions.merchant_raw (other=%s), got %+v", other.ID, byRawMerchant)
 	}
 }

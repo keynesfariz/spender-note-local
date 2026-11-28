@@ -214,7 +214,7 @@ func TestClient_EnrichTransaction_JsonSchemaAnd400Fallback(t *testing.T) {
 			"choices": []map[string]any{
 				{
 					"message": map[string]any{
-						"content": "<think>checking emails</think>```json\n{\"merchant\":\"Sate Khas Senayan\",\"category\":\"Invented Category\",\"tags\":[\"weekend\",\"GoFood\",\"Weekend\"],\"note\":\"10x Sate Ayam via GoFood\",\"transaction_date\":\"2026-11-23\",\"transaction_time\":\"19:15\",\"timezone_offset\":null}\n```",
+						"content": "<think>checking emails</think>```json\n{\"remark\":\"Sate Khas Senayan\",\"category\":\"Invented Category\",\"tags\":[\"weekend\",\"GoFood\",\"Weekend\"],\"note\":\"10x Sate Ayam via GoFood\",\"transaction_date\":\"2026-11-23\",\"transaction_time\":\"19:15\",\"timezone_offset\":null}\n```",
 					},
 				},
 			},
@@ -250,8 +250,8 @@ func TestClient_EnrichTransaction_JsonSchemaAnd400Fallback(t *testing.T) {
 	if !seenCachePrompt || seenSchemaName != "transaction_enrichment" {
 		t.Fatalf("expected cache_prompt=true and schema name transaction_enrichment, got cache=%v name=%q", seenCachePrompt, seenSchemaName)
 	}
-	if res.Merchant != "Sate Khas Senayan" {
-		t.Fatalf("expected concise merchant, got %q", res.Merchant)
+	if res.Remark != "Sate Khas Senayan" {
+		t.Fatalf("expected concise remark, got %q", res.Remark)
 	}
 	if res.Category != "Other" {
 		t.Fatalf("expected unknown category coerced to Other, got %q", res.Category)

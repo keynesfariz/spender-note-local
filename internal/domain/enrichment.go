@@ -19,7 +19,6 @@ type EnrichTransactionsInput struct {
 
 type TransactionEnrichmentPreview struct {
 	Remark        string               `json:"remark"`
-	Merchant      string               `json:"merchant"`
 	Category      string               `json:"category"`
 	Note          *string              `json:"note"`
 	OccurredAtUtc *string              `json:"occurred_at_utc"`
@@ -143,21 +142,29 @@ const remarkVendorPlaceholder = "[vendor]"
 func findRemarkExamples(gdb *gorm.DB, ids []string, sources []enrichSourceRow) ([]string, error) {
 	var evidence strings.Builder
 	for _, source := range sources {
-		evidence.WriteString(source.FromAddress + "\n" + source.Subject + "\n" + source.CleanedText + "\n")
+		evidence.WriteString(source.FromAddress)
+		evidence.WriteByte('\n')
+		evidence.WriteString(source.Subject)
+		evidence.WriteByte('\n')
+		evidence.WriteString(source.CleanedText)
+		evidence.WriteByte('\n')
 	}
 
 	var examples []string
 	err := gdb.Raw(`
 		SELECT remark
 		FROM transactions
-		WHERE remark_user_edited = 1 AND remark IS NOT NULL AND trim(remark) <> ''
+		WHERE remark_user_edited = 1 AND trim(remark) <> ''
 		  AND id NOT IN ?
-		  AND instr(lower(?), lower(trim(CASE
+		  AND length(trim(CASE
 		        WHEN instr(remark, ': ') > 1 THEN substr(remark, 1, instr(remark, ': ') - 1)
-		        ELSE merchant END))) > 0
+		        ELSE remark END)) >= 3
+		  AND instr(?, lower(trim(CASE
+		        WHEN instr(remark, ': ') > 1 THEN substr(remark, 1, instr(remark, ': ') - 1)
+		        ELSE remark END))) > 0
 		GROUP BY remark COLLATE NOCASE
 		ORDER BY MAX(updated_at_utc) DESC, remark COLLATE NOCASE
-		LIMIT 6`, ids, evidence.String()).Scan(&examples).Error
+		LIMIT 6`, ids, strings.ToLower(evidence.String())).Scan(&examples).Error
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +178,7 @@ func findRemarkExamples(gdb *gorm.DB, ids []string, sources []enrichSourceRow) (
 
 // A learned delivery format can only use a vendor named by the current emails.
 func resolveEnrichedRemark(result *llm.EnrichResult, examples []string, sources []enrichSourceRow) string {
-	proposedService, proposedVendor, _ := strings.Cut(result.Remark, ": ")
+	proposedService, proposedVendor, hasColon := strings.Cut(result.Remark, ": ")
 	services := make(map[string]string)
 	for _, example := range examples {
 		service, vendor, _ := strings.Cut(example, ": ")
@@ -192,14 +199,13 @@ func resolveEnrichedRemark(result *llm.EnrichResult, examples []string, sources 
 		return result.Remark
 	}
 
-	if !strings.EqualFold(proposedService, service) {
+	if !hasColon {
+		proposedVendor = result.Remark
+	} else if !strings.EqualFold(proposedService, service) {
 		proposedVendor = ""
 	}
-	for _, name := range []string{proposedVendor, result.Merchant} {
-		vendor := strings.TrimSpace(name)
-		if vendor == "" || strings.EqualFold(vendor, service) || strings.EqualFold(vendor, remarkVendorPlaceholder) {
-			continue
-		}
+	vendor := strings.TrimSpace(proposedVendor)
+	if vendor != "" && !strings.EqualFold(vendor, service) && !strings.EqualFold(vendor, remarkVendorPlaceholder) {
 		for _, source := range sources {
 			if strings.Contains(strings.ToLower(source.Subject+" "+source.CleanedText), strings.ToLower(vendor)) {
 				return service + ": " + vendor
@@ -215,11 +221,21 @@ func EnrichTransactionsFromSources(gdb *gorm.DB, ctx context.Context, transactio
 		return nil, &ValidationError{Message: "Select at least one transaction to enrich."}
 	}
 
-	var txCount int64
-	if err := gdb.Model(&db.Transaction{}).Where("id IN ?", ids).Count(&txCount).Error; err != nil {
+	type enrichTxRow struct {
+		ID       string `gorm:"column:id"`
+		Remark   string `gorm:"column:remark"`
+		Category string `gorm:"column:category"`
+	}
+	var txRows []enrichTxRow
+	if err := gdb.Raw(`
+		SELECT t.id, t.remark, c.name AS category
+		FROM transactions t
+		JOIN categories c ON c.id = t.category_id
+		WHERE t.id IN ?
+		ORDER BY t.occurred_at_utc DESC, t.id ASC`, ids).Scan(&txRows).Error; err != nil {
 		return nil, err
 	}
-	if int(txCount) != len(ids) {
+	if len(txRows) != len(ids) {
 		return nil, &ValidationError{Message: "One or more selected transactions no longer exist."}
 	}
 
@@ -274,6 +290,24 @@ func EnrichTransactionsFromSources(gdb *gorm.DB, ctx context.Context, transactio
 		return nil, &ValidationError{Message: "No source emails are attached to the selected transactions."}
 	}
 
+	tagsByTx, err := loadTransactionTagsByTxID(gdb, ids)
+	if err != nil {
+		return nil, err
+	}
+	txContexts := make([]llm.EnrichTransactionContext, len(txRows))
+	for i, row := range txRows {
+		txTags := tagsByTx[row.ID]
+		tagNames := make([]string, len(txTags))
+		for j, tg := range txTags {
+			tagNames[j] = tg.Name
+		}
+		txContexts[i] = llm.EnrichTransactionContext{
+			Remark:   row.Remark,
+			Category: row.Category,
+			Tags:     tagNames,
+		}
+	}
+
 	var dbCategoryNames []string
 	if err := gdb.Raw(`
 		SELECT name
@@ -317,6 +351,7 @@ func EnrichTransactionsFromSources(gdb *gorm.DB, ctx context.Context, transactio
 
 	llmResult, err := client.EnrichTransaction(ctx, strings.TrimSpace(*settings.LlmModel), llm.EnrichInput{
 		Emails:             promptEmails,
+		Transactions:       txContexts,
 		UserCountry:        settings.CountryCode,
 		CountryPromptRules: countryRules,
 		UserTimezone:       userTimezone,
@@ -339,7 +374,6 @@ func EnrichTransactionsFromSources(gdb *gorm.DB, ctx context.Context, transactio
 
 	return &TransactionEnrichmentPreview{
 		Remark:        resolveEnrichedRemark(llmResult, examples, sourceRows),
-		Merchant:      llmResult.Merchant,
 		Category:      canonicalCategory,
 		Note:          llmResult.Note,
 		OccurredAtUtc: occurredAtUtc,

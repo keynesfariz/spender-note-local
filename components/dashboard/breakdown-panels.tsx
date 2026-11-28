@@ -71,9 +71,9 @@ export function BreakdownPanels({
         currency={currency}
       />
       <BreakdownCard
-        title="Expenses by merchant"
-        emptyText="No local-currency merchants yet."
-        rows={summary.byMerchant}
+        title="Expenses by tag"
+        emptyText="No local-currency spending by tag yet."
+        rows={summary.byTag}
         currency={currency}
       />
       <BreakdownCard

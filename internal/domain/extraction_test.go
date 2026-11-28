@@ -190,3 +190,101 @@ func TestSplitTransactionSource_DetachedTransactionStartsUnreviewedAndPreservesP
 		t.Fatalf("expected split tx to inherit parent tags [Japan, Reimbursable], got %+v", splitDetail.Transaction.Tags)
 	}
 }
+
+func TestRecomputeTransactionFromSources_PreservesUserEditedRemarkAndUsesSubjectFallback(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctID := seedTestAccount(t, gdb, "acct-1", "BCA", "IDR")
+	seedTestEmail(t, gdb, "e-subj", 1795251000000, "2026-11-21T08:50:00Z")
+	if err := gdb.Model(&db.RawEmail{}).Where("id = ?", "e-subj").Update("subject", "Transfer to Savings").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	txID, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: "e-subj", EmailKind: "receipt", AmountMinor: 15000, Currency: "IDR",
+		OccurredAtUtc: "2026-11-21T08:50:00Z", MerchantRaw: "", Category: "Other", ResolvedAccountID: &acctID,
+	})
+	if err != nil {
+		t.Fatalf("SaveExtractedTransaction: %v", err)
+	}
+	var saved db.Transaction
+	if err := gdb.First(&saved, "id = ?", txID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.Remark != "Transfer to Savings" {
+		t.Fatalf("expected subject fallback remark %q, got %q", "Transfer to Savings", saved.Remark)
+	}
+
+	// Clearing merchant_raw and setting remark_user_edited = 0 uses subject fallback on recompute.
+	seedTestEmail(t, gdb, "e-two", 1795251010000, "2026-11-21T08:51:00Z")
+	if err := gdb.Model(&db.RawEmail{}).Where("id = ?", "e-two").Update("subject", "Email Two Subject").Error; err != nil {
+		t.Fatal(err)
+	}
+	txTwo, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: "e-two", EmailKind: "receipt", AmountMinor: 25000, Currency: "IDR",
+		OccurredAtUtc: "2026-11-21T08:51:00Z", MerchantRaw: "Vendor Two", Category: "Food", ResolvedAccountID: &acctID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Model(&db.EmailExtraction{}).Where("email_id = ?", "e-two").Update("merchant_raw", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := RecomputeTransactionFromSources(gdb, txTwo, NowUtcIsoSeconds()); err != nil {
+		t.Fatalf("recompute subject fallback: %v", err)
+	}
+	var reloaded db.Transaction
+	if err := gdb.First(&reloaded, "id = ?", txTwo).Error; err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Remark != "Email Two Subject" {
+		t.Fatalf("expected subject fallback on recompute with remark_user_edited=0, got %q", reloaded.Remark)
+	}
+
+	// Editing remark sets remark_user_edited = 1, and resetting manual_override = 0 proves
+	// RecomputeTransactionFromSources updates financial fields while preserving user-edited remark.
+	customRemark := "My Edited Dinner"
+	if _, err := UpdateTransaction(gdb, txTwo, UpdateTransactionInput{Remark: &customRemark}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Model(&db.Transaction{}).Where("id = ?", txTwo).Update("manual_override", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	newMerchantRaw := "Different Vendor"
+	if err := gdb.Model(&db.EmailExtraction{}).Where("email_id = ?", "e-two").Updates(map[string]any{
+		"merchant_raw": &newMerchantRaw,
+		"amount_minor": 30000,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := RecomputeTransactionFromSources(gdb, txTwo, NowUtcIsoSeconds()); err != nil {
+		t.Fatalf("recompute user-edited: %v", err)
+	}
+	var afterRecompute db.Transaction
+	if err := gdb.First(&afterRecompute, "id = ?", txTwo).Error; err != nil {
+		t.Fatal(err)
+	}
+	if afterRecompute.AmountMinor != 30000 || afterRecompute.Remark != customRemark || !afterRecompute.RemarkUserEdited {
+		t.Fatalf("expected recompute to update amount to 30000 while preserving remark %q, got amount=%d remark=%q edited=%v",
+			customRemark, afterRecompute.AmountMinor, afterRecompute.Remark, afterRecompute.RemarkUserEdited)
+	}
+
+	// Blank merchant_raw and blank subject fall back to "Unknown".
+	seedTestEmail(t, gdb, "e-blank", 1795251020000, "2026-11-21T08:52:00Z")
+	if err := gdb.Model(&db.RawEmail{}).Where("id = ?", "e-blank").Update("subject", "   ").Error; err != nil {
+		t.Fatal(err)
+	}
+	txBlank, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: "e-blank", EmailKind: "receipt", AmountMinor: 12000, Currency: "IDR",
+		OccurredAtUtc: "2026-11-21T08:52:00Z", MerchantRaw: "   ", Category: "Other", ResolvedAccountID: &acctID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blankRow db.Transaction
+	if err := gdb.First(&blankRow, "id = ?", txBlank).Error; err != nil {
+		t.Fatal(err)
+	}
+	if blankRow.Remark != "Unknown" {
+		t.Fatalf("expected Unknown fallback when merchant_raw and subject are blank, got %q", blankRow.Remark)
+	}
+}

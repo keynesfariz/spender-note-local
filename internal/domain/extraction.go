@@ -64,12 +64,24 @@ type ExtractedTransactionInput struct {
 	NowUtc            string
 }
 
+func resolveExtractedRemark(merchantRaw *string, subject string) string {
+	if merchantRaw != nil {
+		if trimmed := strings.TrimSpace(*merchantRaw); trimmed != "" {
+			return trimmed
+		}
+	}
+	if trimmed := strings.TrimSpace(subject); trimmed != "" {
+		return trimmed
+	}
+	return "Unknown"
+}
+
 func RecomputeTransactionFromSources(tx *gorm.DB, transactionID string, nowUtc string) error {
 	if nowUtc == "" {
 		nowUtc = NowUtcIsoSeconds()
 	}
 	var t db.Transaction
-	if err := tx.Select("id, kind, source_type, manual_override").Where("id = ?", transactionID).First(&t).Error; err != nil {
+	if err := tx.Select("id, kind, source_type, manual_override, remark_user_edited").Where("id = ?", transactionID).First(&t).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
@@ -88,6 +100,7 @@ func RecomputeTransactionFromSources(tx *gorm.DB, transactionID string, nowUtc s
 		Currency      *string `gorm:"column:currency"`
 		OccurredAtUtc *string `gorm:"column:occurred_at_utc"`
 		MerchantRaw   *string `gorm:"column:merchant_raw"`
+		Subject       string  `gorm:"column:subject"`
 		Category      *string `gorm:"column:category"`
 
 		LlmAccountID *string `gorm:"column:llm_account_id"`
@@ -98,7 +111,7 @@ func RecomputeTransactionFromSources(tx *gorm.DB, transactionID string, nowUtc s
 		SELECT
 			ts.role,
 			ee.amount_minor, ee.currency, ee.occurred_at_utc,
-			ee.merchant_raw, ee.category,
+			ee.merchant_raw, re.subject, ee.category,
 			ee.llm_account_id,
 			re.sender_id
 		FROM transaction_sources ts
@@ -126,11 +139,20 @@ func RecomputeTransactionFromSources(tx *gorm.DB, transactionID string, nowUtc s
 		primary = cardCharge
 	}
 
-	merchant := "Unknown Merchant"
-	if receipt != nil && receipt.MerchantRaw != nil && *receipt.MerchantRaw != "" {
-		merchant = *receipt.MerchantRaw
-	} else if primary.MerchantRaw != nil && *primary.MerchantRaw != "" {
-		merchant = *primary.MerchantRaw
+	var remark string
+	if !t.RemarkUserEdited {
+		if receipt != nil && receipt.MerchantRaw != nil {
+			remark = strings.TrimSpace(*receipt.MerchantRaw)
+		}
+		if remark == "" && primary.MerchantRaw != nil {
+			remark = strings.TrimSpace(*primary.MerchantRaw)
+		}
+		if remark == "" && receipt != nil {
+			remark = strings.TrimSpace(receipt.Subject)
+		}
+		if remark == "" {
+			remark = resolveExtractedRemark(nil, primary.Subject)
+		}
 	}
 
 	category := DefaultCategory
@@ -161,19 +183,23 @@ func RecomputeTransactionFromSources(tx *gorm.DB, transactionID string, nowUtc s
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`
-			UPDATE transactions
-			SET account_id = COALESCE(?, account_id),
+		setClauses := `account_id = COALESCE(?, account_id),
 				amount_minor = ?,
 				currency = ?,
 				occurred_at_utc = ?,
-				merchant = ?,
 				category_id = ?,
-				updated_at_utc = ?
-			WHERE id = ?`,
+				updated_at_utc = ?`
+		args := []any{
 			accountID, *primary.AmountMinor, *primary.Currency, *primary.OccurredAtUtc,
-			merchant, resolvedCategory.ID, nowUtc, transactionID,
-		).Error; err != nil {
+			resolvedCategory.ID, nowUtc,
+		}
+		if !t.RemarkUserEdited {
+			setClauses += `,
+				remark = ?`
+			args = append(args, remark)
+		}
+		args = append(args, transactionID)
+		if err := tx.Exec(`UPDATE transactions SET `+setClauses+` WHERE id = ?`, args...).Error; err != nil {
 			return err
 		}
 	}
@@ -239,10 +265,13 @@ func SaveExtractedTransactionInTx(tx *gorm.DB, input ExtractedTransactionInput) 
 
 	resolvedAccount := input.ResolvedAccountID
 
-	merchant := "Unknown Merchant"
-	if merchantRawPtr != nil {
-		merchant = *merchantRawPtr
+	var subject string
+	if merchantRawPtr == nil {
+		if err := tx.Raw("SELECT COALESCE(subject, '') FROM raw_emails WHERE id = ?", input.EmailID).Scan(&subject).Error; err != nil {
+			return "", err
+		}
 	}
+	remark := resolveExtractedRemark(merchantRawPtr, subject)
 	txID := uuid.NewString()
 	if err := tx.Create(&db.Transaction{
 		ID:             txID,
@@ -251,7 +280,7 @@ func SaveExtractedTransactionInTx(tx *gorm.DB, input ExtractedTransactionInput) 
 		AmountMinor:    input.AmountMinor,
 		Currency:       input.Currency,
 		OccurredAtUtc:  input.OccurredAtUtc,
-		Merchant:       merchant,
+		Remark:         remark,
 		CategoryID:     category.ID,
 		ManualOverride: 0,
 		Reviewed:       0,
@@ -310,6 +339,7 @@ func SplitTransactionSource(gdb *gorm.DB, transactionID, emailID string) (string
 			Currency      *string `gorm:"column:currency"`
 			OccurredAtUtc *string `gorm:"column:occurred_at_utc"`
 			MerchantRaw   *string `gorm:"column:merchant_raw"`
+			Subject       string  `gorm:"column:subject"`
 			Category      *string `gorm:"column:category"`
 
 			LlmAccountID *string `gorm:"column:llm_account_id"`
@@ -317,7 +347,7 @@ func SplitTransactionSource(gdb *gorm.DB, transactionID, emailID string) (string
 		}
 		var ext extInfo
 		if err := tx.Raw(`
-			SELECT ee.amount_minor, ee.currency, ee.occurred_at_utc, ee.merchant_raw,
+			SELECT ee.amount_minor, ee.currency, ee.occurred_at_utc, ee.merchant_raw, re.subject,
 			       ee.category, ee.llm_account_id, re.sender_id
 			FROM raw_emails re
 			LEFT JOIN email_extractions ee ON ee.email_id = re.id
@@ -340,10 +370,7 @@ func SplitTransactionSource(gdb *gorm.DB, transactionID, emailID string) (string
 		if ext.OccurredAtUtc != nil && *ext.OccurredAtUtc != "" {
 			occurred = *ext.OccurredAtUtc
 		}
-		merchant := "Unknown Merchant"
-		if ext.MerchantRaw != nil && *ext.MerchantRaw != "" {
-			merchant = *ext.MerchantRaw
-		}
+		remark := resolveExtractedRemark(ext.MerchantRaw, ext.Subject)
 		category := DefaultCategory
 		if ext.Category != nil && *ext.Category != "" {
 			category = *ext.Category
@@ -361,7 +388,7 @@ func SplitTransactionSource(gdb *gorm.DB, transactionID, emailID string) (string
 			AmountMinor:           amountMinor,
 			Currency:              currency,
 			OccurredAtUtc:         occurred,
-			Merchant:              merchant,
+			Remark:                remark,
 			CategoryID:            resolvedCategory.ID,
 			ManualOverride:        0,
 			AmbiguousSourceAmount: current.AmbiguousSourceAmount,

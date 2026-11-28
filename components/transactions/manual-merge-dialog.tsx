@@ -27,7 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -84,7 +84,6 @@ export function ManualMergeDialog({
 
   const [keepId, setKeepId] = useState<string>("")
   const [remark, setRemark] = useState("")
-  const [merchant, setMerchant] = useState("")
   const [remarkUserEdited, setRemarkUserEdited] = useState(false)
   const remarkId = useId()
   const [category, setCategory] = useState<string>(DEFAULT_CATEGORY)
@@ -179,8 +178,7 @@ export function ManualMergeDialog({
 
       const primary = sortedByOccurred[0]
       if (primary) {
-        setRemark(primary.remark ?? primary.merchant)
-        setMerchant(primary.merchant)
+        setRemark(primary.remark)
         setRemarkUserEdited(primary.remark_user_edited)
         setCategory(primary.category)
         setAccountId(primary.account_id ?? UNASSIGNED_ACCOUNT)
@@ -249,7 +247,6 @@ export function ManualMergeDialog({
         const { next, changed, message } = resolveMagicDraft(
           {
             remark,
-            merchant,
             remarkUserEdited,
             category,
             date,
@@ -264,9 +261,10 @@ export function ManualMergeDialog({
           timezone
         )
 
-        setRemarkUserEdited(next.remarkUserEdited)
-        if (changed.has("Remark")) setRemark(next.remark)
-        setMerchant(next.merchant)
+        if (changed.has("Remark")) {
+          setRemark(next.remark)
+          setRemarkUserEdited(next.remarkUserEdited)
+        }
         setCategory(next.category)
         if (changed.has("Note")) setNote(next.note)
         setDate(next.date)
@@ -310,6 +308,10 @@ export function ManualMergeDialog({
     }
 
     if (mode === "combine") {
+      if (!remark.trim()) {
+        setFormError("Remark is required.")
+        return
+      }
       if (!date.trim()) {
         setFormError("Transaction date is required.")
         return
@@ -328,7 +330,6 @@ export function ManualMergeDialog({
       combineMutation.mutate({
         transactionIds: transactions.map((tx) => tx.id),
         remark: remark.trim(),
-        merchant,
         remark_user_edited: remarkUserEdited,
         category,
         tag_ids: selectedTagIds,
@@ -343,7 +344,8 @@ export function ManualMergeDialog({
   const canSubmit =
     mode === "duplicate"
       ? Boolean(keepId) && transactions.length === 2 && !isPending
-      : Boolean(date.trim()) &&
+      : Boolean(remark.trim()) &&
+        Boolean(date.trim()) &&
         Boolean(time.trim()) &&
         transactions.length >= 2 &&
         !isPending &&
@@ -416,26 +418,27 @@ export function ManualMergeDialog({
                     <Field
                       className="sm:col-span-2"
                       data-valid={magicChangedFields.has("Remark") || undefined}
+                      data-invalid={!remark.trim() || undefined}
                     >
                       <FieldLabel htmlFor={remarkId}>Remark</FieldLabel>
                       <Input
                         id={remarkId}
+                        required
+                        aria-invalid={!remark.trim() || undefined}
                         value={remark}
                         onChange={(e) => {
                           const value = e.target.value
                           const primary = sortedByOccurred[0]
                           setRemarkUserEdited(
                             Boolean(primary?.remark_user_edited) ||
-                              value.trim() !==
-                                (
-                                  primary?.remark ??
-                                  primary?.merchant ??
-                                  ""
-                                ).trim()
+                              value.trim() !== (primary?.remark ?? "").trim()
                           )
                           setRemark(value)
                         }}
                       />
+                      {!remark.trim() && (
+                        <FieldError>Remark is required.</FieldError>
+                      )}
                     </Field>
 
                     <Field className="sm:col-span-2">

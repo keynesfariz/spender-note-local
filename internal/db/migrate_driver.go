@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"io"
@@ -62,15 +63,68 @@ func (d *sqliteMigrateDriver) Run(migration io.Reader) error {
 	if err != nil {
 		return err
 	}
-	tx, err := d.db.Begin()
+	ctx := context.Background()
+	conn, err := d.db.Conn(ctx)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(string(body)); err != nil {
-		_ = tx.Rollback()
+	defer conn.Close()
+
+	// Disable foreign keys outside the transaction because SQLite ignores PRAGMA foreign_keys inside an active tx.
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return fmt.Errorf("disable foreign keys for migration: %w", err)
+	}
+	fkRestored := false
+	defer func() {
+		if !fkRestored {
+			_, _ = conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON")
+		}
+	}()
+
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return fmt.Errorf("begin immediate migration: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+		}
+	}()
+
+	if _, err := conn.ExecContext(ctx, string(body)); err != nil {
 		return err
 	}
-	return tx.Commit()
+
+	rows, err := conn.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return fmt.Errorf("verify foreign keys after migration: %w", err)
+	}
+	fkViolations := 0
+	for rows.Next() {
+		fkViolations++
+	}
+	rowsErr := rows.Err()
+	closeErr := rows.Close()
+	if rowsErr != nil {
+		return fmt.Errorf("scan foreign_key_check: %w", rowsErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close foreign_key_check: %w", closeErr)
+	}
+	if fkViolations > 0 {
+		return fmt.Errorf("migration left %d foreign key violation(s)", fkViolations)
+	}
+
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return fmt.Errorf("commit migration: %w", err)
+	}
+	committed = true
+
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
+		return fmt.Errorf("re-enable foreign keys after migration: %w", err)
+	}
+	fkRestored = true
+	return nil
 }
 
 func (d *sqliteMigrateDriver) SetVersion(version int, dirty bool) error {

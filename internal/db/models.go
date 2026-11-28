@@ -178,8 +178,7 @@ type Transaction struct {
 	AmountMinor            int64   `gorm:"column:amount_minor;not null" json:"amount_minor"`
 	Currency               string  `gorm:"column:currency;not null" json:"currency"`
 	OccurredAtUtc          string  `gorm:"column:occurred_at_utc;not null" json:"occurred_at_utc"`
-	Merchant               string  `gorm:"column:merchant;not null" json:"merchant"`
-	Remark                 *string `gorm:"column:remark" json:"remark"`
+	Remark                 string  `gorm:"column:remark;not null" json:"remark"`
 	RemarkUserEdited       bool    `gorm:"column:remark_user_edited;not null;default:0" json:"remark_user_edited"`
 	CategoryID             string  `gorm:"column:category_id;not null" json:"category_id"`
 	AmbiguousSourceAmount  bool    `gorm:"column:ambiguous_source_amount;not null;default:false" json:"-"`

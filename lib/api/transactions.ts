@@ -88,7 +88,7 @@ export const addManualTransactionApi = (input: {
   kind?: "expense" | "income"
   amount_minor: number
   occurred_at_utc: string
-  merchant: string
+  remark: string
   category?: string
   tag_ids?: string[]
   account_id?: string | null
@@ -129,7 +129,6 @@ export const updateTransactionApi = (input: {
   id: string
   amount_minor?: number
   occurred_at_utc?: string
-  merchant?: string
   remark?: string
   remark_user_edited?: boolean
   category?: string
@@ -181,8 +180,7 @@ export const duplicateMergeTransactionsApi = (input: {
 
 export const combineTransactionsApi = (input: {
   transactionIds: string[]
-  merchant?: string
-  remark?: string
+  remark: string
   remark_user_edited?: boolean
   category?: string
   tag_ids?: string[]
@@ -225,7 +223,7 @@ export type ImportManualTransactionRowInput = {
   amount_minor: number
   currency?: string
   occurred_at_utc: string
-  merchant: string
+  remark: string
   category?: string
   tag_names?: string[]
   note?: string

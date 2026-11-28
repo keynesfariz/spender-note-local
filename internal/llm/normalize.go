@@ -407,7 +407,7 @@ func NormalizeExtractedResult(raw *RawExtraction, rawJSON string, input ExtractI
 		input.ReceivedAtUtc,
 	)
 
-	merchantRaw := "Unknown Merchant"
+	merchantRaw := ""
 	if raw.Merchant != nil && strings.TrimSpace(*raw.Merchant) != "" {
 		merchantRaw = strings.TrimSpace(*raw.Merchant)
 	}

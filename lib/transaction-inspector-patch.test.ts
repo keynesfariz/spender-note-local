@@ -15,7 +15,6 @@ const draft = {
   },
   edits: new Set<InspectorDraftField>(),
   remark: " existing ",
-  merchant: "Store",
   remarkUserEdited: true,
   amount: "123",
   category: "Shopping",
@@ -97,5 +96,27 @@ test("uses the baseline timezone for edited date and time", () => {
   assert.throws(
     () => buildInspectorPatch({ ...draft, edits, time: "" }, transaction),
     /Enter the occurred date and time/
+  )
+})
+
+test("rejects blank remark on expense edit and trims valid remark", () => {
+  const edits = new Set<InspectorDraftField>(["remark"])
+  assert.throws(
+    () => buildInspectorPatch({ ...draft, edits, remark: "   " }, transaction),
+    /Remark is required/
+  )
+  assert.deepEqual(
+    buildInspectorPatch(
+      { ...draft, edits, remark: "  Edited Cafe  ", remarkUserEdited: true },
+      transaction
+    ).remark,
+    "Edited Cafe"
+  )
+  assert.equal(
+    buildInspectorPatch(
+      { ...draft, edits, remark: "  ", remarkUserEdited: false },
+      { ...transaction, isIncome: true }
+    ).remark,
+    ""
   )
 })

@@ -42,7 +42,7 @@ export const TransactionRow = memo(function TransactionRow({
   onSelectTransaction: (id: string) => void
   onMarkReviewed: (ids: string[]) => void
 }) {
-  const title = tx.remark ?? tx.merchant
+  const title = tx.remark
   const isTransfer = tx.kind === "transfer"
   const kindLabel = transactionKindLabel(tx.kind)
   const formattedAmount = formatTransactionAmount(tx)

@@ -124,11 +124,15 @@ export function AddTransactionDialog({
     try {
       const amountMinor = parseDecimalToMinorClient(amount, entryCurrency)
       const occurredAtUtc = dateTimeInputToUtcIso(date, time, timezone)
+      const trimmedRemark = remark.trim()
+      if (kind !== "income" && !trimmedRemark) {
+        throw new Error("Remark is required.")
+      }
       addMutation.mutate({
         kind,
         amount_minor: amountMinor,
         occurred_at_utc: occurredAtUtc,
-        merchant: remark.trim() || (kind === "income" ? "Income" : ""),
+        remark: trimmedRemark || "Income",
         category,
         tag_ids: selectedTagIds,
         account_id: accountId !== UNASSIGNED_ACCOUNT ? accountId : null,

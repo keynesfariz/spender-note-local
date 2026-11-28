@@ -775,21 +775,13 @@ func runExtractionWorker(
 				}
 			}
 
-			txMerchant := extracted.MerchantRaw
-			if txMerchant == "" {
-				txMerchant = strings.TrimSpace(email.Subject)
-			}
-			if txMerchant == "" {
-				txMerchant = "Unknown Merchant"
-			}
-
 			if _, err := domain.SaveExtractedTransactionInTx(tx, domain.ExtractedTransactionInput{
 				EmailID:       email.ID,
 				EmailKind:     extraction.EmailKind,
 				AmountMinor:   extracted.AmountMinor,
 				Currency:      extracted.Currency,
 				OccurredAtUtc: extracted.OccurredAtUtc,
-				MerchantRaw:   txMerchant,
+				MerchantRaw:   extracted.MerchantRaw,
 				Category:      canonicalCategory,
 
 				ReferenceCode:     extracted.ReferenceCode,

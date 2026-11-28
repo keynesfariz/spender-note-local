@@ -16,7 +16,7 @@ func TestTransactionInspector_DefersContentAndChecksCurrentMembership(t *testing
 	const timestamp = "2026-11-21T08:50:00Z"
 	const rawJSON = `{"merchant":"private extraction"}`
 	manual, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
-		AmountMinor: 1000, OccurredAtUtc: timestamp, Merchant: "Manual",
+		AmountMinor: 1000, OccurredAtUtc: timestamp, Remark: "Manual",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestTransactionInspector_DefersContentAndChecksCurrentMembership(t *testing
 	}
 
 	combined, err := CombineTransactions(gdb, CombineTransactionsInput{
-		TransactionIDs: txIDs, Merchant: "Coffee", OccurredAtUtc: timestamp,
+		TransactionIDs: txIDs, Remark: "Coffee", OccurredAtUtc: timestamp,
 	})
 	if err != nil {
 		t.Fatal(err)

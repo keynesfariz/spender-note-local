@@ -3,7 +3,6 @@ import { dateTimeInputToUtcIso, parseDecimalToMinorClient } from "./format"
 
 export type InspectorDraftField =
   | "remark"
-  | "merchant"
   | "amount"
   | "category"
   | "tags"
@@ -17,7 +16,6 @@ export function buildInspectorPatch(
     baseline,
     edits,
     remark,
-    merchant,
     remarkUserEdited,
     amount,
     category,
@@ -37,7 +35,6 @@ export function buildInspectorPatch(
     }
     edits: ReadonlySet<InspectorDraftField>
     remark: string
-    merchant: string
     remarkUserEdited: boolean
     amount: string
     category: string
@@ -76,12 +73,15 @@ export function buildInspectorPatch(
     throw new Error("Enter the occurred date and time before saving.")
   }
 
-  const saveMerchant = edits.has("merchant")
-  const saveRemark = edits.has("remark") || saveMerchant
+  const saveRemark = edits.has("remark")
+  const trimmedRemark = remark.trim()
+  if (saveRemark && !isIncome && !trimmedRemark) {
+    throw new Error("Remark is required.")
+  }
+
   return {
     id: tx.id,
-    remark: saveRemark ? remark.trim() : undefined,
-    merchant: saveMerchant ? merchant : undefined,
+    remark: saveRemark ? trimmedRemark : undefined,
     remark_user_edited: saveRemark ? remarkUserEdited : undefined,
     amount_minor: saveAmount
       ? parseDecimalToMinorClient(amount, targetCurrency)

@@ -17,7 +17,7 @@ type ImportManualTransactionRow struct {
 	AmountMinor   int64    `json:"amount_minor"`
 	Currency      *string  `json:"currency,omitempty"`
 	OccurredAtUtc string   `json:"occurred_at_utc"`
-	Merchant      string   `json:"merchant"`
+	Remark        string   `json:"remark"`
 	Category      *string  `json:"category,omitempty"`
 	TagNames      []string `json:"tag_names,omitempty"`
 	Note          *string  `json:"note,omitempty"`
@@ -128,12 +128,12 @@ func ImportManualTransactions(gdb *gorm.DB, input ImportManualTransactionsInput)
 			if err != nil {
 				return fmt.Errorf("Row %d: %s", i+1, err.Error())
 			}
-			merchant := strings.TrimSpace(row.Merchant)
-			if kind == "income" && merchant == "" {
-				merchant = "Income"
+			remark := strings.TrimSpace(row.Remark)
+			if kind == "income" && remark == "" {
+				remark = "Income"
 			}
-			if merchant == "" {
-				return fmt.Errorf("Row %d: merchant name is required.", i+1)
+			if remark == "" {
+				return fmt.Errorf("Row %d: remark is required.", i+1)
 			}
 
 			currency := *curPtr
@@ -187,7 +187,7 @@ func ImportManualTransactions(gdb *gorm.DB, input ImportManualTransactionsInput)
 				AmountMinor:    row.AmountMinor,
 				Currency:       currency,
 				OccurredAtUtc:  occurredAtUtc,
-				Merchant:       merchant,
+				Remark:         remark,
 				CategoryID:     categoryID,
 				ManualOverride: 0,
 				Reviewed:       0,

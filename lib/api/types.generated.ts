@@ -175,7 +175,7 @@ export interface MonthlySpendingSummary {
   transactionCount: number
   foreignCurrencyCount: number
   byCategory: SpendingGroupRow[]
-  byMerchant: SpendingGroupRow[]
+  byTag: SpendingGroupRow[]
   byAccount: SpendingGroupRow[]
 }
 
@@ -217,8 +217,7 @@ export interface TransactionListItem {
   amount_minor: number
   currency: string
   occurred_at_utc: string
-  merchant: string
-  remark: string | null
+  remark: string
   remark_user_edited: boolean
   category: string
   tags: TransactionTagItem[]
@@ -378,7 +377,6 @@ export interface PromoteIgnoredEmailResult {
 
 export interface TransactionEnrichmentPreview {
   remark: string
-  merchant: string
   category: string
   note: string | null
   occurred_at_utc: string | null

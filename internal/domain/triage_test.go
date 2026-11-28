@@ -292,12 +292,12 @@ func TestApplyAndUndoTriageVerdict_PromoteRippleDisplayNameCursorUndoAndConflict
 	}
 	var promotedTransfer db.Transaction
 	gdb.First(&promotedTransfer, "id = ?", transferVerdict.CreatedTransactionIDs[0])
-	if promotedTransfer.Merchant != "Internet Transaction Journal" || promotedTransfer.Reviewed != 0 {
+	if promotedTransfer.Remark != "Internet Transaction Journal" || promotedTransfer.Reviewed != 0 {
 		t.Fatalf("expected subject fallback title & unreviewed, got %+v", promotedTransfer)
 	}
 
-	newMerch := "Edited Merchant"
-	if _, err := UpdateTransaction(gdb, promotedTransfer.ID, UpdateTransactionInput{Merchant: &newMerch}); err != nil {
+	newRemark := "Edited Remark"
+	if _, err := UpdateTransaction(gdb, promotedTransfer.ID, UpdateTransactionInput{Remark: &newRemark}); err != nil {
 		t.Fatal(err)
 	}
 	_, undoErr := UndoTriageVerdict(gdb, TriageUndoInput{UndoPayload: transferVerdict.UndoPayload})

@@ -33,7 +33,7 @@ export const ImportPreviewRow = memo(function ImportPreviewRow({
         {row.dateDisplay}
       </td>
       <td className="px-3 py-2.5 align-top">
-        <div className="font-medium text-foreground">{row.merchant}</div>
+        <div className="font-medium text-foreground">{row.remark}</div>
         {row.note && (
           <div className="text-xs text-muted-foreground">{row.note}</div>
         )}

@@ -999,7 +999,7 @@ func TestRunExtractionWorker_UsesCustomCategoriesFromDatabase(t *testing.T) {
 		t.Fatalf("expected custom category 'Pet Supplies' in LLM prompt and schema, got prompt=%q schemaHas=%v", seenSystemPrompt, seenSchemaCategories)
 	}
 	var tx db.Transaction
-	if err := gdb.First(&tx, "merchant = ?", "Pet Kingdom").Error; err != nil {
+	if err := gdb.First(&tx, "remark = ?", "Pet Kingdom").Error; err != nil {
 		t.Fatalf("load created transaction: %v", err)
 	}
 	if tx.CategoryID != category.ID {

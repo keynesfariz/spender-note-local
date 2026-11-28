@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"testing"
 
 	"portspendernote/internal/db"
@@ -37,7 +38,7 @@ func TestImportManualTransactions_HappyPathAndMatching(t *testing.T) {
 				Kind:          "expense",
 				AmountMinor:   45000,
 				OccurredAtUtc: "2026-11-15",
-				Merchant:      "Kopi Kenangan",
+				Remark:        "Kopi Kenangan",
 				Category:      &unmatchedCat,
 				TagNames:      []string{"Work", "invented-tag"},
 				Note:          &note,
@@ -46,7 +47,7 @@ func TestImportManualTransactions_HappyPathAndMatching(t *testing.T) {
 				Kind:          "income",
 				AmountMinor:   500000,
 				OccurredAtUtc: "2026-11-16T03:30:00Z",
-				Merchant:      "Client Refund",
+				Remark:        "Client Refund",
 				Category:      &foodCat.Name,
 			},
 		},
@@ -116,13 +117,13 @@ func TestImportManualTransactions_AtomicRollbackOnInvalidRow(t *testing.T) {
 				Kind:          "expense",
 				AmountMinor:   10000,
 				OccurredAtUtc: "2026-11-15T05:00:00Z",
-				Merchant:      "Valid Merchant",
+				Remark:        "Valid Merchant",
 			},
 			{
 				Kind:          "transfer",
 				AmountMinor:   20000,
 				OccurredAtUtc: "2026-11-15T06:00:00Z",
-				Merchant:      "Invalid Transfer",
+				Remark:        "Invalid Transfer",
 			},
 		},
 	})
@@ -136,5 +137,45 @@ func TestImportManualTransactions_AtomicRollbackOnInvalidRow(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("expected atomic rollback leaving 0 rows, got %d", count)
+	}
+}
+
+func TestImportManualTransactions_RemarkValidationAndIncomeDefault(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acct, err := CreateAccount(gdb, CreateAccountInput{Name: "BCA Debit", Type: "debit_card"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ImportManualTransactions(gdb, ImportManualTransactionsInput{
+		AccountID: acct.ID,
+		Transactions: []ImportManualTransactionRow{{
+			Kind:          "expense",
+			AmountMinor:   15000,
+			OccurredAtUtc: "2026-11-15T05:00:00Z",
+			Remark:        "   ",
+		}},
+	}); err == nil || !strings.Contains(err.Error(), "remark is required") {
+		t.Fatalf("expected blank expense remark error, got %v", err)
+	}
+
+	res, err := ImportManualTransactions(gdb, ImportManualTransactionsInput{
+		AccountID: acct.ID,
+		Transactions: []ImportManualTransactionRow{{
+			Kind:          "income",
+			AmountMinor:   50000,
+			OccurredAtUtc: "2026-11-15T06:00:00Z",
+			Remark:        "   ",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("expected blank income import to succeed: %v", err)
+	}
+	var saved db.Transaction
+	if err := gdb.First(&saved, "id = ?", res.IDs[0]).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.Remark != "Income" || saved.RemarkUserEdited {
+		t.Fatalf("expected imported blank income to default to Income (edited=false), got %q (edited=%v)", saved.Remark, saved.RemarkUserEdited)
 	}
 }

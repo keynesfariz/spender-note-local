@@ -134,7 +134,6 @@ export function patchTagsQueryCache(
 
 export type MagicField =
   | "Remark"
-  | "Merchant for reports"
   | "Category"
   | "Date"
   | "Time"
@@ -143,7 +142,6 @@ export type MagicField =
 
 type MagicDraft = {
   remark: string
-  merchant: string
   remarkUserEdited: boolean
   category: string
   date: string
@@ -170,11 +168,10 @@ export function resolveMagicDraft(
     currentSelectedTagIds: draft.selectedTagIds,
     fallbackKnownTags,
   })
-  const preserveRemark = draft.remarkUserEdited && Boolean(draft.remark.trim())
+  const remarkChanged = draft.remark.trim() !== preview.remark.trim()
   const next: MagicDraft = {
-    remark: preserveRemark ? draft.remark : preview.remark,
-    merchant: preview.merchant,
-    remarkUserEdited: preserveRemark,
+    remark: preview.remark,
+    remarkUserEdited: remarkChanged ? false : draft.remarkUserEdited,
     category: preview.category,
     date: dateTime?.date ?? draft.date,
     time: dateTime?.time ?? draft.time,
@@ -183,8 +180,7 @@ export function resolveMagicDraft(
     draftTagNames: nextDraftTagNames,
   }
   const changed = new Set<MagicField>()
-  if (draft.remark.trim() !== next.remark.trim()) changed.add("Remark")
-  if (draft.merchant !== next.merchant) changed.add("Merchant for reports")
+  if (remarkChanged) changed.add("Remark")
   if (draft.category !== next.category) changed.add("Category")
   if (draft.date !== next.date) changed.add("Date")
   if (draft.time !== next.time) changed.add("Time")

@@ -96,8 +96,7 @@ function loadDraft(tx: TransactionListItem, timezone?: string | null) {
       timezone,
     },
     edits: new Set<InspectorDraftField>(),
-    remark: tx.remark ?? tx.merchant,
-    merchant: tx.merchant,
+    remark: tx.remark,
     remarkUserEdited: tx.remark_user_edited,
     amount: groupAmountInput(minorToDecimalInput(tx.amount_minor, tx.currency)),
     category: tx.category,
@@ -193,7 +192,6 @@ function InspectorForm({
     baseline,
     edits,
     remark,
-    merchant,
     remarkUserEdited,
     amount,
     category,
@@ -409,7 +407,6 @@ function InspectorForm({
         const { next, changed, message } = resolveMagicDraft(
           {
             remark,
-            merchant,
             remarkUserEdited,
             category,
             date,
@@ -429,9 +426,6 @@ function InspectorForm({
             remark: next.remark,
             remarkUserEdited: next.remarkUserEdited,
           })
-        }
-        if (changed.has("Merchant for reports")) {
-          editDraft("merchant", { merchant: next.merchant })
         }
         if (changed.has("Category"))
           editDraft("category", { category: next.category })
@@ -498,7 +492,7 @@ function InspectorForm({
             <Badge variant="outline" className="mr-2">
               {transactionKindLabel(tx.kind)}
             </Badge>
-            {tx.remark ?? tx.merchant}
+            {tx.remark}
           </p>
           <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
             {formatTransactionAmount(tx)}
@@ -540,7 +534,7 @@ function InspectorForm({
           targets={[
             {
               transaction: tx,
-              title: tx.remark ?? tx.merchant,
+              title: tx.remark,
               cardPayment: !isTransfer,
               emailIds: isTransfer
                 ? undefined
@@ -591,14 +585,15 @@ function InspectorForm({
             <form id={detailFormId} onSubmit={handleSave} className="space-y-4">
               <TransactionFormFields
                 description={{
+                  required: !isIncome,
                   value: remark,
-                  placeholder: tx.merchant,
+                  placeholder: isIncome ? "Income" : "Enter remark",
                   onChange: (value) => {
                     editDraft("remark", {
                       remark: value,
                       remarkUserEdited:
                         tx.remark_user_edited ||
-                        value.trim() !== (tx.remark ?? tx.merchant).trim(),
+                        value.trim() !== tx.remark.trim(),
                     })
                   },
                 }}

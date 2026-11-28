@@ -43,7 +43,7 @@ type MonthlySpendingSummary struct {
 	TransactionCount        int64              `json:"transactionCount"`
 	ForeignCurrencyCount    int64              `json:"foreignCurrencyCount"`
 	ByCategory              []SpendingGroupRow `json:"byCategory"`
-	ByMerchant              []SpendingGroupRow `json:"byMerchant"`
+	ByTag                   []SpendingGroupRow `json:"byTag"`
 	ByAccount               []SpendingGroupRow `json:"byAccount"`
 }
 
@@ -68,8 +68,7 @@ type TransactionListItem struct {
 	AmountMinor            int64                `json:"amount_minor"`
 	Currency               string               `json:"currency"`
 	OccurredAtUtc          string               `json:"occurred_at_utc"`
-	Merchant               string               `json:"merchant"`
-	Remark                 *string              `json:"remark"`
+	Remark                 string               `json:"remark"`
 	RemarkUserEdited       bool                 `json:"remark_user_edited"`
 	Category               string               `json:"category"`
 	Tags                   []TransactionTagItem `json:"tags"`
@@ -99,8 +98,7 @@ type transactionLedgerRow struct {
 	AmountMinor            int64   `gorm:"column:amount_minor"`
 	Currency               string  `gorm:"column:currency"`
 	OccurredAtUtc          string  `gorm:"column:occurred_at_utc"`
-	Merchant               string  `gorm:"column:merchant"`
-	Remark                 *string `gorm:"column:remark"`
+	Remark                 string  `gorm:"column:remark"`
 	RemarkUserEdited       bool    `gorm:"column:remark_user_edited"`
 	Category               string  `gorm:"column:category"`
 	ManualOverride         int     `gorm:"column:manual_override"`
@@ -127,7 +125,6 @@ func (r transactionLedgerRow) listItem(paymentMethod *string, tags []Transaction
 		AmountMinor:            r.AmountMinor,
 		Currency:               r.Currency,
 		OccurredAtUtc:          r.OccurredAtUtc,
-		Merchant:               r.Merchant,
 		Remark:                 r.Remark,
 		RemarkUserEdited:       r.RemarkUserEdited,
 		Category:               r.Category,
@@ -170,7 +167,7 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 			Timezone:   tzPtr,
 			Currency:   curPtr,
 			ByCategory: []SpendingGroupRow{},
-			ByMerchant: []SpendingGroupRow{},
+			ByTag:      []SpendingGroupRow{},
 			ByAccount:  []SpendingGroupRow{},
 		}, nil
 	}
@@ -187,11 +184,11 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 	}
 
 	type summaryTxRow struct {
+		ID          string  `gorm:"column:id"`
 		Kind        string  `gorm:"column:kind"`
 		AmountMinor int64   `gorm:"column:amount_minor"`
 		Currency    string  `gorm:"column:currency"`
 		Category    string  `gorm:"column:category"`
-		Merchant    string  `gorm:"column:merchant"`
 		AccountID   *string `gorm:"column:account_id"`
 		AccountName *string `gorm:"column:account_name"`
 	}
@@ -200,10 +197,11 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 	entryConditions := append([]string{"t.kind IN ('expense', 'income')"}, conds...)
 	if err := gdb.Raw(`
 		SELECT
+			t.id,
 			t.kind,
 			CASE WHEN t.kind = 'transfer' THEN t.destination_amount_minor ELSE t.amount_minor END AS amount_minor,
 			CASE WHEN t.kind = 'transfer' THEN t.destination_currency ELSE t.currency END AS currency,
-			c.name AS category, t.merchant, t.account_id, a.name AS account_name
+			c.name AS category, t.account_id, a.name AS account_name
 		FROM transactions t
 		JOIN categories c ON c.id = t.category_id
 		LEFT JOIN accounts a ON a.id = t.account_id
@@ -217,16 +215,15 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 
 	var expenses, income, cardPayments, localCount, foreignCount, foreignPayments int64
 	catMap := map[string]*SpendingGroupRow{}
-	merchMap := map[string]*SpendingGroupRow{}
+	tagMap := map[string]*SpendingGroupRow{}
 	acctMap := map[string]*SpendingGroupRow{}
+	expenseAmounts := make(map[string]int64)
+	expenseIDs := make([]string, 0, len(monthRows))
 
-	addGroup := func(m map[string]*SpendingGroupRow, key, label string, amount int64, keepMinLabel bool) {
+	addGroup := func(m map[string]*SpendingGroupRow, key, label string, amount int64) {
 		if g, ok := m[key]; ok {
 			g.TotalMinor += amount
 			g.Count++
-			if keepMinLabel && label < g.Label {
-				g.Label = label
-			}
 			return
 		}
 		m[key] = &SpendingGroupRow{Key: key, Label: label, TotalMinor: amount, Count: 1}
@@ -251,9 +248,10 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 			continue
 		}
 		expenses += r.AmountMinor
+		expenseAmounts[r.ID] = r.AmountMinor
+		expenseIDs = append(expenseIDs, r.ID)
 
-		addGroup(catMap, r.Category, r.Category, r.AmountMinor, false)
-		addGroup(merchMap, strings.ToLower(strings.TrimSpace(r.Merchant)), r.Merchant, r.AmountMinor, true)
+		addGroup(catMap, r.Category, r.Category, r.AmountMinor)
 
 		aKey := "unassigned"
 		if r.AccountID != nil && *r.AccountID != "" {
@@ -263,10 +261,27 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 		if r.AccountName != nil && *r.AccountName != "" {
 			aLabel = *r.AccountName
 		}
-		addGroup(acctMap, aKey, aLabel, r.AmountMinor, false)
+		addGroup(acctMap, aKey, aLabel, r.AmountMinor)
 	}
 
-	sortGroups := func(m map[string]*SpendingGroupRow, limit int) []SpendingGroupRow {
+	if len(expenseIDs) > 0 {
+		tagsByTx, err := loadTransactionTagsByTxID(gdb, expenseIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, txID := range expenseIDs {
+			tags := tagsByTx[txID]
+			if len(tags) == 0 {
+				addGroup(tagMap, "untagged", "Untagged", expenseAmounts[txID])
+				continue
+			}
+			for _, tg := range tags {
+				addGroup(tagMap, tg.ID, tg.Name, expenseAmounts[txID])
+			}
+		}
+	}
+
+	sortGroups := func(m map[string]*SpendingGroupRow) []SpendingGroupRow {
 		res := make([]SpendingGroupRow, 0, len(m))
 		for _, g := range m {
 			res = append(res, *g)
@@ -275,11 +290,11 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 			if res[i].TotalMinor != res[j].TotalMinor {
 				return res[i].TotalMinor > res[j].TotalMinor
 			}
-			return res[i].Label < res[j].Label
+			if res[i].Label != res[j].Label {
+				return res[i].Label < res[j].Label
+			}
+			return res[i].Key < res[j].Key
 		})
-		if limit > 0 && len(res) > limit {
-			res = res[:limit]
-		}
 		return res
 	}
 
@@ -297,10 +312,38 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 		ForeignCardPaymentCount: foreignPayments,
 		TransactionCount:        localCount + foreignCount,
 		ForeignCurrencyCount:    foreignCount,
-		ByCategory:              sortGroups(catMap, 0),
-		ByMerchant:              sortGroups(merchMap, 10),
-		ByAccount:               sortGroups(acctMap, 0),
+		ByCategory:              sortGroups(catMap),
+		ByTag:                   sortGroups(tagMap),
+		ByAccount:               sortGroups(acctMap),
 	}, nil
+}
+
+func loadTransactionTagsByTxID(gdb *gorm.DB, txIDs []string) (map[string][]TransactionTagItem, error) {
+	tagsByTx := make(map[string][]TransactionTagItem, len(txIDs))
+	if len(txIDs) == 0 {
+		return tagsByTx, nil
+	}
+	type txTagRow struct {
+		TransactionID string `gorm:"column:transaction_id"`
+		TagID         string `gorm:"column:tag_id"`
+		TagName       string `gorm:"column:tag_name"`
+	}
+	var tagRows []txTagRow
+	if err := gdb.Raw(`
+		SELECT tt.transaction_id, tg.id AS tag_id, tg.name AS tag_name
+		FROM transaction_tags tt
+		JOIN tags tg ON tg.id = tt.tag_id
+		WHERE tt.transaction_id IN ?
+		ORDER BY LOWER(tg.name) ASC, tg.id ASC`, txIDs).Scan(&tagRows).Error; err != nil {
+		return nil, err
+	}
+	for _, tr := range tagRows {
+		tagsByTx[tr.TransactionID] = append(tagsByTx[tr.TransactionID], TransactionTagItem{
+			ID:   tr.TagID,
+			Name: tr.TagName,
+		})
+	}
+	return tagsByTx, nil
 }
 
 func transactionTaxonomyFilters(category, tag string) ([]string, []any) {
@@ -477,8 +520,8 @@ func listTransactionsAt(gdb *gorm.DB, params ListTransactionsParams, now time.Ti
 	}
 	if q := strings.TrimSpace(params.Search); q != "" {
 		like := "%" + strings.ToLower(q) + "%"
-		conds = append(conds, "(LOWER(t.merchant) LIKE ? OR LOWER(COALESCE(t.remark, '')) LIKE ? OR LOWER(COALESCE(t.note, '')) LIKE ?)")
-		args = append(args, like, like, like)
+		conds = append(conds, "(LOWER(t.remark) LIKE ? OR LOWER(COALESCE(t.note, '')) LIKE ?)")
+		args = append(args, like, like)
 	}
 	if params.UnreviewedOnly {
 		conds = append(conds, "t.reviewed = 0")
@@ -572,25 +615,10 @@ func listTransactionsAt(gdb *gorm.DB, params ListTransactionsParams, now time.Ti
 			}
 		}
 
-		type pageTagRow struct {
-			TransactionID string `gorm:"column:transaction_id"`
-			TagID         string `gorm:"column:tag_id"`
-			TagName       string `gorm:"column:tag_name"`
-		}
-		var tagRows []pageTagRow
-		if err := gdb.Raw(`
-			SELECT tt.transaction_id, tg.id AS tag_id, tg.name AS tag_name
-			FROM transaction_tags tt
-			JOIN tags tg ON tg.id = tt.tag_id
-			WHERE tt.transaction_id IN ?
-			ORDER BY LOWER(tg.name) ASC, tg.id ASC`, txIDs).Scan(&tagRows).Error; err != nil {
+		var err error
+		tagsByTx, err = loadTransactionTagsByTxID(gdb, txIDs)
+		if err != nil {
 			return nil, err
-		}
-		for _, tr := range tagRows {
-			tagsByTx[tr.TransactionID] = append(tagsByTx[tr.TransactionID], TransactionTagItem{
-				ID:   tr.TagID,
-				Name: tr.TagName,
-			})
 		}
 	}
 

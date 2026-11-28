@@ -171,7 +171,7 @@ func applyTransferItem(tx *gorm.DB, input TransferItemInput) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return current.ID, saveTransferMovement(tx, current.ID, movement)
+		return current.ID, saveTransferMovement(tx, current.ID, movement, current.RemarkUserEdited)
 	}
 	if len(emails) == 0 {
 		if input.ExpectedTransactionID != "" {
@@ -184,7 +184,7 @@ func applyTransferItem(tx *gorm.DB, input TransferItemInput) (string, error) {
 		return "", err
 	}
 	if ownerID != "" {
-		if err := saveTransferMovement(tx, ownerID, movement); err != nil {
+		if err := saveTransferMovement(tx, ownerID, movement, false); err != nil {
 			return "", err
 		}
 		return ownerID, attachTransferEmails(tx, emails, ownerID, ownerID)
@@ -256,7 +256,7 @@ func prepareTransfer(tx *gorm.DB, input TransferItemInput) (db.Transaction, erro
 	}
 	return db.Transaction{
 		Kind: "transfer", AccountID: &sourceID, AmountMinor: input.AmountMinor,
-		Currency: source.Currency, OccurredAtUtc: input.OccurredAtUtc, Merchant: label, Note: note,
+		Currency: source.Currency, OccurredAtUtc: input.OccurredAtUtc, Remark: label, Note: note,
 		DestinationAccountID: &destID, DestinationAmountMinor: &destAmount, DestinationCurrency: &dest.Currency,
 		SourcePostedAtUtc:      strPtrOrNil(input.SourcePostedAtUtc),
 		DestinationPostedAtUtc: strPtrOrNil(input.DestinationPostedAtUtc),
@@ -289,15 +289,20 @@ func createTransferRow(tx *gorm.DB, movement db.Transaction, sourceType string) 
 	return movement.ID, tx.Create(&movement).Error
 }
 
-func saveTransferMovement(tx *gorm.DB, id string, movement db.Transaction) error {
-	return tx.Model(&db.Transaction{}).Where("id = ?", id).Updates(map[string]any{
+func saveTransferMovement(tx *gorm.DB, id string, movement db.Transaction, preserveRemark bool) error {
+	updates := map[string]any{
 		"kind": movement.Kind, "account_id": movement.AccountID, "amount_minor": movement.AmountMinor,
-		"currency": movement.Currency, "occurred_at_utc": movement.OccurredAtUtc, "merchant": movement.Merchant,
+		"currency": movement.Currency, "occurred_at_utc": movement.OccurredAtUtc,
 		"destination_account_id": movement.DestinationAccountID, "destination_amount_minor": movement.DestinationAmountMinor,
 		"destination_currency": movement.DestinationCurrency, "source_posted_at_utc": movement.SourcePostedAtUtc,
 		"destination_posted_at_utc": movement.DestinationPostedAtUtc, "note": movement.Note,
 		"manual_override": 1, "reviewed": 1, "updated_at_utc": NowUtcIsoSeconds(),
-	}).Error
+	}
+	if !preserveRemark {
+		updates["remark"] = movement.Remark
+		updates["remark_user_edited"] = false
+	}
+	return tx.Model(&db.Transaction{}).Where("id = ?", id).Updates(updates).Error
 }
 
 func recordManualTransfer(tx *gorm.DB, key string, movement db.Transaction) (string, error) {

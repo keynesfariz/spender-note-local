@@ -22,7 +22,7 @@ export type ParsedManualImportRow = {
   currency: string
   dateDisplay: string
   occurredAtUtc: string
-  merchant: string
+  remark: string
   rawCategory: string
   resolvedCategory: string
   categoryMatched: boolean
@@ -48,7 +48,7 @@ function buildManualImportExampleJson(currency: string): string {
           amount: sampleAmount,
           currency,
           kind: "expense",
-          merchant: "Coffee Shop",
+          remark: "Coffee Shop",
           category: "Food & Drink",
           tags: ["coffee"],
           note: "Iced latte",
@@ -58,7 +58,7 @@ function buildManualImportExampleJson(currency: string): string {
           amount: sampleAmount * 10,
           currency,
           kind: "income",
-          merchant: "Client Refund",
+          remark: "Client Refund",
           category: "Other",
           tags: [],
           note: "",
@@ -99,7 +99,7 @@ Extraction rules:
 3. "currency": 3-letter ISO currency code. Default to "${input.currency}" if not explicitly shown.
 4. "date": transaction date in "YYYY-MM-DD" format.
 5. "time": optional transaction time in "HH:MM:SS" (24-hour, in ${input.timezone}). Omit or leave empty if the PDF only shows a date.
-6. "merchant": concise merchant name or cleaned remark.
+6. "remark": concise description or cleaned remark.
 7. "note": optional extra context from the statement description (empty string if none).
 8. "kind": MUST be either "expense" or "income".
 9. "category": best matching category from the available categories list above.
@@ -254,13 +254,8 @@ export function parseManualImportJson(
     const rawTime = obj.time
     const ts = normalizeTimestampToUtc(rawDate, rawTime, options.timezone)
 
-    const rawMerchant =
-      typeof obj.merchant === "string"
-        ? obj.merchant.trim()
-        : typeof obj.remark === "string"
-          ? obj.remark.trim()
-          : ""
-    const merchant = !rawMerchant && kind === "income" ? "Income" : rawMerchant
+    const rawRemark = typeof obj.remark === "string" ? obj.remark.trim() : ""
+    const remark = !rawRemark && kind === "income" ? "Income" : rawRemark
 
     const rawCategory =
       typeof obj.category === "string" ? obj.category.trim() : ""
@@ -304,8 +299,8 @@ export function parseManualImportJson(
     if (ts.error || !ts.occurredAtUtc) {
       errors.push(ts.error ?? "Invalid date.")
     }
-    if (!merchant) {
-      errors.push("Merchant is required.")
+    if (!remark) {
+      errors.push("Remark is required.")
     }
 
     const valid = errors.length === 0
@@ -319,7 +314,7 @@ export function parseManualImportJson(
       currency: rawCurrency,
       dateDisplay: ts.dateDisplay || "—",
       occurredAtUtc: ts.occurredAtUtc ?? "",
-      merchant: merchant || "—",
+      remark: remark || "—",
       rawCategory,
       resolvedCategory,
       categoryMatched: Boolean(matchedCategory),
@@ -332,7 +327,7 @@ export function parseManualImportJson(
           amount_minor: amountMinor!,
           currency: rawCurrency,
           occurred_at_utc: ts.occurredAtUtc!,
-          merchant,
+          remark,
           category: resolvedCategory,
           tag_names: matchedTags,
           note: note || undefined,

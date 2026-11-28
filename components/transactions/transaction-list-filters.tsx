@@ -64,7 +64,7 @@ export function TransactionListFilters({
       <DebouncedSearchInput
         key={searchResetKey}
         label="Search transactions"
-        placeholder="Search remarks, merchants, or notes..."
+        placeholder="Search remarks or notes..."
         value={search}
         onSearch={onSearchChange}
       />

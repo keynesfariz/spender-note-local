@@ -539,18 +539,8 @@ func updateSenderSyncState(gdb *gorm.DB, sender db.Sender, hasMore bool) error {
 		Updates(updates).Error
 }
 
-type pendingEmailRow struct {
-	ID            string  `gorm:"column:id"`
-	SenderID      *string `gorm:"column:sender_id"`
-	FromAddress   string  `gorm:"column:from_address"`
-	Subject       string  `gorm:"column:subject"`
-	CleanedText   string  `gorm:"column:cleaned_text"`
-	ReceivedAtUtc string  `gorm:"column:received_at_utc"`
-	RoleHint      *string `gorm:"column:role_hint"`
-}
-
-func nextPendingEmail(gdb *gorm.DB) (*pendingEmailRow, bool) {
-	var rows []pendingEmailRow
+func nextPendingEmail(gdb *gorm.DB) (*domain.AdmissionEmail, bool) {
+	var rows []domain.AdmissionEmail
 	gdb.Raw(`
 		SELECT re.id, re.sender_id, re.from_address, re.subject, re.cleaned_text, re.received_at_utc, s.role_hint
 		FROM raw_emails re
@@ -564,22 +554,6 @@ func nextPendingEmail(gdb *gorm.DB) (*pendingEmailRow, bool) {
 	return &rows[0], true
 }
 
-func lookupTriagePolicyAction(tx *gorm.DB, senderEmail, signatureKey string) (string, bool) {
-	if senderEmail == "" || signatureKey == "" {
-		return "", false
-	}
-	var action string
-	err := tx.Raw(`
-		SELECT action FROM sender_triage_policies
-		WHERE sender_email = ? AND signature_key = ?
-		LIMIT 1`, senderEmail, signatureKey,
-	).Scan(&action).Error
-	if err != nil || action == "" {
-		return "", false
-	}
-	return action, true
-}
-
 func runExtractionWorker(
 	runCtx context.Context,
 	gdb *gorm.DB,
@@ -591,10 +565,6 @@ func runExtractionWorker(
 	cancelFetch context.CancelFunc,
 ) error {
 	prompt, _ := domain.LoadExtractionInput(gdb, cfg.CountryCode, &cfg.Currency, cfg.Timezone)
-	categoryLookup := make(map[string]string, len(prompt.Categories))
-	for _, name := range prompt.Categories {
-		categoryLookup[strings.ToLower(strings.TrimSpace(name))] = name
-	}
 
 	fetchDone := false
 	for {
@@ -618,60 +588,18 @@ func runExtractionWorker(
 			continue
 		}
 
-		if IsBillingStatementEmail(email.Subject, email.CleanedText, cfg.CountryCode) {
-			txErr := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
-				if err := tx.Exec(`
-					INSERT OR REPLACE INTO email_extractions (
-						id, email_id, email_kind, extraction_model, raw_llm_json, triage_state
-					) VALUES (?, ?, 'non_transaction', 'rule:billing_statement', ?, NULL)`,
-					uuid.NewString(), email.ID, `{"email_kind":"non_transaction","reason":"billing_statement_filter"}`,
-				).Error; err != nil {
-					return err
-				}
-				if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
-					"status":        "non_transaction",
-					"error_message": nil,
-				}).Error; err != nil {
-					return err
-				}
-				return tx.Exec(`UPDATE sync_runs SET skipped_count = skipped_count + 1 WHERE id = ?`, runID).Error
-			})
-			if txErr != nil {
-				markEmailFailed(gdb, runID, email.ID, txErr.Error())
-			}
-			continue
-		}
-
-		sig := domain.DeriveEmailTemplateSignature(email.FromAddress, email.Subject, email.CleanedText)
-		if preAction, hasPre := lookupTriagePolicyAction(gdb, sig.SenderEmail, sig.SignatureKey); hasPre && preAction == "ignore" {
-			txErr := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
-				if err := tx.Exec(`
-					INSERT OR REPLACE INTO email_extractions (
-						id, email_id, email_kind, extraction_model, raw_llm_json,
-						triage_signature_key, triage_subject_pattern, triage_body_cue, triage_state
-					) VALUES (?, ?, 'non_transaction', 'policy:ignore', '{}', ?, ?, ?, 'ignored')`,
-					uuid.NewString(), email.ID, sig.SignatureKey, sig.SubjectPattern, sig.BodyCue,
-				).Error; err != nil {
-					return err
-				}
-				if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
-					"status":        "non_transaction",
-					"error_message": nil,
-				}).Error; err != nil {
-					return err
-				}
-				return tx.Exec(`UPDATE sync_runs SET skipped_count = skipped_count + 1 WHERE id = ?`, runID).Error
-			})
-			if txErr != nil {
-				markEmailFailed(gdb, runID, email.ID, txErr.Error())
-			}
-			continue
-		}
-
-		input := domain.ExtractionInputForEmail(gdb, prompt, domain.ExtractionEmail{
-			EmailID: email.ID, FromAddress: email.FromAddress, Subject: email.Subject,
-			CleanedText: email.CleanedText, ReceivedAtUtc: email.ReceivedAtUtc, SenderID: email.SenderID,
+		screened, err := domain.ScreenPendingEmail(gdb, *email, cfg.CountryCode, func(tx *gorm.DB) error {
+			return tx.Exec(`UPDATE sync_runs SET skipped_count = skipped_count + 1 WHERE id = ?`, runID).Error
 		})
+		if err != nil {
+			markEmailFailed(gdb, runID, email.ID, err.Error())
+			continue
+		}
+		if !screened.NeedsLLM {
+			continue
+		}
+
+		input := screened.Screened.ExtractionInput(gdb, prompt)
 		extracted, err := llmClient.ExtractTransaction(runCtx, cfg.LlmModel, input)
 		if runCtx.Err() != nil {
 			return nil
@@ -687,116 +615,20 @@ func runExtractionWorker(
 			continue
 		}
 
-		var createdProvisional *domain.AccountSummary
+		var admission domain.AdmissionResult
 		txErr := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
-			liveAction, _ := lookupTriagePolicyAction(tx, sig.SenderEmail, sig.SignatureKey)
-
-			var merchantRaw *string
-			if extracted.MerchantRaw != "" {
-				merchantRaw = &extracted.MerchantRaw
+			var admitErr error
+			admission, admitErr = domain.AdmitLLMExtraction(tx, screened.Screened, *extracted, cfg.LlmModel)
+			if admitErr != nil {
+				return admitErr
 			}
-
-			canonicalCategory := domain.DefaultCategory
-			if matched, ok := categoryLookup[strings.ToLower(strings.TrimSpace(extracted.Category))]; ok {
-				canonicalCategory = matched
-			}
-
-			if liveAction == "admit" && extracted.AmountMinor <= 0 {
-				return errors.New("learned admit policy matched email without a positive transaction amount")
-			}
-
-			shouldAdmit := liveAction != "ignore" && (extracted.EmailKind != "non_transaction" || liveAction == "admit")
-			extraction := db.EmailExtraction{
-				ID:          uuid.NewString(),
-				EmailID:     email.ID,
-				EmailKind:   "non_transaction",
-				MerchantRaw: merchantRaw,
-
-				PaymentMethodRaw:     extracted.PaymentMethodRaw,
-				BankAccountHint:      extracted.BankAccountHint,
-				LlmAccountID:         extracted.MatchedAccountID,
-				ReferenceCode:        extracted.ReferenceCode,
-				ExtractionModel:      cfg.LlmModel,
-				RawLlmJSON:           extracted.RawJSON,
-				AccountTypeGuess:     extracted.AccountTypeGuess,
-				TriageSignatureKey:   &sig.SignatureKey,
-				TriageSubjectPattern: &sig.SubjectPattern,
-				TriageBodyCue:        &sig.BodyCue,
-			}
-			hasDraft := extracted.AmountMinor > 0 && extracted.Currency != ""
-			if shouldAdmit || hasDraft {
-				extraction.AmountMinor = &extracted.AmountMinor
-				extraction.Currency = &extracted.Currency
-				extraction.OccurredAtUtc = &extracted.OccurredAtUtc
-				extraction.Category = &canonicalCategory
-			}
-			switch {
-			case shouldAdmit:
-				extraction.EmailKind = domain.ResolveEffectiveEmailRole(email.RoleHint, extracted.EmailKind, extracted.BankAccountHint)
-			case liveAction == "ignore":
-				ignored := "ignored"
-				extraction.TriageState = &ignored
-			case hasDraft:
-				ghost := "ghost"
-				extraction.TriageState = &ghost
-			}
-			if err := db.ReplaceEmailExtraction(tx, extraction); err != nil {
-				return err
-			}
-
-			if !shouldAdmit {
-				if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
-					"status":        "non_transaction",
-					"error_message": nil,
-				}).Error; err != nil {
-					return err
-				}
+			if !admission.Admitted() {
 				return tx.Exec(`UPDATE sync_runs SET skipped_count = skipped_count + 1 WHERE id = ?`, runID).Error
 			}
-
-			accountID := domain.MatchAccountForExtraction(tx, email.SenderID, extracted.MatchedAccountID)
-
 			provisionalCreated := 0
-			if accountID == nil {
-				cur := extracted.Currency
-				prov, provErr := domain.CreateProvisionalAccountForExtractionInTx(tx, domain.ProvisionalAccountParams{
-					FromAddress: email.FromAddress,
-
-					BankAccountHint:  extracted.BankAccountHint,
-					PaymentMethod:    extracted.PaymentMethodRaw,
-					AccountTypeGuess: extracted.AccountTypeGuess,
-					Currency:         &cur,
-				})
-				if provErr == nil && prov != nil {
-					id := prov.ID
-					accountID = &id
-					provisionalCreated = 1
-					createdProvisional = prov
-				}
+			if admission.CreatedProvisional != nil {
+				provisionalCreated = 1
 			}
-
-			if _, err := domain.SaveExtractedTransactionInTx(tx, domain.ExtractedTransactionInput{
-				EmailID:       email.ID,
-				EmailKind:     extraction.EmailKind,
-				AmountMinor:   extracted.AmountMinor,
-				Currency:      extracted.Currency,
-				OccurredAtUtc: extracted.OccurredAtUtc,
-				MerchantRaw:   extracted.MerchantRaw,
-				Category:      canonicalCategory,
-
-				ReferenceCode:     extracted.ReferenceCode,
-				ResolvedAccountID: accountID,
-			}); err != nil {
-				return err
-			}
-
-			if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
-				"status":        "extracted",
-				"error_message": nil,
-			}).Error; err != nil {
-				return err
-			}
-
 			return tx.Exec(`
 				UPDATE sync_runs
 				SET imported_count = imported_count + 1,
@@ -807,7 +639,8 @@ func runExtractionWorker(
 			markEmailFailed(gdb, runID, email.ID, txErr.Error())
 			continue
 		}
-		if createdProvisional != nil {
+		if admission.CreatedProvisional != nil {
+			createdProvisional := admission.CreatedProvisional
 			idents := make([]string, 0, len(createdProvisional.Identifiers))
 			for _, ident := range createdProvisional.Identifiers {
 				idents = append(idents, ident.Value)

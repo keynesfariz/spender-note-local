@@ -165,7 +165,7 @@ func TestRecoverDraftlessPaymentAndMarkStatement(t *testing.T) {
 		t.Fatal(err)
 	}
 	if email.Status != "non_transaction" || extraction.EmailKind != "non_transaction" ||
-		extraction.ExtractionModel != userStatementExtraction {
+		extraction.ExtractionModel != ExtractionModelUserStatement {
 		t.Fatalf("statement disposition = %q / %q / %q", email.Status, extraction.EmailKind, extraction.ExtractionModel)
 	}
 	if _, err := ApplyTransfers(gdb, statement); err != nil {

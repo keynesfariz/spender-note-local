@@ -40,8 +40,6 @@ type TransferResult struct {
 	Items []TransactionListItem `json:"items"`
 }
 
-const userStatementExtraction = "user:statement"
-
 func ApplyTransfers(gdb *gorm.DB, input TransferInput) (*TransferResult, error) {
 	if len(input.Items) == 0 || len(input.Items) > 100 {
 		return nil, errors.New("Select between 1 and 100 entries.")
@@ -80,30 +78,15 @@ func ApplyTransfers(gdb *gorm.DB, input TransferInput) (*TransferResult, error) 
 	return result, nil
 }
 
-type transferEmail struct {
-	ID              string
-	Status          string
-	ExtractionModel string
-	TriageState     string
-	TransactionID   string
-}
-
-func loadTransferEmails(tx *gorm.DB, ids []string) ([]transferEmail, string, error) {
+func loadTransferEmails(tx *gorm.DB, ids []string) ([]EmailAdmissionState, string, error) {
 	if len(ids) == 0 {
 		return nil, "", nil
 	}
 	if len(ids) > 100 {
 		return nil, "", errors.New("Select at most 100 emails per entry.")
 	}
-	var rows []transferEmail
-	if err := tx.Raw(`
-		SELECT re.id, re.status, COALESCE(ee.extraction_model, '') AS extraction_model,
-		       COALESCE(ee.triage_state, '') AS triage_state,
-		       COALESCE(ts.transaction_id, '') AS transaction_id
-		FROM raw_emails re
-		LEFT JOIN email_extractions ee ON ee.email_id = re.id
-		LEFT JOIN transaction_sources ts ON ts.email_id = re.id
-		WHERE re.id IN ?`, ids).Scan(&rows).Error; err != nil {
+	rows, err := LoadEmailAdmissionStates(tx, ids)
+	if err != nil {
 		return nil, "", err
 	}
 	if len(rows) != len(ids) {
@@ -340,9 +323,9 @@ func recordManualTransfer(tx *gorm.DB, key string, movement db.Transaction) (str
 	return id, tx.Exec("INSERT INTO transfer_requests (id, fingerprint, transaction_id) VALUES (?, ?, ?)", key, fingerprint, id).Error
 }
 
-func validateTransferEvidence(tx *gorm.DB, input TransferItemInput, emails []transferEmail, owner db.Transaction) error {
+func validateTransferEvidence(tx *gorm.DB, input TransferItemInput, emails []EmailAdmissionState, owner db.Transaction) error {
 	for _, email := range emails {
-		if email.ExtractionModel == "rule:billing_statement" || email.ExtractionModel == userStatementExtraction {
+		if email.IsStatement() {
 			return errors.New("Statement notices cannot be recorded as transfers.")
 		}
 	}
@@ -377,24 +360,20 @@ func validateWholeExpense(tx *gorm.DB, input TransferItemInput, owner db.Transac
 	return nil
 }
 
-func attachTransferEmails(tx *gorm.DB, emails []transferEmail, oldID, targetID string) error {
+func attachTransferEmails(tx *gorm.DB, emails []EmailAdmissionState, oldID, targetID string) error {
 	for _, email := range emails {
 		if email.TransactionID != "" {
-			if err := tx.Model(&db.TransactionSource{}).Where("email_id = ?", email.ID).
+			if err := tx.Model(&db.TransactionSource{}).Where("email_id = ?", email.EmailID).
 				Updates(map[string]any{"transaction_id": targetID, "match_state": "confirmed"}).Error; err != nil {
 				return err
 			}
 		} else if err := tx.Create(&db.TransactionSource{
-			ID: uuid.NewString(), TransactionID: targetID, EmailID: email.ID, Role: "card_charge",
+			ID: uuid.NewString(), TransactionID: targetID, EmailID: email.EmailID, Role: "card_charge",
 			MatchScore: 1, MatchState: "confirmed",
 		}).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).
-			Updates(map[string]any{"status": "extracted", "error_message": nil}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&db.EmailExtraction{}).Where("email_id = ?", email.ID).Update("triage_state", nil).Error; err != nil {
+		if err := MarkEmailAdmittedToTransfer(tx, email.EmailID); err != nil {
 			return err
 		}
 	}
@@ -404,14 +383,13 @@ func attachTransferEmails(tx *gorm.DB, emails []transferEmail, oldID, targetID s
 	return nil
 }
 
-func markStatement(tx *gorm.DB, input TransferItemInput, emails []transferEmail, owner db.Transaction) error {
+func markStatement(tx *gorm.DB, input TransferItemInput, emails []EmailAdmissionState, owner db.Transaction) error {
 	if len(emails) == 0 {
 		return errors.New("Select a statement email.")
 	}
 	if owner.ID == "" {
 		for _, email := range emails {
-			if email.Status != "non_transaction" ||
-				(email.ExtractionModel != userStatementExtraction && email.ExtractionModel != "rule:billing_statement") {
+			if email.Status != "non_transaction" || !email.IsStatement() {
 				return errors.New("Only email-backed statement expenses can be marked non-transaction here.")
 			}
 		}
@@ -421,13 +399,7 @@ func markStatement(tx *gorm.DB, input TransferItemInput, emails []transferEmail,
 		return err
 	}
 	for _, email := range emails {
-		if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).
-			Updates(map[string]any{"status": "non_transaction", "error_message": nil}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&db.EmailExtraction{}).Where("email_id = ?", email.ID).Updates(map[string]any{
-			"email_kind": "non_transaction", "triage_state": nil, "extraction_model": userStatementExtraction,
-		}).Error; err != nil {
+		if err := MarkEmailAsStatement(tx, email.EmailID); err != nil {
 			return err
 		}
 	}

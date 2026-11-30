@@ -1,5 +1,6 @@
 "use client"
 
+import { memo, type ReactElement } from "react"
 import {
   Bar,
   BarChart,
@@ -26,9 +27,9 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart"
 import type { MonthlySpendingSummary } from "@/lib/api/types.generated"
-import { formatMinorCurrency, formatSignedMinor } from "@/lib/format"
+import { formatMinorCurrency } from "@/lib/format"
 
-const dailyChartConfig = {
+const baseCashflowConfig = {
   expense_minor: {
     label: "Expenses",
     color: "var(--chart-1)",
@@ -39,20 +40,18 @@ const dailyChartConfig = {
   },
 } satisfies ChartConfig
 
+const dailyChartConfig = baseCashflowConfig
+
 const trendChartConfig = {
-  expense_minor: {
-    label: "Expenses",
-    color: "var(--chart-1)",
-  },
-  income_minor: {
-    label: "Income",
-    color: "var(--chart-3)",
-  },
+  ...baseCashflowConfig,
   net_minor: {
     label: "Net spending",
     color: "var(--chart-5)",
   },
 } satisfies ChartConfig
+
+const CHART_MARGIN = { top: 8, right: 8, left: 0, bottom: 0 } as const
+const LINE_DOT = { r: 3 } as const
 
 const shortMonthNames = [
   "Jan",
@@ -98,7 +97,58 @@ function formatAxisCompact(value: number, currency: string): string {
   return formatMinorCurrency(value, currency)
 }
 
-export function DashboardCharts({
+function createTooltipFormatter(config: ChartConfig, currency: string) {
+  return function formatTooltipValue(value: unknown, name: unknown) {
+    const key = String(name)
+    const label = config[key]?.label ?? key
+    return (
+      <div className="flex flex-1 items-center justify-between gap-4">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="font-mono font-medium tabular-nums">
+          {formatMinorCurrency(Number(value), currency)}
+        </span>
+      </div>
+    )
+  }
+}
+
+function CashflowChartCard({
+  title,
+  description,
+  emptyText,
+  hasActivity,
+  config,
+  children,
+}: {
+  title: string
+  description: string
+  emptyText: string
+  hasActivity: boolean
+  config: ChartConfig
+  children: ReactElement
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!hasActivity ? (
+          <div className="flex h-60 items-center justify-center text-sm text-muted-foreground">
+            {emptyText}
+          </div>
+        ) : (
+          <ChartContainer config={config} className="h-60 w-full">
+            {children}
+          </ChartContainer>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+export const DashboardCharts = memo(function DashboardCharts({
   summary,
 }: {
   summary: MonthlySpendingSummary
@@ -119,168 +169,103 @@ export function DashboardCharts({
       aria-label="Cashflow charts"
       className="grid gap-4 lg:grid-cols-2"
     >
-      <Card>
-        <CardHeader>
-          <CardTitle>This month</CardTitle>
-          <CardDescription>
-            Daily expenses and income for {summary.month}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {!hasDailyActivity ? (
-            <div className="flex h-60 items-center justify-center text-sm text-muted-foreground">
-              No local-currency expenses or income recorded for this month.
-            </div>
-          ) : (
-            <ChartContainer
-              config={dailyChartConfig}
-              className="h-60 w-full"
-            >
-              <BarChart
-                accessibilityLayer
-                data={dailySeries}
-                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-              >
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  minTickGap={16}
-                  tickFormatter={formatDayTick}
-                />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={48}
-                  tickFormatter={(v) => formatAxisCompact(Number(v), currency)}
-                />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(value, name) => {
-                        const label =
-                          name === "income_minor" ? "Income" : "Expenses"
-                        return (
-                          <div className="flex flex-1 items-center justify-between gap-4">
-                            <span className="text-muted-foreground">
-                              {label}
-                            </span>
-                            <span className="font-mono font-medium tabular-nums">
-                              {formatMinorCurrency(Number(value), currency)}
-                            </span>
-                          </div>
-                        )
-                      }}
-                    />
-                  }
-                />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar
-                  dataKey="expense_minor"
-                  fill="var(--color-expense_minor)"
-                  radius={[3, 3, 0, 0]}
-                />
-                <Bar
-                  dataKey="income_minor"
-                  fill="var(--color-income_minor)"
-                  radius={[3, 3, 0, 0]}
-                />
-              </BarChart>
-            </ChartContainer>
-          )}
-        </CardContent>
-      </Card>
+      <CashflowChartCard
+        title="This month"
+        description={`Daily expenses and income for ${summary.month}`}
+        emptyText="No local-currency expenses or income recorded for this month."
+        hasActivity={hasDailyActivity}
+        config={dailyChartConfig}
+      >
+        <BarChart accessibilityLayer data={dailySeries} margin={CHART_MARGIN}>
+          <CartesianGrid vertical={false} />
+          <XAxis
+            dataKey="date"
+            tickLine={false}
+            axisLine={false}
+            tickMargin={8}
+            minTickGap={16}
+            tickFormatter={formatDayTick}
+          />
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            width={48}
+            tickFormatter={(v) => formatAxisCompact(Number(v), currency)}
+          />
+          <ChartTooltip
+            content={
+              <ChartTooltipContent
+                formatter={createTooltipFormatter(dailyChartConfig, currency)}
+              />
+            }
+          />
+          <ChartLegend content={<ChartLegendContent />} />
+          <Bar
+            dataKey="expense_minor"
+            fill="var(--color-expense_minor)"
+            radius={[3, 3, 0, 0]}
+          />
+          <Bar
+            dataKey="income_minor"
+            fill="var(--color-income_minor)"
+            radius={[3, 3, 0, 0]}
+          />
+        </BarChart>
+      </CashflowChartCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>6-month trend</CardTitle>
-          <CardDescription>
-            Expenses, income, and net spending through {summary.month}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {!hasTrendActivity ? (
-            <div className="flex h-60 items-center justify-center text-sm text-muted-foreground">
-              No local-currency activity across the last 6 months.
-            </div>
-          ) : (
-            <ChartContainer
-              config={trendChartConfig}
-              className="h-60 w-full"
-            >
-              <ComposedChart
-                accessibilityLayer
-                data={monthlyTrend}
-                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-              >
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="month"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  tickFormatter={formatMonthTick}
-                />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={48}
-                  tickFormatter={(v) => formatAxisCompact(Number(v), currency)}
-                />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(value, name) => {
-                        const num = Number(value)
-                        const label =
-                          name === "income_minor"
-                            ? "Income"
-                            : name === "net_minor"
-                              ? "Net spending"
-                              : "Expenses"
-                        const formatted =
-                          name === "net_minor" && num < 0
-                            ? formatSignedMinor(num, currency)
-                            : formatMinorCurrency(num, currency)
-                        return (
-                          <div className="flex flex-1 items-center justify-between gap-4">
-                            <span className="text-muted-foreground">
-                              {label}
-                            </span>
-                            <span className="font-mono font-medium tabular-nums">
-                              {formatted}
-                            </span>
-                          </div>
-                        )
-                      }}
-                    />
-                  }
-                />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar
-                  dataKey="expense_minor"
-                  fill="var(--color-expense_minor)"
-                  radius={[3, 3, 0, 0]}
-                />
-                <Bar
-                  dataKey="income_minor"
-                  fill="var(--color-income_minor)"
-                  radius={[3, 3, 0, 0]}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="net_minor"
-                  stroke="var(--color-net_minor)"
-                  strokeWidth={2}
-                  dot={{ r: 3 }}
-                />
-              </ComposedChart>
-            </ChartContainer>
-          )}
-        </CardContent>
-      </Card>
+      <CashflowChartCard
+        title="6-month trend"
+        description={`Expenses, income, and net spending through ${summary.month}`}
+        emptyText="No local-currency activity across the last 6 months."
+        hasActivity={hasTrendActivity}
+        config={trendChartConfig}
+      >
+        <ComposedChart
+          accessibilityLayer
+          data={monthlyTrend}
+          margin={CHART_MARGIN}
+        >
+          <CartesianGrid vertical={false} />
+          <XAxis
+            dataKey="month"
+            tickLine={false}
+            axisLine={false}
+            tickMargin={8}
+            tickFormatter={formatMonthTick}
+          />
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            width={48}
+            tickFormatter={(v) => formatAxisCompact(Number(v), currency)}
+          />
+          <ChartTooltip
+            content={
+              <ChartTooltipContent
+                formatter={createTooltipFormatter(trendChartConfig, currency)}
+              />
+            }
+          />
+          <ChartLegend content={<ChartLegendContent />} />
+          <Bar
+            dataKey="expense_minor"
+            fill="var(--color-expense_minor)"
+            radius={[3, 3, 0, 0]}
+          />
+          <Bar
+            dataKey="income_minor"
+            fill="var(--color-income_minor)"
+            radius={[3, 3, 0, 0]}
+          />
+          <Line
+            type="monotone"
+            dataKey="net_minor"
+            stroke="var(--color-net_minor)"
+            strokeWidth={2}
+            dot={LINE_DOT}
+          />
+        </ComposedChart>
+      </CashflowChartCard>
     </section>
   )
-}
+})

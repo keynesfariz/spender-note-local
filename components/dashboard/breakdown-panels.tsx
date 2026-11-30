@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { memo, useMemo, useState } from "react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
@@ -9,34 +9,55 @@ import type {
   MonthlySpendingSummary,
   SpendingGroupRow,
 } from "@/lib/api/types.generated"
-import { formatMinorCurrency, formatSignedMinor } from "@/lib/format"
+import { formatMinorCurrency } from "@/lib/format"
 
 type BreakdownMode = "combined" | "expenses" | "incomes"
+
+const MODE_CONFIG: Record<
+  BreakdownMode,
+  {
+    label: string
+    titlePrefix: string
+    emptyNoun: string
+    getCount: (row: SpendingGroupRow) => number
+    getAmount: (row: SpendingGroupRow) => number
+  }
+> = {
+  combined: {
+    label: "Combined",
+    titlePrefix: "Net",
+    emptyNoun: "activity",
+    getCount: (row) => row.expense_count + row.income_count,
+    getAmount: (row) => row.net_minor,
+  },
+  expenses: {
+    label: "Expenses",
+    titlePrefix: "Expenses",
+    emptyNoun: "spending",
+    getCount: (row) => row.expense_count,
+    getAmount: (row) => row.expense_minor,
+  },
+  incomes: {
+    label: "Incomes",
+    titlePrefix: "Incomes",
+    emptyNoun: "income",
+    getCount: (row) => row.income_count,
+    getAmount: (row) => row.income_minor,
+  },
+}
+
+const MODES: BreakdownMode[] = ["combined", "expenses", "incomes"]
 
 function filterAndSortRows(
   rows: SpendingGroupRow[],
   mode: BreakdownMode
 ): SpendingGroupRow[] {
-  const filtered = rows.filter((row) => {
-    if (mode === "expenses") return row.expense_count > 0
-    if (mode === "incomes") return row.income_count > 0
-    return row.expense_count + row.income_count > 0
-  })
+  const { getCount, getAmount } = MODE_CONFIG[mode]
+  const filtered = rows.filter((row) => getCount(row) > 0)
 
-  return [...filtered].sort((a, b) => {
-    const aVal =
-      mode === "expenses"
-        ? a.expense_minor
-        : mode === "incomes"
-          ? a.income_minor
-          : a.net_minor
-    const bVal =
-      mode === "expenses"
-        ? b.expense_minor
-        : mode === "incomes"
-          ? b.income_minor
-          : b.net_minor
-    if (aVal !== bVal) return bVal - aVal
+  return filtered.sort((a, b) => {
+    const diff = getAmount(b) - getAmount(a)
+    if (diff !== 0) return diff
     const labelCmp = a.label.localeCompare(b.label)
     if (labelCmp !== 0) return labelCmp
     return a.key.localeCompare(b.key)
@@ -56,7 +77,11 @@ function BreakdownCard({
   mode: BreakdownMode
   currency: string
 }) {
-  const visibleRows = filterAndSortRows(rows, mode)
+  const visibleRows = useMemo(
+    () => filterAndSortRows(rows, mode),
+    [rows, mode]
+  )
+  const { getCount, getAmount } = MODE_CONFIG[mode]
 
   return (
     <Card>
@@ -69,23 +94,9 @@ function BreakdownCard({
         ) : (
           <ul className="space-y-2">
             {visibleRows.map((row, idx) => {
-              const count =
-                mode === "expenses"
-                  ? row.expense_count
-                  : mode === "incomes"
-                    ? row.income_count
-                    : row.expense_count + row.income_count
-
-              const primaryAmount =
-                mode === "expenses"
-                  ? formatMinorCurrency(row.expense_minor, currency)
-                  : mode === "incomes"
-                    ? formatMinorCurrency(row.income_minor, currency)
-                    : row.net_minor < 0
-                      ? formatSignedMinor(row.net_minor, currency)
-                      : formatMinorCurrency(row.net_minor, currency)
-
-              const isNetInflow = mode === "combined" && row.net_minor < 0
+              const count = getCount(row)
+              const amount = getAmount(row)
+              const isNetInflow = mode === "combined" && amount < 0
 
               return (
                 <li key={row.key}>
@@ -112,7 +123,7 @@ function BreakdownCard({
                           : ""
                       }`}
                     >
-                      {primaryAmount}
+                      {formatMinorCurrency(amount, currency)}
                     </span>
                   </div>
                 </li>
@@ -125,26 +136,14 @@ function BreakdownCard({
   )
 }
 
-export function BreakdownPanels({
+export const BreakdownPanels = memo(function BreakdownPanels({
   summary,
 }: {
   summary: MonthlySpendingSummary
 }) {
   const [mode, setMode] = useState<BreakdownMode>("combined")
   const currency = summary.currency ?? "USD"
-
-  const prefix =
-    mode === "expenses"
-      ? "Expenses"
-      : mode === "incomes"
-        ? "Incomes"
-        : "Net"
-  const emptyNoun =
-    mode === "expenses"
-      ? "spending"
-      : mode === "incomes"
-        ? "income"
-        : "activity"
+  const { titlePrefix, emptyNoun } = MODE_CONFIG[mode]
 
   return (
     <section aria-label="Cashflow breakdowns" className="space-y-4">
@@ -157,30 +156,32 @@ export function BreakdownPanels({
           onValueChange={(value) => setMode(value as BreakdownMode)}
         >
           <TabsList>
-            <TabsTrigger value="combined">Combined</TabsTrigger>
-            <TabsTrigger value="expenses">Expenses</TabsTrigger>
-            <TabsTrigger value="incomes">Incomes</TabsTrigger>
+            {MODES.map((m) => (
+              <TabsTrigger key={m} value={m}>
+                {MODE_CONFIG[m].label}
+              </TabsTrigger>
+            ))}
           </TabsList>
         </Tabs>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
         <BreakdownCard
-          title={`${prefix} by category`}
+          title={`${titlePrefix} by category`}
           emptyText={`No local-currency ${emptyNoun} by category yet.`}
           rows={summary.byCategory}
           mode={mode}
           currency={currency}
         />
         <BreakdownCard
-          title={`${prefix} by tag`}
+          title={`${titlePrefix} by tag`}
           emptyText={`No local-currency ${emptyNoun} by tag yet.`}
           rows={summary.byTag}
           mode={mode}
           currency={currency}
         />
         <BreakdownCard
-          title={`${prefix} by account`}
+          title={`${titlePrefix} by account`}
           emptyText={`No local-currency ${emptyNoun} by account yet.`}
           rows={summary.byAccount}
           mode={mode}
@@ -189,4 +190,4 @@ export function BreakdownPanels({
       </div>
     </section>
   )
-}
+})

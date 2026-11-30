@@ -158,6 +158,25 @@ export interface SpendingGroupRow {
   label: string
   total_minor: number
   count: number
+  expense_minor: number
+  income_minor: number
+  net_minor: number
+  expense_count: number
+  income_count: number
+}
+
+export interface DailySpendingPoint {
+  date: string
+  expense_minor: number
+  income_minor: number
+  net_minor: number
+}
+
+export interface MonthlyTrendPoint {
+  month: string
+  expense_minor: number
+  income_minor: number
+  net_minor: number
 }
 
 export interface MonthlySpendingSummary {
@@ -177,6 +196,8 @@ export interface MonthlySpendingSummary {
   byCategory: SpendingGroupRow[]
   byTag: SpendingGroupRow[]
   byAccount: SpendingGroupRow[]
+  dailySeries: DailySpendingPoint[]
+  monthlyTrend: MonthlyTrendPoint[]
 }
 
 export interface CategorySummary {

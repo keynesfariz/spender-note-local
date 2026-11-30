@@ -91,6 +91,14 @@ var typeSpecs = []structSpec{
 		goType: reflect.TypeOf(domain.SpendingGroupRow{}),
 	},
 	{
+		tsName: "DailySpendingPoint",
+		goType: reflect.TypeOf(domain.DailySpendingPoint{}),
+	},
+	{
+		tsName: "MonthlyTrendPoint",
+		goType: reflect.TypeOf(domain.MonthlyTrendPoint{}),
+	},
+	{
 		tsName: "MonthlySpendingSummary",
 		goType: reflect.TypeOf(domain.MonthlySpendingSummary{}),
 	},

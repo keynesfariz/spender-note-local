@@ -5,8 +5,9 @@ import Link from "next/link"
 import { useId, useState } from "react"
 
 import { BreakdownPanels } from "@/components/dashboard/breakdown-panels"
-import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
+import { DashboardCharts } from "@/components/dashboard/dashboard-charts"
 import { MonthlySummary } from "@/components/dashboard/monthly-summary"
+import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { PageLayout } from "@/components/PageLayout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -231,6 +232,10 @@ export function DashboardView() {
       {summaryQuery.isPending || summaryQuery.isPlaceholderData ? (
         <div className="space-y-4">
           <Skeleton className="h-32 w-full" />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Skeleton className="h-72 w-full" />
+            <Skeleton className="h-72 w-full" />
+          </div>
           <div className="grid gap-4 md:grid-cols-3">
             <Skeleton className="h-40 w-full" />
             <Skeleton className="h-40 w-full" />
@@ -255,6 +260,7 @@ export function DashboardView() {
       ) : summaryQuery.data.configured ? (
         <>
           <MonthlySummary summary={summaryQuery.data} />
+          <DashboardCharts summary={summaryQuery.data} />
           <BreakdownPanels summary={summaryQuery.data} />
         </>
       ) : (

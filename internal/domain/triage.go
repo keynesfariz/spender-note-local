@@ -192,7 +192,7 @@ const eligibleGhostBase = `
 		JOIN email_extractions ee ON ee.email_id = re.id
 		WHERE re.status = 'non_transaction'
 		  AND ee.triage_state = 'ghost'
-		  AND COALESCE(ee.extraction_model, '') != 'rule:billing_statement'
+		  AND ` + nonStatementExtractionSQL + `
 		  AND ` + validTriageDraftSQL
 
 type rawGhostRow struct {
@@ -377,71 +377,33 @@ func isWithinRangeUtc(tsUtc, startUtc, endUtc string) bool {
 	return tsUtc >= startUtc && tsUtc < endUtc
 }
 
-func admitPromotedTransactionInTx(
-	tx *gorm.DB,
-	emailID string,
-	senderID *string,
-	fromAddress string,
-	effectiveRole string,
-	amountMinor int64,
-	currency string,
-	occurredAt string,
-	merchantRaw *string,
-	category string,
-	bankHint *string,
-	pmRaw *string,
-	llmAcctID *string,
-	acctTypeGuess *string,
-	refCode *string,
-	nowUtc string,
-) (txID string, createdProvAccountID *string, err error) {
-	acctID := MatchAccountForExtraction(tx, senderID, llmAcctID)
-	if acctID == nil {
-		prov, provErr := CreateProvisionalAccountForExtractionInTx(tx, ProvisionalAccountParams{
-			FromAddress: fromAddress,
-
-			BankAccountHint:  bankHint,
-			PaymentMethod:    pmRaw,
-			AccountTypeGuess: acctTypeGuess,
-			Currency:         &currency,
-		})
-		if provErr != nil {
-			return "", nil, provErr
-		}
-		if prov != nil {
-			id := prov.ID
-			acctID = &id
-			createdProvAccountID = &id
-		}
+func (r triageCandidateRow) toAdmissionEmail() AdmissionEmail {
+	return AdmissionEmail{
+		ID:            r.EmailID,
+		SenderID:      r.SenderID,
+		RoleHint:      r.SenderRoleHint,
+		FromAddress:   r.FromAddress,
+		Subject:       r.Subject,
+		CleanedText:   r.CleanedText,
+		ReceivedAtUtc: r.ReceivedAtUtc,
 	}
+}
 
-	rawMerchant := ""
-	if merchantRaw != nil {
-		rawMerchant = strings.TrimSpace(*merchantRaw)
+func (r triageCandidateRow) toStoredAdmissionDraft() StoredAdmissionDraft {
+	return StoredAdmissionDraft{
+		Email:            r.toAdmissionEmail(),
+		EmailKind:        r.EmailKind,
+		AmountMinor:      r.AmountMinor,
+		Currency:         r.Currency,
+		OccurredAtUtc:    r.OccurredAtUtc,
+		MerchantRaw:      r.MerchantRaw,
+		Category:         r.Category,
+		PaymentMethodRaw: r.PaymentMethodRaw,
+		BankAccountHint:  r.BankAccountHint,
+		LlmAccountID:     r.LlmAccountID,
+		AccountTypeGuess: r.AccountTypeGuess,
+		ReferenceCode:    r.ReferenceCode,
 	}
-	txID, err = SaveExtractedTransactionInTx(tx, ExtractedTransactionInput{
-		EmailID:       emailID,
-		EmailKind:     effectiveRole,
-		AmountMinor:   amountMinor,
-		Currency:      currency,
-		OccurredAtUtc: occurredAt,
-		MerchantRaw:   rawMerchant,
-		Category:      category,
-
-		ReferenceCode:     refCode,
-		ResolvedAccountID: acctID,
-		NowUtc:            nowUtc,
-	})
-	if err != nil {
-		return "", nil, err
-	}
-
-	if err := tx.Model(&db.RawEmail{}).
-		Where("id = ?", emailID).
-		Updates(map[string]any{"status": "extracted", "error_message": nil}).Error; err != nil {
-		return "", nil, err
-	}
-	return txID, createdProvAccountID, nil
 }
 
 func ApplyTriageVerdict(gdb *gorm.DB, input ApplyTriageVerdictInput) (*TriageVerdictResult, error) {
@@ -495,11 +457,10 @@ func ApplyTriageVerdict(gdb *gorm.DB, input ApplyTriageVerdictInput) (*TriageVer
 		if target.RawStatus != "non_transaction" ||
 			target.TriageState == nil ||
 			*target.TriageState != "ghost" ||
-			target.ExtractionModel == "rule:billing_statement" ||
+			IsStatementExtractionModel(target.ExtractionModel) ||
 			target.AmountMinor == nil ||
-			*target.AmountMinor <= 0 ||
 			target.Currency == nil ||
-			len(strings.TrimSpace(*target.Currency)) != 3 {
+			!IsValidAdmissionDraft(*target.AmountMinor, *target.Currency) {
 			return &ConflictError{Message: "Email is no longer an eligible unjudged skipped item."}
 		}
 
@@ -560,7 +521,7 @@ func ApplyTriageVerdict(gdb *gorm.DB, input ApplyTriageVerdictInput) (*TriageVer
 			WHERE re.status = 'non_transaction'
 			  AND ee.triage_signature_key = ?
 			  AND ee.triage_state = 'ghost'
-			  AND COALESCE(ee.extraction_model, '') != 'rule:billing_statement'
+			  AND `+nonStatementExtractionSQL+`
 			  AND `+validTriageDraftSQL+`
 			ORDER BY re.internal_date_ms ASC, re.id ASC`,
 			sig.SignatureKey,
@@ -595,36 +556,15 @@ func ApplyTriageVerdict(gdb *gorm.DB, input ApplyTriageVerdictInput) (*TriageVer
 				continue
 			}
 
-			occurredAt := sib.ReceivedAtUtc
-			if sib.OccurredAtUtc != nil && IsValidUtcIsoSeconds(strings.TrimSpace(*sib.OccurredAtUtc)) {
-				occurredAt = strings.TrimSpace(*sib.OccurredAtUtc)
-			}
-			currency := strings.ToUpper(strings.TrimSpace(*sib.Currency))
-			rawCat := ""
-			if sib.Category != nil {
-				rawCat = *sib.Category
-			}
-			category := ResolveKnownCategory(tx, rawCat)
-			effectiveRole := ResolveEffectiveEmailRole(sib.SenderRoleHint, sib.EmailKind, sib.BankAccountHint)
-
-			txID, createdProvID, saveErr := admitPromotedTransactionInTx(
-				tx, sib.EmailID, sib.SenderID, sib.FromAddress, effectiveRole,
-				*sib.AmountMinor, currency, occurredAt, sib.MerchantRaw, category,
-				sib.BankAccountHint, sib.PaymentMethodRaw, sib.LlmAccountID, sib.AccountTypeGuess, sib.ReferenceCode, nowUtc,
-			)
+			occurredAt := resolveAdmissionOccurredAt(sib.OccurredAtUtc, sib.ReceivedAtUtc)
+			admitted, saveErr := PromoteStoredDraft(tx, sib.toStoredAdmissionDraft(), nowUtc)
 			if saveErr != nil {
 				return saveErr
 			}
-			if createdProvID != nil {
-				createdProvAccountIDs = append(createdProvAccountIDs, *createdProvID)
+			if admitted.CreatedProvisional != nil {
+				createdProvAccountIDs = append(createdProvAccountIDs, admitted.CreatedProvisional.ID)
 			}
-			createdTxIDs = append(createdTxIDs, txID)
-
-			if err := tx.Model(&db.EmailExtraction{}).
-				Where("email_id = ?", sib.EmailID).
-				Update("triage_state", "promoted").Error; err != nil {
-				return err
-			}
+			createdTxIDs = append(createdTxIDs, admitted.TransactionID)
 			if !isWithinRangeUtc(occurredAt, rangeStartUtc, rangeEndUtc) {
 				outOfRangeCount++
 			}
@@ -1203,11 +1143,10 @@ func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*Pr
 		return nil, &ConflictError{Message: "Email is no longer in the ignored state."}
 	}
 
-	hasCompleteDraft := target.ExtractionModel != "policy:ignore" &&
+	hasCompleteDraft := target.ExtractionModel != ExtractionModelPolicyIgnore &&
 		target.AmountMinor != nil &&
-		*target.AmountMinor > 0 &&
 		target.Currency != nil &&
-		len(strings.TrimSpace(*target.Currency)) == 3
+		IsValidAdmissionDraft(*target.AmountMinor, *target.Currency)
 
 	var extracted *llm.ExtractResult
 	usedLlm := false
@@ -1247,7 +1186,7 @@ func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*Pr
 			return nil, err
 		}
 		usedLlm = true
-		if extracted.AmountMinor <= 0 || len(strings.TrimSpace(extracted.Currency)) != 3 {
+		if !IsValidAdmissionDraft(extracted.AmountMinor, extracted.Currency) {
 			return nil, &UnprocessableError{Message: "Local LLM could not extract a positive monetary amount from this email."}
 		}
 	}
@@ -1269,91 +1208,20 @@ func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*Pr
 			return &ConflictError{Message: "Email was already promoted or changed."}
 		}
 		curRow := current[0]
-
-		var amountMinor int64
-		var currency, occurredAt, category, rawKind string
-		var merchantRaw, bankHint, pmRaw, llmAcctID, acctTypeGuess, refCode *string
-
-		if usedLlm {
-			amountMinor = extracted.AmountMinor
-			currency = strings.ToUpper(strings.TrimSpace(extracted.Currency))
-			occurredAt = extracted.OccurredAtUtc
-			merchantRaw = strPtrOrNil(extracted.MerchantRaw)
-			category = ResolveKnownCategory(tx, extracted.Category)
-			rawKind = extracted.EmailKind
-
-			bankHint = extracted.BankAccountHint
-			pmRaw = extracted.PaymentMethodRaw
-			llmAcctID = extracted.MatchedAccountID
-			acctTypeGuess = extracted.AccountTypeGuess
-			refCode = extracted.ReferenceCode
-		} else {
-			amountMinor = *curRow.AmountMinor
-			currency = strings.ToUpper(strings.TrimSpace(*curRow.Currency))
-			occurredAt = curRow.ReceivedAtUtc
-			if curRow.OccurredAtUtc != nil && IsValidUtcIsoSeconds(strings.TrimSpace(*curRow.OccurredAtUtc)) {
-				occurredAt = strings.TrimSpace(*curRow.OccurredAtUtc)
-			}
-			merchantRaw = curRow.MerchantRaw
-			rawCat := ""
-			if curRow.Category != nil {
-				rawCat = *curRow.Category
-			}
-			category = ResolveKnownCategory(tx, rawCat)
-			rawKind = curRow.EmailKind
-
-			bankHint = curRow.BankAccountHint
-			pmRaw = curRow.PaymentMethodRaw
-			llmAcctID = curRow.LlmAccountID
-			acctTypeGuess = curRow.AccountTypeGuess
-			refCode = curRow.ReferenceCode
-		}
-
-		effectiveRole := ResolveEffectiveEmailRole(curRow.SenderRoleHint, rawKind, bankHint)
-
-		if usedLlm {
-			sig := DeriveEmailTemplateSignature(curRow.FromAddress, curRow.Subject, curRow.CleanedText)
-			promoted := "promoted"
-			if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
-				ID:            uuid.NewString(),
-				EmailID:       emailID,
-				EmailKind:     effectiveRole,
-				AmountMinor:   &amountMinor,
-				Currency:      &currency,
-				OccurredAtUtc: &occurredAt,
-				MerchantRaw:   merchantRaw,
-				Category:      &category,
-
-				PaymentMethodRaw:     pmRaw,
-				BankAccountHint:      bankHint,
-				LlmAccountID:         llmAcctID,
-				ReferenceCode:        refCode,
-				ExtractionModel:      llmModelName,
-				RawLlmJSON:           extracted.RawJSON,
-				AccountTypeGuess:     acctTypeGuess,
-				TriageSignatureKey:   &sig.SignatureKey,
-				TriageSubjectPattern: &sig.SubjectPattern,
-				TriageBodyCue:        &sig.BodyCue,
-				TriageState:          &promoted,
-			}); err != nil {
-				return err
-			}
-		} else {
-			if err := tx.Model(&db.EmailExtraction{}).
-				Where("email_id = ?", emailID).
-				Update("triage_state", "promoted").Error; err != nil {
-				return err
-			}
-		}
-
 		nowUtc := NowUtcIsoSeconds()
+
+		var admitted AdmissionResult
 		var saveErr error
-		txID, _, saveErr = admitPromotedTransactionInTx(
-			tx, emailID, curRow.SenderID, curRow.FromAddress, effectiveRole,
-			amountMinor, currency, occurredAt, merchantRaw, category,
-			bankHint, pmRaw, llmAcctID, acctTypeGuess, refCode, nowUtc,
-		)
-		return saveErr
+		if usedLlm {
+			admitted, saveErr = PromoteExtractedEmail(tx, curRow.toAdmissionEmail(), *extracted, llmModelName, nowUtc)
+		} else {
+			admitted, saveErr = PromoteStoredDraft(tx, curRow.toStoredAdmissionDraft(), nowUtc)
+		}
+		if saveErr != nil {
+			return saveErr
+		}
+		txID = admitted.TransactionID
+		return nil
 	})
 	if err != nil {
 		return nil, err

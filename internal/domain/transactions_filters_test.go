@@ -203,17 +203,30 @@ func TestMonthlySpending_IncomeFiltersAndMonthlyCardPayments(t *testing.T) {
 			if tc.expenses > 0 && (len(s.ByCategory) != 1 || s.ByCategory[0].TotalMinor != tc.expenses || s.ByCategory[0].Count != 1) {
 				t.Fatalf("category total must stay expense-only and count tagged expense once: %+v", s.ByCategory)
 			}
-			var tagExpense, tagIncome int64
+			byTagKey := make(map[string]SpendingGroupRow, len(s.ByTag))
 			for _, row := range s.ByTag {
-				tagExpense += row.ExpenseMinor
-				tagIncome += row.IncomeMinor
+				byTagKey[row.Key] = row
 			}
-			// Tags overlap, so only check that transfers and foreign entries never reach tag rows.
-			if tagExpense > 0 && tagExpense < tc.expenses || tagIncome > tc.income || tc.expenses == 0 && tagExpense != 0 {
-				t.Fatalf("byTag must exclude transfers and foreign entries: %+v", s.ByTag)
-			}
-			if tc.expenses == 0 && tc.income == 0 && len(s.ByTag) != 0 {
-				t.Fatalf("byTag must be empty when no local entries exist: %+v", s.ByTag)
+			switch {
+			case tc.expenses == 0 && tc.income == 0:
+				if len(s.ByTag) != 0 {
+					t.Fatalf("byTag must be empty when no local entries exist: %+v", s.ByTag)
+				}
+			case tc.month == "2026-12":
+				if len(s.ByTag) != 1 || byTagKey[dinner.ID].ExpenseMinor != 0 || byTagKey[dinner.ID].IncomeMinor != 150_000 {
+					t.Fatalf("unexpected Dec byTag: %+v", s.ByTag)
+				}
+			default:
+				wantLen := 2
+				if tc.tag == "" {
+					wantLen = 3
+				}
+				if len(s.ByTag) != wantLen ||
+					byTagKey[dinner.ID].ExpenseMinor != 1_000_000 || byTagKey[dinner.ID].IncomeMinor != 750_000 ||
+					byTagKey[extra.ID].ExpenseMinor != 1_000_000 || byTagKey[extra.ID].IncomeMinor != 0 ||
+					(tc.tag == "" && (byTagKey["untagged"].ExpenseMinor != 0 || byTagKey["untagged"].IncomeMinor != 500_000)) {
+					t.Fatalf("unexpected byTag rows: %+v", s.ByTag)
+				}
 			}
 		})
 	}

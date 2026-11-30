@@ -2,6 +2,7 @@ package domain
 
 import (
 	"testing"
+	"time"
 
 	"portspendernote/internal/db"
 )
@@ -19,6 +20,14 @@ func findGroup(t *testing.T, rows []SpendingGroupRow, key string) SpendingGroupR
 
 func TestMonthlySummary_NetBreakdownsAndSeries(t *testing.T) {
 	gdb := openDomainTestDB(t)
+	jakarta, err := LoadTimezone("Asia/Jakarta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localAt := func(year int, month time.Month, day, hour, min, sec int) string {
+		return time.Date(year, month, day, hour, min, sec, 0, jakarta).UTC().Format(time.RFC3339)
+	}
+
 	dining, salary := "Dining", "Salary"
 	for _, name := range []string{dining, salary} {
 		if _, err := CreateCategory(gdb, CreateCategoryInput{Name: name, Icon: "Tag"}); err != nil {
@@ -30,6 +39,7 @@ func TestMonthlySummary_NetBreakdownsAndSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 	acct := seedTestAccount(t, gdb, "wallet", "Wallet", "IDR")
+	card := seedTestAccount(t, gdb, "card", "Credit Card", "IDR")
 	create := func(kind string, amount int64, at, category string, tags ...string) {
 		t.Helper()
 		cat := category
@@ -39,22 +49,32 @@ func TestMonthlySummary_NetBreakdownsAndSeries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Selected month (Asia/Jakarta, UTC+7).
-	create("expense", 400_000, "2026-11-05T03:00:00Z", dining, friends.ID)
-	create("income", 300_000, "2026-11-06T03:00:00Z", dining, friends.ID)
-	create("income", 10_000_000, "2026-11-30T16:59:59Z", salary) // local Nov 30, 23:59
-	// Trend window edges: local June 1 is in, local May 31 is out.
-	create("expense", 100, "2026-05-31T17:00:00Z", dining)
-	create("expense", 999, "2026-05-31T16:59:59Z", dining)
-	create("expense", 200_000, "2026-09-15T03:00:00Z", dining)
-	// Foreign-currency expense is excluded everywhere.
+	create("expense", 400_000, localAt(2026, time.November, 5, 10, 0, 0), dining, friends.ID)
+	create("income", 300_000, localAt(2026, time.November, 6, 10, 0, 0), dining, friends.ID)
+	create("income", 10_000_000, localAt(2026, time.November, 30, 23, 59, 59), salary)
+	create("expense", 100, localAt(2026, time.June, 1, 0, 0, 0), dining)
+	create("expense", 999, localAt(2026, time.May, 31, 23, 59, 59), dining)
+	create("expense", 200_000, localAt(2026, time.September, 15, 10, 0, 0), dining)
+
 	var cat db.Category
 	if err := gdb.Where("name = ?", dining).First(&cat).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := gdb.Create(&db.Transaction{
 		ID: "foreign", Kind: "expense", AmountMinor: 5000, Currency: "USD", Remark: "f", SourceType: "manual",
-		CategoryID: cat.ID, OccurredAtUtc: "2026-11-05T03:00:00Z", CreatedAtUtc: "2026-11-05T03:00:00Z", UpdatedAtUtc: "2026-11-05T03:00:00Z",
+		CategoryID: cat.ID, OccurredAtUtc: localAt(2026, time.November, 5, 10, 0, 0),
+		CreatedAtUtc: localAt(2026, time.November, 5, 10, 0, 0), UpdatedAtUtc: localAt(2026, time.November, 5, 10, 0, 0),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	priorTransferAt := localAt(2026, time.October, 10, 10, 0, 0)
+	priorPaymentMinor := int64(500_000)
+	priorPaymentCur := "IDR"
+	if err := gdb.Create(&db.Transaction{
+		ID: "prior-card-payment", Kind: "transfer", AmountMinor: priorPaymentMinor, Currency: priorPaymentCur,
+		Remark: "prior payment", SourceType: "manual", CategoryID: cat.ID, AccountID: &acct,
+		DestinationAccountID: &card, DestinationAmountMinor: &priorPaymentMinor, DestinationCurrency: &priorPaymentCur,
+		OccurredAtUtc: priorTransferAt, CreatedAtUtc: priorTransferAt, UpdatedAtUtc: priorTransferAt,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +82,9 @@ func TestMonthlySummary_NetBreakdownsAndSeries(t *testing.T) {
 	s, err := GetFilteredMonthlySpendingSummary(gdb, "2026-11", "", "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if s.CardPaymentsMinor != 0 || s.ForeignCardPaymentCount != 0 {
+		t.Fatalf("prior-month card payment leaked into selected month: payments=%d foreign=%d", s.CardPaymentsMinor, s.ForeignCardPaymentCount)
 	}
 
 	d := findGroup(t, s.ByCategory, dining)

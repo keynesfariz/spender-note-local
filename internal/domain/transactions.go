@@ -22,16 +22,15 @@ const paymentMethodSubquery = `(
 )`
 
 type SpendingGroupRow struct {
-	Key        string `gorm:"column:key" json:"key"`
-	Label      string `gorm:"column:label" json:"label"`
-	TotalMinor int64  `gorm:"column:total_minor" json:"total_minor"`
-	Count      int64  `gorm:"column:count" json:"count"`
-	// TotalMinor and Count stay expense-only; the fields below carry both directions.
-	ExpenseMinor int64 `json:"expense_minor"`
-	IncomeMinor  int64 `json:"income_minor"`
-	NetMinor     int64 `json:"net_minor"`
-	ExpenseCount int64 `json:"expense_count"`
-	IncomeCount  int64 `json:"income_count"`
+	Key          string `gorm:"column:key" json:"key"`
+	Label        string `gorm:"column:label" json:"label"`
+	TotalMinor   int64  `gorm:"column:total_minor" json:"total_minor"`
+	Count        int64  `gorm:"column:count" json:"count"`
+	ExpenseMinor int64  `json:"expense_minor"`
+	IncomeMinor  int64  `json:"income_minor"`
+	NetMinor     int64  `json:"net_minor"`
+	ExpenseCount int64  `json:"expense_count"`
+	IncomeCount  int64  `json:"income_count"`
 }
 
 type DailySpendingPoint struct {
@@ -48,7 +47,6 @@ type MonthlyTrendPoint struct {
 	NetMinor     int64  `json:"net_minor"`
 }
 
-// trendMonths is how many spending cycles the monthly trend covers, ending at the selected month.
 const trendMonths = 6
 
 type MonthlySpendingSummary struct {
@@ -205,24 +203,27 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 	if month == "" {
 		month = GetCurrentMonthInTimezone(tz)
 	}
-	startUtc, endUtc, err := GetMonthUtcBounds(month, tz)
-	if err != nil {
-		return nil, err
-	}
-
-	loc, err := LoadTimezone(tz)
-	if err != nil {
-		return nil, err
-	}
 	selected, err := time.Parse("2006-01", month)
 	if err != nil {
 		return nil, err
 	}
-	trendStart := time.Date(selected.Year(), selected.Month()-(trendMonths-1), 1, 0, 0, 0, 0, time.UTC)
-	trendStartUtc, _, err := GetMonthUtcBounds(trendStart.Format("2006-01"), tz)
+	loc, err := LoadTimezone(tz)
 	if err != nil {
 		return nil, err
 	}
+	trendStart := time.Date(selected.Year(), selected.Month()-(trendMonths-1), 1, 0, 0, 0, 0, time.UTC)
+	monthBounds := make([]string, trendMonths+1)
+	trend := make([]MonthlyTrendPoint, trendMonths)
+	for i := 0; i < trendMonths; i++ {
+		m := trendStart.AddDate(0, i, 0)
+		trend[i] = MonthlyTrendPoint{Month: m.Format("2006-01")}
+		monthBounds[i] = ToUtcIsoSeconds(time.Date(m.Year(), m.Month(), 1, 0, 0, 0, 0, loc))
+	}
+	nextMonth := selected.AddDate(0, 1, 0)
+	monthBounds[trendMonths] = ToUtcIsoSeconds(time.Date(nextMonth.Year(), nextMonth.Month(), 1, 0, 0, 0, 0, loc))
+	trendStartUtc := monthBounds[0]
+	startUtc := monthBounds[trendMonths-1]
+	endUtc := monthBounds[trendMonths]
 
 	type summaryTxRow struct {
 		ID            string  `gorm:"column:id"`
@@ -237,7 +238,6 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 	var rows []summaryTxRow
 	conds, args := transactionTaxonomyFilters(category, tag)
 	entryConditions := append([]string{"t.kind IN ('expense', 'income')"}, conds...)
-	// Entries span the whole trend window; card payments only matter for the selected month.
 	queryArgs := append([]any{trendStartUtc, endUtc}, args...)
 	queryArgs = append(queryArgs, startUtc)
 	if err := gdb.Raw(`
@@ -258,20 +258,9 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 		return nil, err
 	}
 
-	// Zero-filled series so charts get continuous axes.
 	daily := []DailySpendingPoint{}
-	dayIndex := map[string]int{}
 	for d := time.Date(selected.Year(), selected.Month(), 1, 0, 0, 0, 0, time.UTC); d.Month() == selected.Month(); d = d.AddDate(0, 0, 1) {
-		key := d.Format("2006-01-02")
-		dayIndex[key] = len(daily)
-		daily = append(daily, DailySpendingPoint{Date: key})
-	}
-	trend := make([]MonthlyTrendPoint, 0, trendMonths)
-	monthIndex := map[string]int{}
-	for i := 0; i < trendMonths; i++ {
-		key := trendStart.AddDate(0, i, 0).Format("2006-01")
-		monthIndex[key] = i
-		trend = append(trend, MonthlyTrendPoint{Month: key})
+		daily = append(daily, DailySpendingPoint{Date: d.Format("2006-01-02")})
 	}
 
 	var expenses, income, cardPayments, localCount, foreignCount, foreignPayments int64
@@ -279,7 +268,7 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 	tagMap := map[string]*SpendingGroupRow{}
 	acctMap := map[string]*SpendingGroupRow{}
 	entries := make(map[string]summaryTxRow)
-	entryIDs := make([]string, 0, len(rows))
+	entryIDs := make([]string, 0)
 
 	addGroup := func(m map[string]*SpendingGroupRow, key, label string, r summaryTxRow) {
 		g, ok := m[key]
@@ -302,6 +291,9 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 	for _, r := range rows {
 		inSelected := r.OccurredAtUtc >= startUtc
 		if r.Kind == "transfer" {
+			if !inSelected {
+				continue
+			}
 			if r.Currency == currency {
 				cardPayments += r.AmountMinor
 			} else {
@@ -315,26 +307,28 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 			}
 			continue
 		}
-		at, err := time.Parse(time.RFC3339, r.OccurredAtUtc)
-		if err != nil {
-			return nil, err
-		}
-		local := at.In(loc)
 		expenseAmount, incomeAmount := r.AmountMinor, int64(0)
 		if r.Kind == "income" {
 			expenseAmount, incomeAmount = 0, r.AmountMinor
 		}
-		if i, ok := monthIndex[local.Format("2006-01")]; ok {
-			p := &trend[i]
-			p.ExpenseMinor += expenseAmount
-			p.IncomeMinor += incomeAmount
-			p.NetMinor = p.ExpenseMinor - p.IncomeMinor
+		for i := 0; i < trendMonths; i++ {
+			if r.OccurredAtUtc >= monthBounds[i] && r.OccurredAtUtc < monthBounds[i+1] {
+				p := &trend[i]
+				p.ExpenseMinor += expenseAmount
+				p.IncomeMinor += incomeAmount
+				p.NetMinor = p.ExpenseMinor - p.IncomeMinor
+				break
+			}
 		}
 		if !inSelected {
 			continue
 		}
-		if i, ok := dayIndex[local.Format("2006-01-02")]; ok {
-			p := &daily[i]
+		at, err := time.Parse(time.RFC3339, r.OccurredAtUtc)
+		if err != nil {
+			return nil, err
+		}
+		if dayIdx := at.In(loc).Day() - 1; dayIdx >= 0 && dayIdx < len(daily) {
+			p := &daily[dayIdx]
 			p.ExpenseMinor += expenseAmount
 			p.IncomeMinor += incomeAmount
 			p.NetMinor = p.ExpenseMinor - p.IncomeMinor

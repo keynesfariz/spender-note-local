@@ -23,3 +23,7 @@ The calendar month used for personal spending on the dashboard, from the first t
 ## Net spending
 
 Expenses minus income within the selected spending cycle and any active category or tag filters. Transfers and credit card payments are excluded.
+
+## Email admission
+
+The lifecycle that screens incoming emails before extraction (filtering billing statements and ignored templates), decides whether extracted emails become transactions, skipped drafts, or ignored items, and handles later promotion or statement-notice transitions.

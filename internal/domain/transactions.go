@@ -26,25 +26,50 @@ type SpendingGroupRow struct {
 	Label      string `gorm:"column:label" json:"label"`
 	TotalMinor int64  `gorm:"column:total_minor" json:"total_minor"`
 	Count      int64  `gorm:"column:count" json:"count"`
+	// TotalMinor and Count stay expense-only; the fields below carry both directions.
+	ExpenseMinor int64 `json:"expense_minor"`
+	IncomeMinor  int64 `json:"income_minor"`
+	NetMinor     int64 `json:"net_minor"`
+	ExpenseCount int64 `json:"expense_count"`
+	IncomeCount  int64 `json:"income_count"`
 }
 
+type DailySpendingPoint struct {
+	Date         string `json:"date"`
+	ExpenseMinor int64  `json:"expense_minor"`
+	IncomeMinor  int64  `json:"income_minor"`
+	NetMinor     int64  `json:"net_minor"`
+}
+
+type MonthlyTrendPoint struct {
+	Month        string `json:"month"`
+	ExpenseMinor int64  `json:"expense_minor"`
+	IncomeMinor  int64  `json:"income_minor"`
+	NetMinor     int64  `json:"net_minor"`
+}
+
+// trendMonths is how many spending cycles the monthly trend covers, ending at the selected month.
+const trendMonths = 6
+
 type MonthlySpendingSummary struct {
-	Configured              bool               `json:"configured"`
-	Month                   *string            `json:"month"`
-	Timezone                *string            `json:"timezone"`
-	Currency                *string            `json:"currency"`
-	StartUtc                *string            `json:"startUtc"`
-	EndUtc                  *string            `json:"endUtc"`
-	TotalSpentMinor         int64              `json:"totalSpentMinor"`
-	IncomeMinor             int64              `json:"incomeMinor"`
-	NetSpentMinor           int64              `json:"netSpentMinor"`
-	CardPaymentsMinor       int64              `json:"cardPaymentsMinor"`
-	ForeignCardPaymentCount int64              `json:"foreignCardPaymentCount"`
-	TransactionCount        int64              `json:"transactionCount"`
-	ForeignCurrencyCount    int64              `json:"foreignCurrencyCount"`
-	ByCategory              []SpendingGroupRow `json:"byCategory"`
-	ByTag                   []SpendingGroupRow `json:"byTag"`
-	ByAccount               []SpendingGroupRow `json:"byAccount"`
+	Configured              bool                 `json:"configured"`
+	Month                   *string              `json:"month"`
+	Timezone                *string              `json:"timezone"`
+	Currency                *string              `json:"currency"`
+	StartUtc                *string              `json:"startUtc"`
+	EndUtc                  *string              `json:"endUtc"`
+	TotalSpentMinor         int64                `json:"totalSpentMinor"`
+	IncomeMinor             int64                `json:"incomeMinor"`
+	NetSpentMinor           int64                `json:"netSpentMinor"`
+	CardPaymentsMinor       int64                `json:"cardPaymentsMinor"`
+	ForeignCardPaymentCount int64                `json:"foreignCardPaymentCount"`
+	TransactionCount        int64                `json:"transactionCount"`
+	ForeignCurrencyCount    int64                `json:"foreignCurrencyCount"`
+	ByCategory              []SpendingGroupRow   `json:"byCategory"`
+	ByTag                   []SpendingGroupRow   `json:"byTag"`
+	ByAccount               []SpendingGroupRow   `json:"byAccount"`
+	DailySeries             []DailySpendingPoint `json:"dailySeries"`
+	MonthlyTrend            []MonthlyTrendPoint  `json:"monthlyTrend"`
 }
 
 type TransactionTagItem struct {
@@ -163,12 +188,14 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 	}
 	if tzPtr == nil || *tzPtr == "" || curPtr == nil || *curPtr == "" {
 		return &MonthlySpendingSummary{
-			Configured: false,
-			Timezone:   tzPtr,
-			Currency:   curPtr,
-			ByCategory: []SpendingGroupRow{},
-			ByTag:      []SpendingGroupRow{},
-			ByAccount:  []SpendingGroupRow{},
+			Configured:   false,
+			Timezone:     tzPtr,
+			Currency:     curPtr,
+			ByCategory:   []SpendingGroupRow{},
+			ByTag:        []SpendingGroupRow{},
+			ByAccount:    []SpendingGroupRow{},
+			DailySeries:  []DailySpendingPoint{},
+			MonthlyTrend: []MonthlyTrendPoint{},
 		}, nil
 	}
 	tz := *tzPtr
@@ -183,53 +210,97 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 		return nil, err
 	}
 
-	type summaryTxRow struct {
-		ID          string  `gorm:"column:id"`
-		Kind        string  `gorm:"column:kind"`
-		AmountMinor int64   `gorm:"column:amount_minor"`
-		Currency    string  `gorm:"column:currency"`
-		Category    string  `gorm:"column:category"`
-		AccountID   *string `gorm:"column:account_id"`
-		AccountName *string `gorm:"column:account_name"`
+	loc, err := LoadTimezone(tz)
+	if err != nil {
+		return nil, err
 	}
-	var monthRows []summaryTxRow
+	selected, err := time.Parse("2006-01", month)
+	if err != nil {
+		return nil, err
+	}
+	trendStart := time.Date(selected.Year(), selected.Month()-(trendMonths-1), 1, 0, 0, 0, 0, time.UTC)
+	trendStartUtc, _, err := GetMonthUtcBounds(trendStart.Format("2006-01"), tz)
+	if err != nil {
+		return nil, err
+	}
+
+	type summaryTxRow struct {
+		ID            string  `gorm:"column:id"`
+		Kind          string  `gorm:"column:kind"`
+		AmountMinor   int64   `gorm:"column:amount_minor"`
+		Currency      string  `gorm:"column:currency"`
+		Category      string  `gorm:"column:category"`
+		AccountID     *string `gorm:"column:account_id"`
+		AccountName   *string `gorm:"column:account_name"`
+		OccurredAtUtc string  `gorm:"column:occurred_at_utc"`
+	}
+	var rows []summaryTxRow
 	conds, args := transactionTaxonomyFilters(category, tag)
 	entryConditions := append([]string{"t.kind IN ('expense', 'income')"}, conds...)
+	// Entries span the whole trend window; card payments only matter for the selected month.
+	queryArgs := append([]any{trendStartUtc, endUtc}, args...)
+	queryArgs = append(queryArgs, startUtc)
 	if err := gdb.Raw(`
 		SELECT
 			t.id,
 			t.kind,
 			CASE WHEN t.kind = 'transfer' THEN t.destination_amount_minor ELSE t.amount_minor END AS amount_minor,
 			CASE WHEN t.kind = 'transfer' THEN t.destination_currency ELSE t.currency END AS currency,
-			c.name AS category, t.account_id, a.name AS account_name
+			c.name AS category, t.account_id, a.name AS account_name, t.occurred_at_utc
 		FROM transactions t
 		JOIN categories c ON c.id = t.category_id
 		LEFT JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN accounts destination ON destination.id = t.destination_account_id
 		WHERE t.occurred_at_utc >= ? AND t.occurred_at_utc < ?
-		  AND ((`+strings.Join(entryConditions, " AND ")+`) OR (t.kind = 'transfer' AND destination.type = 'credit_card'))`,
-		append([]any{startUtc, endUtc}, args...)...,
-	).Scan(&monthRows).Error; err != nil {
+		  AND ((`+strings.Join(entryConditions, " AND ")+`) OR (t.kind = 'transfer' AND destination.type = 'credit_card' AND t.occurred_at_utc >= ?))`,
+		queryArgs...,
+	).Scan(&rows).Error; err != nil {
 		return nil, err
+	}
+
+	// Zero-filled series so charts get continuous axes.
+	daily := []DailySpendingPoint{}
+	dayIndex := map[string]int{}
+	for d := time.Date(selected.Year(), selected.Month(), 1, 0, 0, 0, 0, time.UTC); d.Month() == selected.Month(); d = d.AddDate(0, 0, 1) {
+		key := d.Format("2006-01-02")
+		dayIndex[key] = len(daily)
+		daily = append(daily, DailySpendingPoint{Date: key})
+	}
+	trend := make([]MonthlyTrendPoint, 0, trendMonths)
+	monthIndex := map[string]int{}
+	for i := 0; i < trendMonths; i++ {
+		key := trendStart.AddDate(0, i, 0).Format("2006-01")
+		monthIndex[key] = i
+		trend = append(trend, MonthlyTrendPoint{Month: key})
 	}
 
 	var expenses, income, cardPayments, localCount, foreignCount, foreignPayments int64
 	catMap := map[string]*SpendingGroupRow{}
 	tagMap := map[string]*SpendingGroupRow{}
 	acctMap := map[string]*SpendingGroupRow{}
-	expenseAmounts := make(map[string]int64)
-	expenseIDs := make([]string, 0, len(monthRows))
+	entries := make(map[string]summaryTxRow)
+	entryIDs := make([]string, 0, len(rows))
 
-	addGroup := func(m map[string]*SpendingGroupRow, key, label string, amount int64) {
-		if g, ok := m[key]; ok {
-			g.TotalMinor += amount
-			g.Count++
-			return
+	addGroup := func(m map[string]*SpendingGroupRow, key, label string, r summaryTxRow) {
+		g, ok := m[key]
+		if !ok {
+			g = &SpendingGroupRow{Key: key, Label: label}
+			m[key] = g
 		}
-		m[key] = &SpendingGroupRow{Key: key, Label: label, TotalMinor: amount, Count: 1}
+		if r.Kind == "income" {
+			g.IncomeMinor += r.AmountMinor
+			g.IncomeCount++
+		} else {
+			g.ExpenseMinor += r.AmountMinor
+			g.ExpenseCount++
+			g.TotalMinor += r.AmountMinor
+			g.Count++
+		}
+		g.NetMinor = g.ExpenseMinor - g.IncomeMinor
 	}
 
-	for _, r := range monthRows {
+	for _, r := range rows {
+		inSelected := r.OccurredAtUtc >= startUtc
 		if r.Kind == "transfer" {
 			if r.Currency == currency {
 				cardPayments += r.AmountMinor
@@ -239,19 +310,43 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 			continue
 		}
 		if r.Currency != currency {
-			foreignCount++
+			if inSelected {
+				foreignCount++
+			}
 			continue
 		}
-		localCount++
+		at, err := time.Parse(time.RFC3339, r.OccurredAtUtc)
+		if err != nil {
+			return nil, err
+		}
+		local := at.In(loc)
+		expenseAmount, incomeAmount := r.AmountMinor, int64(0)
 		if r.Kind == "income" {
-			income += r.AmountMinor
+			expenseAmount, incomeAmount = 0, r.AmountMinor
+		}
+		if i, ok := monthIndex[local.Format("2006-01")]; ok {
+			p := &trend[i]
+			p.ExpenseMinor += expenseAmount
+			p.IncomeMinor += incomeAmount
+			p.NetMinor = p.ExpenseMinor - p.IncomeMinor
+		}
+		if !inSelected {
 			continue
 		}
-		expenses += r.AmountMinor
-		expenseAmounts[r.ID] = r.AmountMinor
-		expenseIDs = append(expenseIDs, r.ID)
+		if i, ok := dayIndex[local.Format("2006-01-02")]; ok {
+			p := &daily[i]
+			p.ExpenseMinor += expenseAmount
+			p.IncomeMinor += incomeAmount
+			p.NetMinor = p.ExpenseMinor - p.IncomeMinor
+		}
 
-		addGroup(catMap, r.Category, r.Category, r.AmountMinor)
+		localCount++
+		expenses += expenseAmount
+		income += incomeAmount
+		entries[r.ID] = r
+		entryIDs = append(entryIDs, r.ID)
+
+		addGroup(catMap, r.Category, r.Category, r)
 
 		aKey := "unassigned"
 		if r.AccountID != nil && *r.AccountID != "" {
@@ -261,22 +356,22 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 		if r.AccountName != nil && *r.AccountName != "" {
 			aLabel = *r.AccountName
 		}
-		addGroup(acctMap, aKey, aLabel, r.AmountMinor)
+		addGroup(acctMap, aKey, aLabel, r)
 	}
 
-	if len(expenseIDs) > 0 {
-		tagsByTx, err := loadTransactionTagsByTxID(gdb, expenseIDs)
+	if len(entryIDs) > 0 {
+		tagsByTx, err := loadTransactionTagsByTxID(gdb, entryIDs)
 		if err != nil {
 			return nil, err
 		}
-		for _, txID := range expenseIDs {
+		for _, txID := range entryIDs {
 			tags := tagsByTx[txID]
 			if len(tags) == 0 {
-				addGroup(tagMap, "untagged", "Untagged", expenseAmounts[txID])
+				addGroup(tagMap, "untagged", "Untagged", entries[txID])
 				continue
 			}
 			for _, tg := range tags {
-				addGroup(tagMap, tg.ID, tg.Name, expenseAmounts[txID])
+				addGroup(tagMap, tg.ID, tg.Name, entries[txID])
 			}
 		}
 	}
@@ -315,6 +410,8 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 		ByCategory:              sortGroups(catMap),
 		ByTag:                   sortGroups(tagMap),
 		ByAccount:               sortGroups(acctMap),
+		DailySeries:             daily,
+		MonthlyTrend:            trend,
 	}, nil
 }
 

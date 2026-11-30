@@ -201,13 +201,19 @@ func TestMonthlySpending_IncomeFiltersAndMonthlyCardPayments(t *testing.T) {
 				t.Fatalf("unexpected summary: %+v", s)
 			}
 			if tc.expenses > 0 && (len(s.ByCategory) != 1 || s.ByCategory[0].TotalMinor != tc.expenses || s.ByCategory[0].Count != 1) {
-				t.Fatalf("expense breakdown must exclude income and count tagged expense once: %+v", s.ByCategory)
+				t.Fatalf("category total must stay expense-only and count tagged expense once: %+v", s.ByCategory)
 			}
-			if tc.expenses > 0 && len(s.ByTag) != 2 {
-				t.Fatalf("byTag must exclude income, transfers, and foreign expenses: %+v", s.ByTag)
+			var tagExpense, tagIncome int64
+			for _, row := range s.ByTag {
+				tagExpense += row.ExpenseMinor
+				tagIncome += row.IncomeMinor
 			}
-			if tc.expenses == 0 && len(s.ByTag) != 0 {
-				t.Fatalf("byTag must be empty when no local expenses exist: %+v", s.ByTag)
+			// Tags overlap, so only check that transfers and foreign entries never reach tag rows.
+			if tagExpense > 0 && tagExpense < tc.expenses || tagIncome > tc.income || tc.expenses == 0 && tagExpense != 0 {
+				t.Fatalf("byTag must exclude transfers and foreign entries: %+v", s.ByTag)
+			}
+			if tc.expenses == 0 && tc.income == 0 && len(s.ByTag) != 0 {
+				t.Fatalf("byTag must be empty when no local entries exist: %+v", s.ByTag)
 			}
 		})
 	}

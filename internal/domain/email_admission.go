@@ -241,13 +241,13 @@ func ScreenPendingEmail(
 
 	if IsBillingStatementEmail(email.Subject, email.CleanedText, countryCode) {
 		err := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
-			if err := tx.Exec(`
-				INSERT OR REPLACE INTO email_extractions (
-					id, email_id, email_kind, extraction_model, raw_llm_json, triage_state
-				) VALUES (?, ?, 'non_transaction', ?, ?, NULL)`,
-				uuid.NewString(), email.ID, ExtractionModelBillingStatement,
-				`{"email_kind":"non_transaction","reason":"billing_statement_filter"}`,
-			).Error; err != nil {
+			if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
+				ID:              uuid.NewString(),
+				EmailID:         email.ID,
+				EmailKind:       "non_transaction",
+				ExtractionModel: ExtractionModelBillingStatement,
+				RawLlmJSON:      `{"email_kind":"non_transaction","reason":"billing_statement_filter"}`,
+			}); err != nil {
 				return err
 			}
 			if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
@@ -271,19 +271,22 @@ func ScreenPendingEmail(
 	if preAction, hasPre := lookupTriagePolicyActionInTx(gdb, sig.SenderEmail, sig.SignatureKey); hasPre && preAction == "ignore" {
 		skipped := false
 		err := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
-			// Re-verify inside the write lock in case the policy was deleted or flipped concurrently.
 			liveAction, hasLive := lookupTriagePolicyActionInTx(tx, sig.SenderEmail, sig.SignatureKey)
 			if !hasLive || liveAction != "ignore" {
 				return nil
 			}
-			if err := tx.Exec(`
-				INSERT OR REPLACE INTO email_extractions (
-					id, email_id, email_kind, extraction_model, raw_llm_json,
-					triage_signature_key, triage_subject_pattern, triage_body_cue, triage_state
-				) VALUES (?, ?, 'non_transaction', ?, '{}', ?, ?, ?, 'ignored')`,
-				uuid.NewString(), email.ID, ExtractionModelPolicyIgnore,
-				sig.SignatureKey, sig.SubjectPattern, sig.BodyCue,
-			).Error; err != nil {
+			ignored := "ignored"
+			if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
+				ID:                   uuid.NewString(),
+				EmailID:              email.ID,
+				EmailKind:            "non_transaction",
+				ExtractionModel:      ExtractionModelPolicyIgnore,
+				RawLlmJSON:           `{}`,
+				TriageSignatureKey:   &sig.SignatureKey,
+				TriageSubjectPattern: &sig.SubjectPattern,
+				TriageBodyCue:        &sig.BodyCue,
+				TriageState:          &ignored,
+			}); err != nil {
 				return err
 			}
 			if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
@@ -342,7 +345,6 @@ func AdmitLLMExtraction(
 	validDraft := IsValidAdmissionDraft(extracted.AmountMinor, extracted.Currency)
 	currency := normalizeAdmissionCurrency(extracted.Currency)
 	occurredAt := resolveAdmissionOccurredAt(&extracted.OccurredAtUtc, email.ReceivedAtUtc)
-	canonicalCategory := ResolveKnownCategory(tx, extracted.Category)
 
 	shouldAdmit := liveAction != "ignore" && (extracted.EmailKind != "non_transaction" || liveAction == "admit")
 	if shouldAdmit && !validDraft {
@@ -368,7 +370,9 @@ func AdmitLLMExtraction(
 		TriageSubjectPattern: &sig.SubjectPattern,
 		TriageBodyCue:        &sig.BodyCue,
 	}
+	var canonicalCategory string
 	if shouldAdmit || validDraft {
+		canonicalCategory = ResolveKnownCategory(tx, extracted.Category)
 		amt := extracted.AmountMinor
 		extraction.AmountMinor = &amt
 		extraction.Currency = &currency
@@ -407,11 +411,20 @@ func AdmitLLMExtraction(
 		return AdmissionResult{Outcome: outcome}, nil
 	}
 
-	txID, createdProv, err := admitTransactionInTx(
-		tx, email, extraction.EmailKind, extracted.AmountMinor, currency, occurredAt,
-		merchantRaw, canonicalCategory, extracted.BankAccountHint, extracted.PaymentMethodRaw,
-		extracted.MatchedAccountID, extracted.AccountTypeGuess, extracted.ReferenceCode, "",
-	)
+	txID, createdProv, err := admitTransactionInTx(tx, admitTransactionParams{
+		email:         email,
+		effectiveRole: extraction.EmailKind,
+		amountMinor:   extracted.AmountMinor,
+		currency:      currency,
+		occurredAt:    occurredAt,
+		merchantRaw:   merchantRaw,
+		category:      canonicalCategory,
+		bankHint:      extracted.BankAccountHint,
+		pmRaw:         extracted.PaymentMethodRaw,
+		llmAcctID:     extracted.MatchedAccountID,
+		acctTypeGuess: extracted.AccountTypeGuess,
+		refCode:       extracted.ReferenceCode,
+	})
 	if err != nil {
 		return AdmissionResult{}, err
 	}
@@ -458,11 +471,21 @@ func PromoteStoredDraft(
 		return AdmissionResult{}, &ConflictError{Message: "Email extraction is no longer available."}
 	}
 
-	txID, createdProv, err := admitTransactionInTx(
-		tx, draft.Email, effectiveRole, *draft.AmountMinor, currency, occurredAt,
-		draft.MerchantRaw, canonicalCategory, draft.BankAccountHint, draft.PaymentMethodRaw,
-		draft.LlmAccountID, draft.AccountTypeGuess, draft.ReferenceCode, nowUtc,
-	)
+	txID, createdProv, err := admitTransactionInTx(tx, admitTransactionParams{
+		email:         draft.Email,
+		effectiveRole: effectiveRole,
+		amountMinor:   *draft.AmountMinor,
+		currency:      currency,
+		occurredAt:    occurredAt,
+		merchantRaw:   draft.MerchantRaw,
+		category:      canonicalCategory,
+		bankHint:      draft.BankAccountHint,
+		pmRaw:         draft.PaymentMethodRaw,
+		llmAcctID:     draft.LlmAccountID,
+		acctTypeGuess: draft.AccountTypeGuess,
+		refCode:       draft.ReferenceCode,
+		nowUtc:        nowUtc,
+	})
 	if err != nil {
 		return AdmissionResult{}, err
 	}
@@ -530,11 +553,21 @@ func PromoteExtractedEmail(
 		return AdmissionResult{}, err
 	}
 
-	txID, createdProv, err := admitTransactionInTx(
-		tx, email, effectiveRole, amt, currency, occurredAt,
-		merchantRaw, canonicalCategory, extracted.BankAccountHint, extracted.PaymentMethodRaw,
-		extracted.MatchedAccountID, extracted.AccountTypeGuess, extracted.ReferenceCode, nowUtc,
-	)
+	txID, createdProv, err := admitTransactionInTx(tx, admitTransactionParams{
+		email:         email,
+		effectiveRole: effectiveRole,
+		amountMinor:   amt,
+		currency:      currency,
+		occurredAt:    occurredAt,
+		merchantRaw:   merchantRaw,
+		category:      canonicalCategory,
+		bankHint:      extracted.BankAccountHint,
+		pmRaw:         extracted.PaymentMethodRaw,
+		llmAcctID:     extracted.MatchedAccountID,
+		acctTypeGuess: extracted.AccountTypeGuess,
+		refCode:       extracted.ReferenceCode,
+		nowUtc:        nowUtc,
+	})
 	if err != nil {
 		return AdmissionResult{}, err
 	}
@@ -546,30 +579,31 @@ func PromoteExtractedEmail(
 	}, nil
 }
 
-func admitTransactionInTx(
-	tx *gorm.DB,
-	email AdmissionEmail,
-	effectiveRole string,
-	amountMinor int64,
-	currency string,
-	occurredAt string,
-	merchantRaw *string,
-	category string,
-	bankHint *string,
-	pmRaw *string,
-	llmAcctID *string,
-	acctTypeGuess *string,
-	refCode *string,
-	nowUtc string,
-) (txID string, createdProv *AccountSummary, err error) {
-	acctID := MatchAccountForExtraction(tx, email.SenderID, llmAcctID)
+type admitTransactionParams struct {
+	email         AdmissionEmail
+	effectiveRole string
+	amountMinor   int64
+	currency      string
+	occurredAt    string
+	merchantRaw   *string
+	category      string
+	bankHint      *string
+	pmRaw         *string
+	llmAcctID     *string
+	acctTypeGuess *string
+	refCode       *string
+	nowUtc        string
+}
+
+func admitTransactionInTx(tx *gorm.DB, p admitTransactionParams) (txID string, createdProv *AccountSummary, err error) {
+	acctID := MatchAccountForExtraction(tx, p.email.SenderID, p.llmAcctID)
 	if acctID == nil {
 		prov, spErr := createProvisionalAccountBestEffortInTx(tx, ProvisionalAccountParams{
-			FromAddress:      email.FromAddress,
-			BankAccountHint:  bankHint,
-			PaymentMethod:    pmRaw,
-			AccountTypeGuess: acctTypeGuess,
-			Currency:         &currency,
+			FromAddress:      p.email.FromAddress,
+			BankAccountHint:  p.bankHint,
+			PaymentMethod:    p.pmRaw,
+			AccountTypeGuess: p.acctTypeGuess,
+			Currency:         &p.currency,
 		})
 		if spErr != nil {
 			return "", nil, spErr
@@ -582,37 +616,33 @@ func admitTransactionInTx(
 	}
 
 	rawMerchant := ""
-	if merchantRaw != nil {
-		rawMerchant = strings.TrimSpace(*merchantRaw)
+	if p.merchantRaw != nil {
+		rawMerchant = strings.TrimSpace(*p.merchantRaw)
 	}
 	txID, err = SaveExtractedTransactionInTx(tx, ExtractedTransactionInput{
-		EmailID:           email.ID,
-		EmailKind:         effectiveRole,
-		AmountMinor:       amountMinor,
-		Currency:          currency,
-		OccurredAtUtc:     occurredAt,
+		EmailID:           p.email.ID,
+		EmailKind:         p.effectiveRole,
+		AmountMinor:       p.amountMinor,
+		Currency:          p.currency,
+		OccurredAtUtc:     p.occurredAt,
 		MerchantRaw:       rawMerchant,
-		Category:          category,
-		ReferenceCode:     refCode,
+		Category:          p.category,
+		ReferenceCode:     p.refCode,
 		ResolvedAccountID: acctID,
-		NowUtc:            nowUtc,
+		NowUtc:            p.nowUtc,
 	})
 	if err != nil {
 		return "", nil, err
 	}
 
 	if err := tx.Model(&db.RawEmail{}).
-		Where("id = ?", email.ID).
+		Where("id = ?", p.email.ID).
 		Updates(map[string]any{"status": "extracted", "error_message": nil}).Error; err != nil {
 		return "", nil, err
 	}
 	return txID, createdProv, nil
 }
 
-// createProvisionalAccountBestEffortInTx wraps provisional account creation in a
-// SQLite savepoint so partial writes are rolled back cleanly on error and swallowed
-// while keeping the transaction unassigned. Context cancellation and savepoint
-// management failures are still propagated so the outer transaction rolls back.
 func createProvisionalAccountBestEffortInTx(tx *gorm.DB, params ProvisionalAccountParams) (*AccountSummary, error) {
 	const sp = "sp_prov_acct"
 	if err := tx.Exec("SAVEPOINT " + sp).Error; err != nil {
@@ -702,12 +732,13 @@ func MarkEmailAsStatement(tx *gorm.DB, emailID string) error {
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return tx.Exec(`
-			INSERT INTO email_extractions (
-				id, email_id, email_kind, extraction_model, raw_llm_json, triage_state
-			) VALUES (?, ?, 'non_transaction', ?, '{}', NULL)`,
-			uuid.NewString(), emailID, ExtractionModelUserStatement,
-		).Error
+		return db.ReplaceEmailExtraction(tx, db.EmailExtraction{
+			ID:              uuid.NewString(),
+			EmailID:         emailID,
+			EmailKind:       "non_transaction",
+			ExtractionModel: ExtractionModelUserStatement,
+			RawLlmJSON:      `{}`,
+		})
 	}
 	return nil
 }

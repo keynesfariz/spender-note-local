@@ -546,10 +546,7 @@ func ApplyTriageVerdict(gdb *gorm.DB, input ApplyTriageVerdictInput) (*TriageVer
 					Update("triage_state", "ignored").Error; err != nil {
 					return err
 				}
-				effOcc := sib.ReceivedAtUtc
-				if sib.OccurredAtUtc != nil && IsValidUtcIsoSeconds(strings.TrimSpace(*sib.OccurredAtUtc)) {
-					effOcc = strings.TrimSpace(*sib.OccurredAtUtc)
-				}
+				effOcc := resolveAdmissionOccurredAt(sib.OccurredAtUtc, sib.ReceivedAtUtc)
 				if !isWithinRangeUtc(effOcc, rangeStartUtc, rangeEndUtc) {
 					outOfRangeCount++
 				}

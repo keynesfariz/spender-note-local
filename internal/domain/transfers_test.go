@@ -293,7 +293,6 @@ func TestConvertToTransfer_ResetsRemarkUserEditedToFalse(t *testing.T) {
 		t.Fatalf("expected generated transfer remark, got %q", result.Items[0].Remark)
 	}
 
-	// Editing an already-existing transfer preserves a migrated/existing custom user-edited remark.
 	customTransferRemark := "Monthly Card Settlement"
 	if err := gdb.Model(&db.Transaction{}).Where("id = ?", result.Items[0].ID).Updates(map[string]any{
 		"remark":             customTransferRemark,

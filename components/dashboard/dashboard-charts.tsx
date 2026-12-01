@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, type ComponentProps, type ReactElement } from "react"
+import { memo, useMemo, type ComponentProps, type ReactElement } from "react"
 import {
   Bar,
   BarChart,
@@ -111,32 +111,27 @@ function createTooltipFormatter(config: ChartConfig, currency: string) {
 
 function DailyTooltipContent({
   payload,
-  currency,
+  formatter,
   ...props
-}: ComponentProps<typeof ChartTooltipContent> & {
-  currency: string
+}: Omit<ComponentProps<typeof ChartTooltipContent>, "formatter"> & {
+  formatter: ReturnType<typeof createTooltipFormatter>
 }) {
-  const firstPoint = payload?.[0]?.payload as DailySpendingPoint | undefined
-  const enrichedPayload =
-    payload && firstPoint && typeof firstPoint.net_minor === "number"
-      ? [
-          ...payload,
-          {
-            dataKey: "net_minor",
-            name: "net_minor",
-            value: firstPoint.net_minor,
-            color: "var(--color-net_minor)",
-            graphicalItemId: "net_minor",
-            payload: firstPoint,
-          },
-        ]
-      : payload
+  if (!props.active || !payload?.length) {
+    return null
+  }
+
+  const firstPoint = payload[0]?.payload as DailySpendingPoint | undefined
+  const footer =
+    typeof firstPoint?.net_minor === "number"
+      ? formatter(firstPoint.net_minor, "net_minor")
+      : null
 
   return (
     <ChartTooltipContent
       {...props}
-      payload={enrichedPayload}
-      formatter={createTooltipFormatter(cashflowChartConfig, currency)}
+      payload={payload}
+      formatter={formatter}
+      footer={footer}
     />
   )
 }
@@ -185,6 +180,10 @@ export const DashboardCharts = memo(function DashboardCharts({
   const currency = summary.currency ?? "USD"
   const dailySeries = summary.dailySeries ?? []
   const monthlyTrend = summary.monthlyTrend ?? []
+  const tooltipFormatter = useMemo(
+    () => createTooltipFormatter(cashflowChartConfig, currency),
+    [currency]
+  )
 
   const hasDailyActivity = dailySeries.some(
     (point) => point.expense_minor !== 0 || point.income_minor !== 0
@@ -222,7 +221,7 @@ export const DashboardCharts = memo(function DashboardCharts({
             tickFormatter={(v) => formatAxisCompact(Number(v), currency)}
           />
           <ChartTooltip
-            content={<DailyTooltipContent currency={currency} />}
+            content={<DailyTooltipContent formatter={tooltipFormatter} />}
           />
           <ChartLegend content={<ChartLegendContent />} />
           <Bar
@@ -265,14 +264,7 @@ export const DashboardCharts = memo(function DashboardCharts({
             tickFormatter={(v) => formatAxisCompact(Number(v), currency)}
           />
           <ChartTooltip
-            content={
-              <ChartTooltipContent
-                formatter={createTooltipFormatter(
-                  cashflowChartConfig,
-                  currency
-                )}
-              />
-            }
+            content={<ChartTooltipContent formatter={tooltipFormatter} />}
           />
           <ChartLegend content={<ChartLegendContent />} />
           <Bar

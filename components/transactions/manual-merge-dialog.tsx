@@ -1,19 +1,13 @@
 "use client"
 
-import { resolveMagicDraft } from "./magic-enrich-draft"
 import { DuplicateTransactionPicker } from "./duplicate-transaction-picker"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useId, useMemo, useState, type SubmitEvent } from "react"
+import { useEffect, useMemo, useState, type SubmitEvent } from "react"
 
-import { CategoryField } from "@/components/categories/category-field"
-import { DatePicker } from "@/components/date-picker"
-import {
-  MagicEnrichControl,
-  useMagicEnrich,
-} from "@/components/transactions/magic-enrich"
+import { MagicEnrichControl } from "@/components/transactions/magic-enrich"
 import {
   TransactionForm,
-  TransactionTagsField,
+  TransactionFormFields,
   UNASSIGNED_ACCOUNT,
 } from "@/components/transactions/transaction-form"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -27,15 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { useTransactionDraft } from "@/hooks/use-transaction-draft"
 import { categoriesQuery } from "@/lib/api/categories"
 import { tagsQuery } from "@/lib/api/tags"
 import {
@@ -47,13 +33,12 @@ import {
   type AccountOption,
   type TransactionListItem,
 } from "@/lib/api/types.generated"
-import { DEFAULT_CATEGORY } from "@/lib/categories"
+import { formatMinorCurrency } from "@/lib/format"
 import {
-  dateTimeInputToUtcIso,
-  formatMinorCurrency,
-  utcToDateInputValue,
-  utcToTimeInputValue,
-} from "@/lib/format"
+  buildCombinePayload,
+  getPrimaryCombineTransaction,
+  normalizeAccountId,
+} from "@/lib/transaction-draft"
 
 export type ManualMergeMode = "duplicate" | "combine"
 
@@ -83,32 +68,37 @@ export function ManualMergeDialog({
   })
 
   const [keepId, setKeepId] = useState<string>("")
-  const [remark, setRemark] = useState("")
-  const [remarkUserEdited, setRemarkUserEdited] = useState(false)
-  const remarkId = useId()
-  const [category, setCategory] = useState<string>(DEFAULT_CATEGORY)
-  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
-  const [draftTagNames, setDraftTagNames] = useState<string[]>([])
-  const [tagCreatePending, setTagCreatePending] = useState(false)
-  const [accountId, setAccountId] = useState(UNASSIGNED_ACCOUNT)
-  const [date, setDate] = useState("")
-  const [time, setTime] = useState("00:00")
-  const [note, setNote] = useState("")
   const [formError, setFormError] = useState<string | null>(null)
-  const [statusMessage, setStatusMessage] = useState<string | null>(null)
-  const [magicChangedFields, setMagicChangedFields] = useState<
-    ReadonlySet<string>
-  >(() => new Set())
+  const {
+    draft,
+    isEnriching,
+    abortEnrichment,
+    edit: editDraft,
+    onSelectedTagIdsChange,
+    onDraftTagNamesChange,
+    resetCombine,
+    setTagCreatePending,
+    runMagicEnrich,
+  } = useTransactionDraft()
+  const {
+    remark,
+    category,
+    selectedTagIds,
+    draftTagNames,
+    tagCreatePending,
+    date,
+    time,
+    note,
+    magicStatus,
+    magicChangedFields,
+  } = draft
+  const accountId = draft.accountId ?? UNASSIGNED_ACCOUNT
 
-  const { isEnriching, abortEnrichment, runEnrichment } = useMagicEnrich()
-
-  const sortedByOccurred = useMemo(
+  const primaryTransaction = useMemo(
     () =>
       mode === "combine"
-        ? transactions.toSorted((a, b) =>
-            b.occurred_at_utc.localeCompare(a.occurred_at_utc)
-          )
-        : transactions,
+        ? getPrimaryCombineTransaction(transactions)
+        : undefined,
     [mode, transactions]
   )
 
@@ -123,78 +113,25 @@ export function ManualMergeDialog({
   )
   const sharedCurrency = transactions[0]?.currency ?? "USD"
 
-  const primaryAccountId = sortedByOccurred[0]?.account_id ?? null
-  const primaryAccountName = sortedByOccurred[0]?.account_name ?? null
-  const accountItems = useMemo(() => {
-    const base = [
-      { value: UNASSIGNED_ACCOUNT, label: "Unassigned" },
-      ...accounts.map((acct) => ({ value: acct.id, label: acct.name })),
-    ]
-    if (
-      accountId !== UNASSIGNED_ACCOUNT &&
-      !accounts.some((acct) => acct.id === accountId)
-    ) {
-      const fallbackLabel =
-        primaryAccountId === accountId && primaryAccountName
-          ? primaryAccountName
-          : "Unknown account"
-      base.push({ value: accountId, label: fallbackLabel })
-    }
-    return base
-  }, [accounts, accountId, primaryAccountId, primaryAccountName])
-
   const [previousSelectionKey, setPreviousSelectionKey] = useState<
     string | null
   >(null)
-  const selectionKey =
-    mode && transactions.length >= 2
-      ? `${mode}:${transactions
-          .map((tx) => tx.id)
-          .sort()
-          .join(",")}`
-      : null
+  const selectionKey = useMemo(
+    () =>
+      mode && transactions.length >= 2
+        ? `${mode}:${transactions
+            .map((tx) => tx.id)
+            .sort()
+            .join(",")}`
+        : null,
+    [mode, transactions]
+  )
 
   if (previousSelectionKey !== selectionKey) {
     setPreviousSelectionKey(selectionKey)
-    setTagCreatePending(false)
     setFormError(null)
-    setStatusMessage(null)
-    setMagicChangedFields(new Set())
     setKeepId("")
-    setDraftTagNames((prev) => (prev.length === 0 ? prev : []))
-
-    if (mode === "combine" && selectionKey) {
-      const seenTagIds = new Set<string>()
-      const unionTagIds: string[] = []
-      for (const tx of sortedByOccurred) {
-        for (const tag of tx.tags ?? []) {
-          if (!seenTagIds.has(tag.id)) {
-            seenTagIds.add(tag.id)
-            unionTagIds.push(tag.id)
-          }
-        }
-      }
-      setSelectedTagIds(unionTagIds)
-
-      const primary = sortedByOccurred[0]
-      if (primary) {
-        setRemark(primary.remark)
-        setRemarkUserEdited(primary.remark_user_edited)
-        setCategory(primary.category)
-        setAccountId(primary.account_id ?? UNASSIGNED_ACCOUNT)
-        setDate(utcToDateInputValue(primary.occurred_at_utc, timezone))
-        setTime(
-          utcToTimeInputValue(primary.occurred_at_utc, timezone) || "00:00"
-        )
-        const combinedNotes = sortedByOccurred
-          .map((tx) => tx.note?.trim())
-          .filter((n): n is string => Boolean(n))
-          .join(" / ")
-        setNote(combinedNotes)
-      }
-    } else {
-      setSelectedTagIds([])
-    }
+    resetCombine(mode === "combine" && selectionKey ? transactions : [], timezone)
   }
 
   useEffect(() => abortEnrichment, [selectionKey, abortEnrichment])
@@ -236,49 +173,14 @@ export function ManualMergeDialog({
   const isPending = duplicateMutation.isPending || combineMutation.isPending
 
   const handleMagicEnrich = () => {
-    if (mode !== "combine" || !hasSourceEmails || tagCreatePending) return
-    runEnrichment({
+    if (mode !== "combine" || !hasSourceEmails) return
+    runMagicEnrich({
       transactionIds: transactions.map((tx) => tx.id),
+      timezone,
       onStart: () => {
         setFormError(null)
-        setStatusMessage(null)
-      },
-      onSuccess: (preview) => {
-        const { next, changed, message } = resolveMagicDraft(
-          {
-            remark,
-            remarkUserEdited,
-            category,
-            date,
-            time,
-            note,
-            selectedTagIds,
-            draftTagNames,
-          },
-          preview,
-          queryClient,
-          tagListQuery.data ?? [],
-          timezone
-        )
-
-        if (changed.has("Remark")) {
-          setRemark(next.remark)
-          setRemarkUserEdited(next.remarkUserEdited)
-        }
-        setCategory(next.category)
-        if (changed.has("Note")) setNote(next.note)
-        setDate(next.date)
-        setTime(next.time)
-        if (changed.has("Tags")) {
-          setSelectedTagIds(next.selectedTagIds)
-          setDraftTagNames(next.draftTagNames)
-        }
-        setStatusMessage(message)
-        setMagicChangedFields(changed)
       },
       onError: (msg) => {
-        setStatusMessage(null)
-        setMagicChangedFields(new Set())
         setFormError(msg)
       },
     })
@@ -288,7 +190,6 @@ export function ManualMergeDialog({
     e.preventDefault()
     if (isEnriching || isPending || tagCreatePending) return
     setFormError(null)
-    setStatusMessage(null)
 
     if (mode === "duplicate") {
       if (transactions.length !== 2 || !keepId) {
@@ -308,36 +209,16 @@ export function ManualMergeDialog({
     }
 
     if (mode === "combine") {
-      if (!remark.trim()) {
-        setFormError("Remark is required.")
-        return
-      }
-      if (!date.trim()) {
-        setFormError("Transaction date is required.")
-        return
-      }
-      if (!time.trim()) {
-        setFormError("Transaction time is required.")
-        return
-      }
-      let occurredAtUtc: string
       try {
-        occurredAtUtc = dateTimeInputToUtcIso(date, time, timezone)
+        const payload = buildCombinePayload(
+          draft,
+          transactions.map((tx) => tx.id),
+          timezone
+        )
+        combineMutation.mutate(payload)
       } catch (err) {
-        setFormError(err instanceof Error ? err.message : "Invalid date.")
-        return
+        setFormError(err instanceof Error ? err.message : "Invalid input.")
       }
-      combineMutation.mutate({
-        transactionIds: transactions.map((tx) => tx.id),
-        remark: remark.trim(),
-        remark_user_edited: remarkUserEdited,
-        category,
-        tag_ids: selectedTagIds,
-        tag_names: draftTagNames,
-        account_id: accountId === UNASSIGNED_ACCOUNT ? null : accountId,
-        occurred_at_utc: occurredAtUtc,
-        note: note.trim() || null,
-      })
     }
   }
 
@@ -398,7 +279,7 @@ export function ManualMergeDialog({
                     disabled={isPending || tagCreatePending}
                     onClick={handleMagicEnrich}
                     description="Fill remark, category, tags, date, time, and note from attached emails."
-                    statusMessage={statusMessage}
+                    statusMessage={magicStatus}
                   />
                 )}
               </div>
@@ -407,103 +288,62 @@ export function ManualMergeDialog({
                 note={{
                   disabled: isEnriching || isPending,
                   value: note,
-                  onChange: setNote,
+                  onChange: (value) => editDraft("note", { note: value }),
                   valid: magicChangedFields.has("Note"),
                 }}
                 details={
-                  <div
-                    className="grid gap-4 sm:grid-cols-2"
+                  <TransactionFormFields
+                    description={{
+                      required: true,
+                      value: remark,
+                      error: !remark.trim() ? "Remark is required." : null,
+                      onChange: (value) =>
+                        editDraft("remark", {
+                          remark: value,
+                          remarkUserEdited:
+                            Boolean(primaryTransaction?.remark_user_edited) ||
+                            value.trim() !==
+                              (primaryTransaction?.remark ?? "").trim(),
+                        }),
+                    }}
                     inert={isEnriching}
-                  >
-                    <Field
-                      className="sm:col-span-2"
-                      data-valid={magicChangedFields.has("Remark") || undefined}
-                      data-invalid={!remark.trim() || undefined}
-                    >
-                      <FieldLabel htmlFor={remarkId}>Remark</FieldLabel>
-                      <Input
-                        id={remarkId}
-                        required
-                        aria-invalid={!remark.trim() || undefined}
-                        value={remark}
-                        onChange={(e) => {
-                          const value = e.target.value
-                          const primary = sortedByOccurred[0]
-                          setRemarkUserEdited(
-                            Boolean(primary?.remark_user_edited) ||
-                              value.trim() !== (primary?.remark ?? "").trim()
-                          )
-                          setRemark(value)
-                        }}
-                      />
-                      {!remark.trim() && (
-                        <FieldError>Remark is required.</FieldError>
-                      )}
-                    </Field>
-
-                    <Field className="sm:col-span-2">
-                      <FieldLabel>Account</FieldLabel>
-                      <Select
-                        items={accountItems}
-                        value={accountId}
-                        onValueChange={(v) =>
-                          setAccountId(v ?? UNASSIGNED_ACCOUNT)
-                        }
-                      >
-                        <SelectTrigger className="w-full" aria-label="Account">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {accountItems.map((item) => (
-                            <SelectItem key={item.value} value={item.value}>
-                              {item.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-
-                    <Field
-                      data-valid={
-                        magicChangedFields.has("Date") ||
-                        magicChangedFields.has("Time") ||
-                        undefined
-                      }
-                    >
-                      <FieldLabel>Occurred date and time</FieldLabel>
-                      <DatePicker
-                        value={date}
-                        onChange={setDate}
-                        ariaLabel="Combined transaction date and time"
-                        time={{
-                          value: time,
-                          onChange: setTime,
-                        }}
-                        disabled={isEnriching}
-                      />
-                    </Field>
-
-                    <CategoryField
-                      categories={catListQuery.data}
-                      value={category}
-                      onChange={setCategory}
-                      valid={magicChangedFields.has("Category")}
-                    />
-
-                    <TransactionTagsField
-                      valid={magicChangedFields.has("Tags")}
-                      pickerKey={selectionKey}
-                      picker={{
-                        tags: tagListQuery.data ?? [],
-                        selectedTagIds,
-                        onChange: setSelectedTagIds,
-                        draftTagNames,
-                        onDraftTagNamesChange: setDraftTagNames,
-                        onCreatePendingChange: setTagCreatePending,
-                        disabled: isEnriching || isPending,
-                      }}
-                    />
-                  </div>
+                    categories={catListQuery.data}
+                    category={category}
+                    onCategoryChange={(value) =>
+                      editDraft("category", { category: value })
+                    }
+                    tagPicker={{
+                      tags: tagListQuery.data ?? [],
+                      selectedTagIds,
+                      onChange: onSelectedTagIdsChange,
+                      draftTagNames,
+                      onDraftTagNamesChange,
+                      onCreatePendingChange: setTagCreatePending,
+                      disabled: isEnriching || isPending,
+                    }}
+                    tagPickerKey={selectionKey ?? undefined}
+                    accounts={accounts}
+                    accountId={accountId}
+                    onAccountChange={(value) =>
+                      editDraft("account", {
+                        accountId: normalizeAccountId(value),
+                      })
+                    }
+                    missingAccountLabel={
+                      primaryTransaction?.account_id === accountId
+                        ? primaryTransaction.account_name
+                        : null
+                    }
+                    date={date}
+                    onDateChange={(value) => editDraft("date", { date: value })}
+                    dateLabel="Occurred date and time"
+                    dateAriaLabel="Combined transaction date and time"
+                    time={{
+                      value: time,
+                      onChange: (value) => editDraft("date", { time: value }),
+                    }}
+                    validFields={magicChangedFields}
+                  />
                 }
               />
             </div>

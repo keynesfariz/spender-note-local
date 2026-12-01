@@ -1,0 +1,303 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import type { TransactionListItem } from "./api/types.generated"
+import {
+  buildCombinePayload,
+  buildInspectorPatch,
+  canStartMagicEnrich,
+  createCombineDraft,
+  createInspectorDraft,
+  transactionDraftReducer,
+  UNASSIGNED_ACCOUNT,
+  type InspectorDraftField,
+} from "./transaction-draft"
+
+function makeTx(
+  overrides: Partial<TransactionListItem> = {}
+): TransactionListItem {
+  return {
+    id: "tx-1",
+    kind: "expense",
+    remark: " existing ",
+    remark_user_edited: true,
+    amount_minor: 12300,
+    currency: "USD",
+    local_amount_minor: 12300,
+    local_currency: "USD",
+    isForeignCurrency: false,
+    category: "Shopping",
+    tags: [],
+    account_id: null,
+    account_name: null,
+    occurred_at_utc: "2026-11-24T01:00:00Z",
+    note: " ",
+    reviewed: 0,
+    sourceCount: 1,
+    created_at_utc: "2026-11-24T01:00:00Z",
+    updated_at_utc: "2026-11-24T01:00:00Z",
+    ...overrides,
+  } as TransactionListItem
+}
+
+const txMeta = {
+  id: "tx-1",
+  currency: "USD",
+  isIncome: false,
+  receivingCurrency: "JPY",
+  localCurrency: "KWD",
+}
+
+test("serializes only edited fields and preserves explicit clears", () => {
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  assert.equal(
+    JSON.stringify(buildInspectorPatch(initial, txMeta)),
+    '{"id":"tx-1"}'
+  )
+
+  let state = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "tags",
+    patch: { selectedTagIds: [], draftTagNames: [] },
+  })
+  state = transactionDraftReducer(state, {
+    type: "edit",
+    field: "account",
+    patch: { accountId: UNASSIGNED_ACCOUNT },
+  })
+  state = transactionDraftReducer(state, {
+    type: "edit",
+    field: "note",
+    patch: { note: "   " },
+  })
+
+  const payload = JSON.parse(JSON.stringify(buildInspectorPatch(state, txMeta)))
+  assert.deepEqual(payload, {
+    id: "tx-1",
+    tag_ids: [],
+    tag_names: [],
+    account_id: null,
+    note: null,
+  })
+})
+
+test("uses receiving currency for income and local currency for conversion", () => {
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  const editedAmount = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "amount",
+    patch: { amount: "123" },
+  })
+
+  assert.equal(buildInspectorPatch(editedAmount, txMeta).amount_minor, 12300)
+  assert.equal(
+    buildInspectorPatch(editedAmount, { ...txMeta, isIncome: true })
+      .amount_minor,
+    123
+  )
+
+  const converted = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "conversion",
+    patch: { convertToLocalCurrency: true, amount: "123" },
+  })
+  const patch = buildInspectorPatch(converted, txMeta)
+  assert.equal(patch.amount_minor, 123000)
+  assert.equal(patch.convertToLocalCurrency, true)
+
+  assert.throws(
+    () =>
+      buildInspectorPatch(editedAmount, { ...txMeta, currency: "EUR" }),
+    /currency changed/
+  )
+})
+
+test("uses the baseline timezone for edited date and time", () => {
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  const sameDate = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "date",
+    patch: {},
+  })
+  assert.equal(buildInspectorPatch(sameDate, txMeta).occurred_at_utc, undefined)
+
+  const changedTime = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "date",
+    patch: { time: "07:15" },
+  })
+  assert.equal(
+    buildInspectorPatch(changedTime, txMeta).occurred_at_utc,
+    "2026-11-24T00:15:00Z"
+  )
+
+  const missingTime = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "date",
+    patch: { time: "" },
+  })
+  assert.throws(
+    () => buildInspectorPatch(missingTime, txMeta),
+    /Enter the occurred date and time/
+  )
+})
+
+test("rejects blank remark on expense edit and trims valid remark", () => {
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  const blankRemark = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "remark",
+    patch: { remark: "   " },
+  })
+  assert.throws(
+    () => buildInspectorPatch(blankRemark, txMeta),
+    /Remark is required/
+  )
+
+  const trimmed = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "remark",
+    patch: { remark: "  Edited Cafe  ", remarkUserEdited: true },
+  })
+  assert.equal(buildInspectorPatch(trimmed, txMeta).remark, "Edited Cafe")
+
+  const blankIncome = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "remark",
+    patch: { remark: "  ", remarkUserEdited: false },
+  })
+  assert.equal(
+    buildInspectorPatch(blankIncome, { ...txMeta, isIncome: true }).remark,
+    ""
+  )
+})
+
+test("magic_apply updates values and edits atomically and clears remarkUserEdited when changed", () => {
+  const initial = createInspectorDraft(
+    makeTx({
+      remark: "My old custom title",
+      remark_user_edited: true,
+      category: "Other",
+      occurred_at_utc: "2026-11-23T05:00:00Z",
+      note: "",
+    }),
+    "Asia/Jakarta"
+  )
+
+  const afterMagic = transactionDraftReducer(initial, {
+    type: "magic_apply",
+    preview: {
+      remark: "GoFood: Sate Khas Senayan",
+      category: "Food",
+      note: "Lunch order",
+      occurred_at_utc: "2026-11-23T05:14:00Z",
+      existing_tags: [],
+      draft_tag_names: ["Weekend"],
+    },
+    knownTags: [],
+    timezone: "Asia/Jakarta",
+  })
+
+  assert.equal(afterMagic.remark, "GoFood: Sate Khas Senayan")
+  assert.equal(afterMagic.remarkUserEdited, false)
+  assert.equal(afterMagic.magicChangedFields.has("Remark"), true)
+  assert.equal(afterMagic.magicChangedFields.has("Category"), true)
+  assert.equal(afterMagic.magicChangedFields.has("Tags"), true)
+  assert.ok(afterMagic.magicStatus?.includes("Remark"))
+
+  const expectedEdits: InspectorDraftField[] = [
+    "remark",
+    "category",
+    "date",
+    "note",
+    "tags",
+  ]
+  for (const field of expectedEdits) {
+    assert.equal(afterMagic.edits.has(field), true, `expected edit ${field}`)
+  }
+
+  const patch = buildInspectorPatch(afterMagic, txMeta)
+  assert.equal(patch.remark, "GoFood: Sate Khas Senayan")
+  assert.equal(patch.remark_user_edited, false)
+  assert.equal(patch.category, "Food")
+  assert.deepEqual(patch.tag_names, ["Weekend"])
+})
+
+test("magic_apply preserves remarkUserEdited when preview matches current remark", () => {
+  const initial = createInspectorDraft(
+    makeTx({
+      remark: "  GoFood: Sate Khas Senayan ",
+      remark_user_edited: true,
+      category: "Food",
+      occurred_at_utc: "2026-11-23T05:14:00Z",
+      note: "",
+    }),
+    "Asia/Jakarta"
+  )
+
+  const afterMagic = transactionDraftReducer(initial, {
+    type: "magic_apply",
+    preview: {
+      remark: "GoFood: Sate Khas Senayan",
+      category: "Food",
+      note: null,
+      occurred_at_utc: null,
+      existing_tags: [],
+      draft_tag_names: [],
+    },
+    knownTags: [],
+    timezone: "Asia/Jakarta",
+  })
+
+  assert.equal(afterMagic.remark, "GoFood: Sate Khas Senayan")
+  assert.equal(afterMagic.remarkUserEdited, true)
+  assert.equal(afterMagic.magicChangedFields.has("Remark"), false)
+  assert.equal(afterMagic.edits.size, 0)
+  assert.equal(afterMagic.magicStatus, "Magic made no changes.")
+})
+
+test("canStartMagicEnrich enforces tag-create concurrency guard", () => {
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  assert.equal(canStartMagicEnrich(initial, { isEnriching: false }), true)
+  assert.equal(canStartMagicEnrich(initial, { isEnriching: true }), false)
+
+  const pendingTag = transactionDraftReducer(initial, {
+    type: "set_tag_create_pending",
+    pending: true,
+  })
+  assert.equal(canStartMagicEnrich(pendingTag, { isEnriching: false }), false)
+})
+
+test("createCombineDraft and buildCombinePayload sort primary, union tags, and join notes", () => {
+  const older = makeTx({
+    id: "tx-old",
+    remark: "Older",
+    occurred_at_utc: "2026-11-20T01:00:00Z",
+    note: "first note",
+    tags: [
+      { id: "t1", name: "Shared" },
+      { id: "t2", name: "OldOnly" },
+    ],
+  })
+  const newer = makeTx({
+    id: "tx-new",
+    remark: "Newer Primary",
+    occurred_at_utc: "2026-11-24T01:00:00Z",
+    note: "second note",
+    account_id: "acct-1",
+    tags: [{ id: "t1", name: "Shared" }],
+  })
+
+  const draft = createCombineDraft([older, newer], "Asia/Jakarta")
+  assert.equal(draft.remark, "Newer Primary")
+  assert.equal(draft.accountId, "acct-1")
+  assert.deepEqual(draft.selectedTagIds, ["t1", "t2"])
+  assert.equal(draft.note, "second note / first note")
+
+  const payload = buildCombinePayload(draft, ["tx-old", "tx-new"], "Asia/Jakarta")
+  assert.equal(payload.remark, "Newer Primary")
+  assert.equal(payload.account_id, "acct-1")
+  assert.deepEqual(payload.tag_ids, ["t1", "t2"])
+  assert.equal(payload.occurred_at_utc, "2026-11-24T01:00:00Z")
+  assert.equal(payload.note, "second note / first note")
+})

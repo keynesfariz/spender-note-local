@@ -1,0 +1,290 @@
+"use client"
+
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useImperativeHandle, useState, type Ref, type SubmitEvent } from "react"
+
+import { useTransactionDraft } from "@/hooks/use-transaction-draft"
+import type { useTransactionReview } from "@/hooks/use-transaction-review"
+import { patchTagsQueryCache } from "@/lib/api/tags"
+import { transactionInspectorQuery } from "@/lib/api/transaction-inspector"
+import {
+  deleteTransactionApi,
+  invalidateTransactionRelatedQueries,
+  markTransactionsReviewedApi,
+  saveTransfersApi,
+  splitTransactionSourceApi,
+  updateTransactionApi,
+} from "@/lib/api/transactions"
+import { invalidateTriageRelatedQueries } from "@/lib/api/triage"
+import type {
+  AccountOption,
+  TransactionInspectorView,
+  TransactionListItem,
+} from "@/lib/api/types.generated"
+import {
+  buildInspectorPatch,
+  createInspectorDraft,
+  getInspectorBaselineKey,
+  normalizeAccountId,
+  UNASSIGNED_ACCOUNT,
+} from "@/lib/transaction-draft"
+
+export type Review = ReturnType<typeof useTransactionReview>
+export type NavigationGuard = { hasDraft: boolean; busy: boolean }
+
+export function useTransactionInspector({
+  detail,
+  accounts,
+  localCurrency,
+  timezone,
+  onTransactionMutated,
+  review,
+  navigationGuard,
+  transferEditorOpen,
+}: {
+  detail: TransactionInspectorView
+  accounts: AccountOption[]
+  localCurrency: string
+  timezone: string | null | undefined
+  onTransactionMutated?: () => void
+  review: Review
+  navigationGuard: Ref<NavigationGuard>
+  transferEditorOpen: boolean
+}) {
+  const queryClient = useQueryClient()
+  const tx = detail.transaction
+  const isTransfer = tx.kind === "transfer"
+  const isIncome = tx.kind === "income"
+
+  const {
+    draft,
+    hasDraft,
+    isEnriching,
+    edit: editDraft,
+    onSelectedTagIdsChange,
+    onDraftTagNamesChange,
+    resetInspector,
+    setTagCreatePending,
+    formatAmount,
+    runMagicEnrich,
+  } = useTransactionDraft(() => createInspectorDraft(tx, timezone))
+
+  const accountId = draft.accountId ?? UNASSIGNED_ACCOUNT
+  const receivingCurrency =
+    accounts.find((account) => account.id === accountId)?.currency ??
+    tx.currency
+  const amountCurrency = isIncome
+    ? receivingCurrency
+    : tx.isForeignCurrency && !draft.convertToLocalCurrency
+      ? tx.currency
+      : localCurrency
+
+  const [formError, setFormError] = useState<string | null>(null)
+  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+
+  const handleMutationError = (fallback: string) => (err: unknown) => {
+    setFormError(err instanceof Error ? err.message : fallback)
+  }
+
+  const sourceKey = getInspectorBaselineKey(tx.updated_at_utc, timezone)
+  if (!hasDraft && !isEnriching && draft.baseline?.key !== sourceKey) {
+    resetInspector(tx, timezone)
+  }
+
+  const invalidateAll = () => {
+    invalidateTransactionRelatedQueries(queryClient)
+    onTransactionMutated?.()
+  }
+
+  function patchInspector(
+    update: (transaction: TransactionListItem) => TransactionListItem
+  ) {
+    queryClient.setQueryData(
+      transactionInspectorQuery(tx.id).queryKey,
+      (previous) =>
+        previous
+          ? { ...previous, transaction: update(previous.transaction) }
+          : previous
+    )
+  }
+
+  const updateMutation = useMutation({
+    mutationFn: updateTransactionApi,
+    onSuccess: (updatedTx) => {
+      resetInspector(updatedTx, timezone)
+      patchInspector(() => updatedTx)
+      patchTagsQueryCache(
+        queryClient,
+        updatedTx.tags ?? [],
+        updatedTx.updated_at_utc
+      )
+      setFormError(null)
+      setStatusMessage("Transaction updated.")
+      invalidateAll()
+    },
+    onError: handleMutationError("Failed to update transaction."),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteTransactionApi,
+    onSuccess: () => {
+      invalidateAll()
+      review.close()
+    },
+    onError: handleMutationError("Failed to delete transaction."),
+  })
+
+  const dispositionMutation = useMutation({
+    mutationFn: () =>
+      saveTransfersApi([
+        {
+          action: "non_transaction",
+          expected_transaction_id: tx.id,
+          email_ids: detail.sources.map((source) => source.email_id),
+        },
+      ]),
+    onSuccess: () => {
+      invalidateTriageRelatedQueries(queryClient)
+      onTransactionMutated?.()
+      review.close()
+    },
+    onError: handleMutationError("Failed to mark as non-transaction."),
+  })
+
+  const splitMutation = useMutation({
+    mutationFn: splitTransactionSourceApi,
+    onSuccess: () => {
+      setFormError(null)
+      setStatusMessage("Email split into its own transaction.")
+      invalidateAll()
+    },
+    onError: handleMutationError("Failed to split email source."),
+  })
+
+  const markReviewedMutation = useMutation({
+    mutationFn: async () => {
+      const { updatedCount } = await markTransactionsReviewedApi([tx.id])
+      if (!updatedCount)
+        throw new Error("This transaction could not be marked reviewed.")
+    },
+    onSuccess: () => {
+      patchInspector((transaction) => ({ ...transaction, reviewed: 1 }))
+      setFormError(null)
+      setStatusMessage("Marked as reviewed.")
+      invalidateAll()
+    },
+    onError: handleMutationError("Failed to mark transaction reviewed."),
+  })
+
+  const saveDisabled =
+    review.pending ||
+    isEnriching ||
+    draft.tagCreatePending ||
+    deleteMutation.isPending ||
+    splitMutation.isPending ||
+    dispositionMutation.isPending ||
+    transferEditorOpen
+
+  useImperativeHandle(
+    navigationGuard,
+    () => ({ hasDraft, busy: saveDisabled }),
+    [hasDraft, saveDisabled]
+  )
+
+  function changeRemark(value: string) {
+    editDraft("remark", {
+      remark: value,
+      remarkUserEdited:
+        tx.remark_user_edited || value.trim() !== tx.remark.trim(),
+    })
+  }
+
+  function changeAccount(value: string) {
+    if (isIncome) {
+      const next = accounts.find((account) => account.id === value)
+      if (!next) return
+      if (next.currency !== receivingCurrency) {
+        editDraft("amount", { amount: "" })
+      }
+    }
+    editDraft("account", { accountId: normalizeAccountId(value) })
+  }
+
+  function submitTransaction(advance: boolean) {
+    if (saveDisabled) return
+    setFormError(null)
+    setStatusMessage(null)
+    try {
+      const patch = buildInspectorPatch(draft, {
+        id: tx.id,
+        currency: tx.currency,
+        isIncome,
+        receivingCurrency,
+        localCurrency,
+      })
+      void review.write(() => updateMutation.mutateAsync(patch), advance)
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Invalid input.")
+    }
+  }
+
+  function handleSave(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const advance =
+      event.nativeEvent.submitter?.getAttribute("value") === "save-and-next"
+    submitTransaction(advance)
+  }
+
+  function handleMagicEnrich() {
+    runMagicEnrich({
+      transactionIds: [tx.id],
+      timezone: draft.baseline?.timezone,
+      extraDisabled: saveDisabled,
+      onStart: () => {
+        setFormError(null)
+        setStatusMessage(null)
+      },
+      onError: (msg) => {
+        setFormError(msg)
+      },
+    })
+  }
+
+  function handleMarkReviewed() {
+    setFormError(null)
+    setStatusMessage(null)
+    void review.write(() => markReviewedMutation.mutateAsync(), false)
+  }
+
+  return {
+    tx,
+    isTransfer,
+    isIncome,
+    reviewed: tx.reviewed === 1,
+    draft,
+    accountId,
+    hasDraft,
+    isEnriching,
+    amountCurrency,
+    formError,
+    statusMessage,
+    saveDisabled,
+    editDraft,
+    changeRemark,
+    changeAccount,
+    onSelectedTagIdsChange,
+    onDraftTagNamesChange,
+    setTagCreatePending,
+    formatAmount,
+    handleSave,
+    handleMagicEnrich,
+    handleMarkReviewed,
+    deleteTransaction: () => deleteMutation.mutate(tx.id),
+    isDeleting: deleteMutation.isPending,
+    markNonTransaction: () => dispositionMutation.mutate(),
+    isMarkingNonTransaction: dispositionMutation.isPending,
+    splitSource: (emailId: string) =>
+      splitMutation.mutate({ transactionId: tx.id, emailId }),
+    isUpdating: updateMutation.isPending,
+  }
+}

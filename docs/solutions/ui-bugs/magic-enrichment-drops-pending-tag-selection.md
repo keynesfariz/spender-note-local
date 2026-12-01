@@ -1,6 +1,7 @@
 ---
 title: Magic enrichment can drop a tag created while a transaction form is open
 date: 2026-11-25
+last_updated: 2026-12-01
 category: ui-bugs
 module: Transactions
 problem_type: ui_bug
@@ -30,12 +31,12 @@ The initial pending-state guard covered Save and Combine. It protected the submi
 
 ## Solution
 
-- In both hosts, disable the Magic button and return early from `handleMagicEnrich` while `tagCreatePending` is true. Keep the picker disabled while enrichment is running. See [Transaction details](../../../components/transactions/transaction-inspector-form.tsx) and [Combine](../../../components/transactions/manual-merge-dialog.tsx).
+- Centralize the concurrency guard in [transaction-draft.ts](../../../lib/transaction-draft.ts) (`canStartMagicEnrich`) and [use-transaction-draft.ts](../../../hooks/use-transaction-draft.ts) (`useTransactionDraft`). Both [Transaction details](../../../components/transactions/transaction-inspector-form.tsx) and [Combine](../../../components/transactions/manual-merge-dialog.tsx) disable the Magic button while `tagCreatePending` is true, and `useTransactionDraft`'s `runMagicEnrich` returns early via `canStartMagicEnrich`. Keep the tag picker disabled while enrichment is running.
 - In `TagMultiSelect`, the mutation-level callbacks maintain the shared tag cache. The per-call callbacks select the returned ID and release the initiating form's pending state. This keeps the library update independent of the form session. See [tag picker](../../../components/tags/tag-multi-select.tsx).
 
 ## Why This Works
 
-Each host's `handleMagicEnrich` supplies a callback that reads the selected tag IDs from the render that started enrichment. `resolveMagicDraft` merges suggestions into those IDs and the host replaces the selection when the preview changes Tags. An ID appended by a pending tag creation can be absent from that earlier selection. After a successful create, the guard lets Magic start only once the new ID is in the selection. If Magic runs first, disabling the picker prevents a new create from starting. See [enrichment draft resolution](../../../components/transactions/magic-enrich-draft.ts#L158).
+When Magic enrichment completes, `useTransactionDraft` dispatches `"magic_apply"` to `transactionDraftReducer`, which merges suggestions into the reducer's latest `selectedTagIds` via `mergeEnrichedPreviewTags`. Guarding both start orders (`canStartMagicEnrich` blocks Magic while `tagCreatePending` is true; disabling the picker blocks new tag creation while `isEnriching` is true) prevents overlapping mutations from racing. See [transaction-draft.ts](../../../lib/transaction-draft.ts) and [transaction-draft.test.ts](../../../lib/transaction-draft.test.ts).
 
 ## Prevention
 

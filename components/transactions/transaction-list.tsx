@@ -31,74 +31,8 @@ import {
   buildCategoryIconMap,
   buildCategorySelectOptions,
 } from "@/lib/categories"
+import { getMergeEligibility } from "@/lib/transaction-merge"
 import { TransactionRow } from "./transaction-row"
-
-function getMergeEligibility(selected: TransactionListItem[]): {
-  canDuplicate: boolean
-  duplicateReason: string | null
-  canCombine: boolean
-  combineReason: string | null
-} {
-  if (selected.length < 2) {
-    return {
-      canDuplicate: false,
-      duplicateReason: "Select exactly 2 transactions to duplicate merge.",
-      canCombine: false,
-      combineReason: "Select at least 2 transactions to combine.",
-    }
-  }
-
-  if (selected.some((tx) => tx.kind === "income" || tx.kind === "transfer")) {
-    return {
-      canDuplicate: false,
-      duplicateReason: "Duplicate merge is available for expenses.",
-      canCombine: false,
-      combineReason: "Combine is available for expenses.",
-    }
-  }
-
-  const baseCurrency = selected[0].currency
-  const baseAccount = selected[0].account_id
-  const sameCurrencyAndAccount = selected.every(
-    (tx) => tx.currency === baseCurrency && tx.account_id === baseAccount
-  )
-
-  if (!sameCurrencyAndAccount) {
-    return {
-      canDuplicate: false,
-      duplicateReason: "Currency and account must match to merge.",
-      canCombine: false,
-      combineReason: "Currency and account must match to combine.",
-    }
-  }
-
-  if (selected.length !== 2) {
-    return {
-      canDuplicate: false,
-      duplicateReason: "Select exactly 2 transactions to duplicate merge.",
-      canCombine: true,
-      combineReason: null,
-    }
-  }
-
-  const sameAmount = selected[0].amount_minor === selected[1].amount_minor
-  if (!sameAmount) {
-    return {
-      canDuplicate: false,
-      duplicateReason: "Amounts must match for duplicate merge.",
-      canCombine: true,
-      combineReason: null,
-    }
-  }
-
-  return {
-    canDuplicate: true,
-    duplicateReason: null,
-    canCombine: true,
-    combineReason: null,
-  }
-}
-
 import { type TransactionSourceFilter } from "./transaction-list-filters"
 
 export function TransactionList({
@@ -232,24 +166,39 @@ export function TransactionList({
     return items
   }, [tagListQuery.data, tag])
 
-  const accountFilterItems = useMemo(() => {
-    const items = [
+  const baseAccountFilterItems = useMemo(
+    () => [
       { value: "all", label: "All accounts" },
       { value: "unassigned", label: "Unassigned" },
       ...accounts.map((acct) => ({ value: acct.id, label: acct.name })),
-    ]
+    ],
+    [accounts]
+  )
+
+  const missingAccountLabel = useMemo(() => {
     if (
-      accountId !== "all" &&
-      accountId !== "unassigned" &&
-      !items.some((item) => item.value === accountId)
+      accountId === "all" ||
+      accountId === "unassigned" ||
+      baseAccountFilterItems.some((item) => item.value === accountId)
     ) {
-      const matchedName = transactions.find(
-        (tx) => tx.account_id === accountId && tx.account_name
-      )?.account_name
-      items.push({ value: accountId, label: matchedName ?? "Account" })
+      return null
     }
-    return items
-  }, [accounts, accountId, transactions])
+    return (
+      transactions.find((tx) => tx.account_id === accountId && tx.account_name)
+        ?.account_name ?? "Account"
+    )
+  }, [accountId, baseAccountFilterItems, transactions])
+
+  const accountFilterItems = useMemo(
+    () =>
+      missingAccountLabel
+        ? [
+            ...baseAccountFilterItems,
+            { value: accountId, label: missingAccountLabel },
+          ]
+        : baseAccountFilterItems,
+    [accountId, baseAccountFilterItems, missingAccountLabel]
+  )
 
   const selectedTransactionNoun =
     selectedTransactions.length === 1 ? "transaction" : "transactions"
@@ -461,24 +410,22 @@ export function TransactionList({
             No transactions match the current filters.
           </p>
         ) : (
-          <>
-            <ul className="space-y-1">
-              {transactions.map((tx, idx) => (
-                <TransactionRow
-                  key={tx.id}
-                  tx={tx}
-                  categoryIcon={categoryIconMap.get(tx.category)}
-                  timezone={timezone}
-                  isSelected={selectedSet.has(tx.id)}
-                  separated={idx > 0}
-                  actionsDisabled={isMarkingReviewed || isDeleting}
-                  onToggleRow={onToggleRow}
-                  onSelectTransaction={onSelectTransaction}
-                  onMarkReviewed={onMarkReviewed}
-                />
-              ))}
-            </ul>
-          </>
+          <ul className="space-y-1">
+            {transactions.map((tx, idx) => (
+              <TransactionRow
+                key={tx.id}
+                tx={tx}
+                categoryIcon={categoryIconMap.get(tx.category)}
+                timezone={timezone}
+                isSelected={selectedSet.has(tx.id)}
+                separated={idx > 0}
+                actionsDisabled={isMarkingReviewed || isDeleting}
+                onToggleRow={onToggleRow}
+                onSelectTransaction={onSelectTransaction}
+                onMarkReviewed={onMarkReviewed}
+              />
+            ))}
+          </ul>
         )}
       </CardContent>
 

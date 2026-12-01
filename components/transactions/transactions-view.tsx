@@ -3,6 +3,7 @@
 import { TransactionDateNavigation } from "./transaction-date-navigation"
 import { useHasOpened } from "@/hooks/use-has-opened"
 import { useTransactionReview } from "@/hooks/use-transaction-review"
+import { useTriageVerdict } from "@/hooks/use-triage-verdict"
 import {
   keepPreviousData,
   type QueryState,
@@ -35,27 +36,34 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { accountOptionsQuery } from "@/lib/api/accounts"
 import { localeQuery } from "@/lib/api/settings"
 import {
-  DEFAULT_LEDGER_PARAMS,
   deleteTransactionsApi,
   invalidateTransactionRelatedQueries,
   markTransactionsReviewedApi,
   TRANSACTIONS_PAGE_SIZE,
   transactionsQuery,
 } from "@/lib/api/transactions"
-import {
-  applyTriageVerdictApi,
-  invalidateTriageRelatedQueries,
-  triageSkippedTransactionsQuery,
-  undoTriageVerdictApi,
-} from "@/lib/api/triage"
+import { triageSkippedTransactionsQuery } from "@/lib/api/triage"
 import {
   type AccountOption,
-  type ApplyTriageVerdictInput,
   type PaginatedTransactionsResponse,
   type TransactionListItem,
-  type TriageVerdictResult,
 } from "@/lib/api/types.generated"
 import { getTodayDateString, shiftDateRange } from "@/lib/format"
+import {
+  buildLedgerParams,
+  getLedgerFreshness,
+  getRelativeLedgerRefetchInterval,
+  TRANSACTION_SOURCE_VALUES,
+} from "@/lib/transaction-ledger"
+
+function getErrorMessage(
+  isError: boolean,
+  error: unknown,
+  fallback: string
+): string | null {
+  if (!isError) return null
+  return error instanceof Error ? error.message : fallback
+}
 
 const TransferFormDialog = dynamic(() =>
   import("@/components/transfer/transfer-form-dialog").then(
@@ -106,9 +114,10 @@ function relativeLedgerRefetchInterval({
 }: {
   state: Pick<QueryState<PaginatedTransactionsResponse>, "data" | "status">
 }) {
-  const boundary = state.data?.ledger?.nextDayUtc
-  if (!boundary || state.status === "error") return false
-  return Math.max(1_000, Date.parse(boundary) - Date.now())
+  return getRelativeLedgerRefetchInterval(
+    state.data?.ledger?.nextDayUtc,
+    state.status
+  )
 }
 
 export function TransactionsView() {
@@ -131,11 +140,7 @@ export function TransactionsView() {
     category: parseAsString.withDefault(""),
     tag: parseAsString.withDefault(""),
     accountId: parseAsString.withDefault("all"),
-    source: parseAsStringLiteral([
-      "all",
-      "gmail",
-      "manual",
-    ] as const).withDefault("all"),
+    source: parseAsStringLiteral(TRANSACTION_SOURCE_VALUES).withDefault("all"),
     unreviewed: parseAsBoolean.withDefault(false),
     tab: parseAsStringLiteral(["transactions", "skipped"] as const).withDefault(
       "transactions"
@@ -152,37 +157,46 @@ export function TransactionsView() {
   const hasOpenedAddDialog = useHasOpened(addDialogOpen)
   const hasOpenedMergeDialog = useHasOpened(mergeMode !== null)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [reviewError, setReviewError] = useState<string | null>(null)
-  const [triageError, setTriageError] = useState<string | null>(null)
-  const [undoError, setUndoError] = useState<string | null>(null)
-  const [pendingVerdict, setPendingVerdict] = useState<Pick<
-    ApplyTriageVerdictInput,
-    "emailId" | "action"
-  > | null>(null)
-  const [activeUndo, setActiveUndo] = useState<{
-    key: string
-    verdict: TriageVerdictResult
-    action: ApplyTriageVerdictInput["action"]
-  } | null>(null)
+  const {
+    triageError,
+    undoError,
+    pendingVerdict,
+    activeUndo,
+    isVerdictPending,
+    isUndoing,
+    clearActiveUndo,
+    applyVerdict,
+    undoVerdict,
+  } = useTriageVerdict()
 
-  const isAllDates = filters.range === "all"
-  const isRelativeRange = !isAllDates && !filters.from
   const activePage = Math.max(1, filters.page)
   const isSkippedTab = filters.tab === "skipped"
   const skippedPage = Math.max(1, filters.skippedPage)
-
-  const ledgerParams = {
-    ...DEFAULT_LEDGER_PARAMS,
-    ledgerRange: isAllDates ? ("all" as const) : ("dates" as const),
-    startDate: isAllDates ? undefined : (filters.from ?? undefined),
-    endDate: isAllDates ? undefined : (filters.to ?? undefined),
-    category: filters.category || undefined,
-    tag: filters.tag || undefined,
-    accountId: filters.accountId === "all" ? undefined : filters.accountId,
-    sourceType: filters.source === "all" ? undefined : filters.source,
-    search: filters.search.trim() || undefined,
-    unreviewedOnly: filters.unreviewed || undefined,
-  }
+  const { isAllDates, isRelativeRange, ledgerParams } = useMemo(
+    () =>
+      buildLedgerParams({
+        from: filters.from,
+        to: filters.to,
+        range: filters.range,
+        search: filters.search,
+        category: filters.category,
+        tag: filters.tag,
+        accountId: filters.accountId,
+        source: filters.source,
+        unreviewed: filters.unreviewed,
+      }),
+    [
+      filters.from,
+      filters.to,
+      filters.range,
+      filters.search,
+      filters.category,
+      filters.tag,
+      filters.accountId,
+      filters.source,
+      filters.unreviewed,
+    ]
+  )
   const txQuery = useQuery({
     ...transactionsQuery({ ...ledgerParams, page: activePage }),
     enabled: !isSkippedTab,
@@ -192,13 +206,12 @@ export function TransactionsView() {
   })
 
   const ledger = txQuery.data?.ledger
-  const ledgerExpired =
-    isRelativeRange &&
-    Boolean(ledger?.nextDayUtc && Date.parse(ledger.nextDayUtc) <= mountedAt)
-  const localeMismatch = Boolean(
-    timezone && ledger?.configured && ledger.timezone !== timezone
-  )
-  const displayLedger = !ledgerExpired && !localeMismatch
+  const { ledgerExpired, localeMismatch, displayLedger } = getLedgerFreshness({
+    isRelativeRange,
+    ledger,
+    mountedAt,
+    timezone,
+  })
   const todayStr =
     (displayLedger && ledger?.today) || getTodayDateString(timezone)
   const activeRange = {
@@ -254,11 +267,6 @@ export function TransactionsView() {
     setSelectedIds((prev) => (prev.length === 0 ? prev : []))
   }
 
-  const clearActiveUndo = () => {
-    setActiveUndo(null)
-    setUndoError(null)
-  }
-
   const pageOutOfRange =
     isConfigured &&
     ledger?.configured &&
@@ -282,10 +290,12 @@ export function TransactionsView() {
   const [previousItems, setPreviousItems] = useState(items)
   if (previousItems !== items) {
     setPreviousItems(items)
-    const visibleIds = new Set(items.map((tx) => tx.id))
-    const visibleSelection = selectedIds.filter((id) => visibleIds.has(id))
-    if (visibleSelection.length !== selectedIds.length) {
-      setSelectedIds(visibleSelection)
+    if (selectedIds.length > 0) {
+      const visibleIds = new Set(items.map((tx) => tx.id))
+      const visibleSelection = selectedIds.filter((id) => visibleIds.has(id))
+      if (visibleSelection.length !== selectedIds.length) {
+        setSelectedIds(visibleSelection)
+      }
     }
   }
   if (pageOutOfRange && selectedIds.length > 0) {
@@ -294,19 +304,11 @@ export function TransactionsView() {
 
   const markReviewedMutation = useMutation({
     mutationFn: markTransactionsReviewedApi,
-    onMutate: () => setReviewError(null),
     onSuccess: () => {
       clearSelection()
       clearActiveUndo()
       void queryClient.invalidateQueries({ queryKey: ["transactions"] })
       void queryClient.invalidateQueries({ queryKey: ["spending"] })
-    },
-    onError: (err) => {
-      setReviewError(
-        err instanceof Error
-          ? err.message
-          : "Failed to mark transactions reviewed."
-      )
     },
   })
 
@@ -322,77 +324,30 @@ export function TransactionsView() {
     },
   })
 
-  const triageVerdictMutation = useMutation({
-    mutationFn: applyTriageVerdictApi,
-    onMutate: (vars) => {
-      setPendingVerdict(vars)
-      setTriageError(null)
-      setUndoError(null)
-    },
-    onSuccess: (verdict, vars) => {
-      setActiveUndo({
-        key: `${vars.action}:${verdict.policy.signature_key}:${verdict.affectedEmailIds.join(",")}:${Date.now()}`,
-        verdict,
-        action: vars.action,
-      })
-      invalidateTriageRelatedQueries(queryClient)
-    },
-    onError: (err) => {
-      setTriageError(
-        err instanceof Error ? err.message : "Failed to update skipped email."
-      )
-    },
-    onSettled: () => {
-      setPendingVerdict(null)
-    },
-  })
-
-  const undoVerdictMutation = useMutation({
-    mutationFn: undoTriageVerdictApi,
-    onMutate: () => setUndoError(null),
-    onSuccess: () => {
-      clearActiveUndo()
-      invalidateTriageRelatedQueries(queryClient)
-    },
-    onError: (err) => {
-      setUndoError(
-        err instanceof Error ? err.message : "Failed to undo triage action."
-      )
-      invalidateTriageRelatedQueries(queryClient)
-    },
-  })
-
-  const updateRange = (next: { from: string; to: string }) => {
-    void setFilters({ range: null, from: next.from, to: next.to, page: 1 })
+  const updateFilters = (patch: Parameters<typeof setFilters>[0]) => {
+    void setFilters({ ...patch, page: 1 })
     clearSelection()
     deleteTransactionsMutation.reset()
   }
 
+  const updateRange = (next: { from: string; to: string }) => {
+    updateFilters({ range: null, from: next.from, to: next.to })
+  }
+
   const handleToggleAllDates = () => {
-    if (isAllDates) {
-      void setFilters({ range: null, from: null, to: null, page: 1 })
-    } else {
-      void setFilters({ range: "all", from: null, to: null, page: 1 })
-    }
-    clearSelection()
-    deleteTransactionsMutation.reset()
+    updateFilters({
+      range: isAllDates ? null : "all",
+      from: null,
+      to: null,
+    })
   }
 
   const handleShiftRange = (direction: -1 | 1) => {
     updateRange(shiftDateRange(activeRange.from, activeRange.to, direction))
   }
 
-  const handleSearchChange = (value: string) => {
-    void setFilters({ search: value, page: 1 })
-    clearSelection()
-    deleteTransactionsMutation.reset()
-  }
-
-  const updateFilters = (patch: Partial<typeof filters>) => {
-    void setFilters({ ...patch, page: 1 })
-    clearSelection()
-    deleteTransactionsMutation.reset()
-  }
+  const handleSearchChange = (value: string) =>
+    updateFilters({ search: value })
 
   const handleCategoryChange = (value: string) =>
     updateFilters({ category: value })
@@ -410,17 +365,14 @@ export function TransactionsView() {
 
   const handleResetFilters = () => {
     setSearchResetKey((key) => key + 1)
-    void setFilters({
+    updateFilters({
       search: null,
       category: null,
       tag: null,
       accountId: null,
       source: null,
       unreviewed: null,
-      page: 1,
     })
-    clearSelection()
-    deleteTransactionsMutation.reset()
   }
 
   const handlePageChange = (nextPage: number) => {
@@ -429,16 +381,22 @@ export function TransactionsView() {
     deleteTransactionsMutation.reset()
   }
 
+  const reviewScope = useMemo(
+    () =>
+      JSON.stringify([
+        ledgerParams,
+        timezone,
+        isSkippedTab,
+        isRelativeRange ? todayStr : null,
+      ]),
+    [ledgerParams, timezone, isSkippedTab, isRelativeRange, todayStr]
+  )
+
   const review = useTransactionReview({
     params: ledgerParams,
     page: displayLedger && !isSkippedTab ? txQuery.data : undefined,
     isRelativeRange,
-    scope: JSON.stringify([
-      ledgerParams,
-      timezone,
-      isSkippedTab,
-      isRelativeRange ? todayStr : null,
-    ]),
+    scope: reviewScope,
     onPageChange: handlePageChange,
   })
   const hasOpenedInspector = useHasOpened(review.transactionId !== null)
@@ -467,6 +425,7 @@ export function TransactionsView() {
   }
 
   const selectedTransactions = useMemo(() => {
+    if (selectedIds.length === 0) return EMPTY_TRANSACTIONS
     const selectedSet = new Set(selectedIds)
     return items.filter((tx) => selectedSet.has(tx.id))
   }, [items, selectedIds])
@@ -574,19 +533,17 @@ export function TransactionsView() {
                   </>
                 )}
               </p>
-              <div className="flex flex-wrap items-center gap-2">
-                {allOnPageReviewedButMoreUnreviewed &&
-                  activePage < totalPages && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handlePageChange(activePage + 1)}
-                    >
-                      Next page
-                    </Button>
-                  )}
-              </div>
+              {allOnPageReviewedButMoreUnreviewed &&
+                activePage < totalPages && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handlePageChange(activePage + 1)}
+                  >
+                    Next page
+                  </Button>
+                )}
             </div>
 
             <TransactionList
@@ -596,13 +553,11 @@ export function TransactionsView() {
               isLoading={
                 txQuery.isLoading || (!displayLedger && !txQuery.isError)
               }
-              errorMessage={
-                txQuery.isError
-                  ? txQuery.error instanceof Error
-                    ? txQuery.error.message
-                    : "Failed to load transactions."
-                  : null
-              }
+              errorMessage={getErrorMessage(
+                txQuery.isError,
+                txQuery.error,
+                "Failed to load transactions."
+              )}
               search={filters.search}
               searchResetKey={searchResetKey}
               onSearchChange={handleSearchChange}
@@ -633,7 +588,11 @@ export function TransactionsView() {
               }
               onMarkReviewed={markReviewedMutation.mutate}
               isMarkingReviewed={markReviewedMutation.isPending}
-              reviewErrorMessage={reviewError}
+              reviewErrorMessage={getErrorMessage(
+                markReviewedMutation.isError,
+                markReviewedMutation.error,
+                "Failed to mark transactions reviewed."
+              )}
               onDeleteSelected={(ids) => deleteTransactionsMutation.mutate(ids)}
               deleteDialogOpen={deleteDialogOpen}
               onDeleteDialogOpenChange={(open) => {
@@ -641,13 +600,11 @@ export function TransactionsView() {
                 setDeleteDialogOpen(open)
               }}
               isDeleting={deleteTransactionsMutation.isPending}
-              deleteErrorMessage={
-                deleteTransactionsMutation.isError
-                  ? deleteTransactionsMutation.error instanceof Error
-                    ? deleteTransactionsMutation.error.message
-                    : "Failed to delete transactions."
-                  : null
-              }
+              deleteErrorMessage={getErrorMessage(
+                deleteTransactionsMutation.isError,
+                deleteTransactionsMutation.error,
+                "Failed to delete transactions."
+              )}
               page={activePage}
               pageSize={TRANSACTIONS_PAGE_SIZE}
               totalCount={totalCount}
@@ -682,18 +639,16 @@ export function TransactionsView() {
                   skippedQuery.isPlaceholderData ||
                   skippedPageOutOfRange
                 }
-                errorMessage={
-                  skippedQuery.isError
-                    ? skippedQuery.error instanceof Error
-                      ? skippedQuery.error.message
-                      : "Failed to load skipped emails."
-                    : null
-                }
+                errorMessage={getErrorMessage(
+                  skippedQuery.isError,
+                  skippedQuery.error,
+                  "Failed to load skipped emails."
+                )}
                 triageError={triageError}
                 pendingTriageVerdict={pendingVerdict}
-                isUndoing={undoVerdictMutation.isPending}
+                isUndoing={isUndoing}
                 onTriageVerdict={(emailId, action) =>
-                  triageVerdictMutation.mutate({ emailId, action })
+                  applyVerdict({ emailId, action })
                 }
                 page={skippedPage}
                 totalPages={skippedTotalPages}
@@ -724,7 +679,7 @@ export function TransactionsView() {
           timezone={timezone}
           onClose={() => setMergeMode(null)}
           onSuccess={() => {
-            setSelectedIds([])
+            clearSelection()
             clearActiveUndo()
           }}
         />
@@ -755,11 +710,11 @@ export function TransactionsView() {
           key={activeUndo.key}
           verdict={activeUndo.verdict}
           action={activeUndo.action}
-          isUndoing={undoVerdictMutation.isPending}
-          isVerdictPending={triageVerdictMutation.isPending}
+          isUndoing={isUndoing}
+          isVerdictPending={isVerdictPending}
           undoError={undoError}
           onUndo={() =>
-            undoVerdictMutation.mutate({
+            undoVerdict({
               undoPayload: activeUndo.verdict.undoPayload,
             })
           }

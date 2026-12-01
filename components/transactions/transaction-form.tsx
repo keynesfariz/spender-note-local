@@ -9,10 +9,13 @@ import { useId, useMemo, type ComponentProps, type ReactNode } from "react"
 import { CategoryField } from "@/components/categories/category-field"
 import { DatePicker } from "@/components/date-picker"
 import { IconTooltip } from "@/components/icon-tooltip"
-import type { MagicField } from "./magic-enrich-draft"
+import {
+  UNASSIGNED_ACCOUNT,
+  type MagicField,
+} from "@/lib/transaction-draft"
 import { TagMultiSelect } from "@/components/tags/tag-multi-select"
 import { Badge } from "@/components/ui/badge"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -25,18 +28,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import type { AccountOption, CategorySummary } from "@/lib/api/types.generated"
 
-export const UNASSIGNED_ACCOUNT = "__unassigned__"
+export { UNASSIGNED_ACCOUNT }
 
 type TransactionFormFieldsProps = {
   description: {
     required?: boolean
     value: string
     onChange: (value: string) => void
-    placeholder: string
+    placeholder?: string
+    error?: string | null
   }
-  currency: string
-  amount: string
-  onAmountChange: (value: string) => void
+  currency?: string
+  amount?: string
+  onAmountChange?: (value: string) => void
   amountInputProps?: Pick<
     ComponentProps<typeof Input>,
     "className" | "onBlur" | "placeholder"
@@ -114,30 +118,35 @@ export function TransactionFormFields({
       <Field
         className="sm:col-span-2"
         data-valid={validFields?.has("Remark") || undefined}
+        data-invalid={Boolean(description.error) || undefined}
       >
         <FieldLabel htmlFor={descriptionId}>Remark</FieldLabel>
         <Input
           id={descriptionId}
           type="text"
           required={description.required}
+          aria-invalid={Boolean(description.error) || undefined}
           value={description.value}
           placeholder={description.placeholder}
           onChange={(event) => description.onChange(event.target.value)}
         />
+        {description.error ? <FieldError>{description.error}</FieldError> : null}
       </Field>
-      <Field>
-        <FieldLabel htmlFor={amountId}>Amount ({currency})</FieldLabel>
-        <Input
-          {...amountInputProps}
-          id={amountId}
-          type="text"
-          inputMode="decimal"
-          required
-          value={amount}
-          onChange={(event) => onAmountChange(event.target.value)}
-        />
-      </Field>
-      <Field>
+      {amount !== undefined && onAmountChange ? (
+        <Field>
+          <FieldLabel htmlFor={amountId}>Amount ({currency})</FieldLabel>
+          <Input
+            {...amountInputProps}
+            id={amountId}
+            type="text"
+            inputMode="decimal"
+            required
+            value={amount}
+            onChange={(event) => onAmountChange(event.target.value)}
+          />
+        </Field>
+      ) : null}
+      <Field className={amount === undefined ? "sm:col-span-2" : undefined}>
         <FieldLabel>
           <span>{receivingAccount ? "Receiving account" : "Account"}</span>
           {paymentMethod ? (

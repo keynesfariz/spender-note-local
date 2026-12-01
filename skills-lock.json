@@ -3,10 +3,17 @@
   "skills": {
     "modern-web-guidance": {
       "source": "GoogleChrome/modern-web-guidance",
-      "commit": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+      "commit": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
       "sourceType": "github",
       "skillPath": "skills/modern-web-guidance/SKILL.md",
-      "computedHash": "1a97aea5d1c5abbf1b7b022ae7a2833a014627f741ba3cbd8cb6249a3ab359db"
+      "computedHash": "3bbe99737af239ef4acf33763f7cdf2c9695a0f9a46d07597908a264708d7002"
+    },
+    "shadcn": {
+      "source": "shadcn-ui/ui",
+      "commit": "c1ead5c92572ce6e95dc7bb3221feaf2b3aa59a7",
+      "sourceType": "github",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "computedHash": "388962d16c7a4f13aaeee0d8f128e50a87df8553d42ef7988c39c0e1c74a40e8"
     },
     "vercel-react-best-practices": {
       "source": "vercel-labs/agent-skills",

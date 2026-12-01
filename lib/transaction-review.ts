@@ -61,7 +61,7 @@ function compareReviewRows(a: ReviewRow, b: ReviewRow) {
   return 0
 }
 
-export async function resolveReviewNeighbor(
+async function resolveReviewNeighbor(
   position: ReviewPosition,
   direction: ReviewDirection,
   loadPage: (page: number) => Promise<ReviewPage>,
@@ -111,12 +111,206 @@ export async function resolveReviewNeighbor(
   return null
 }
 
-export function getReviewAction(
-  hasDraft: boolean,
-  reviewed: boolean,
-  canAdvance: boolean
-) {
-  if (hasDraft) return canAdvance ? "save-and-next" : null
-  if (reviewed) return null
-  return canAdvance ? "mark-and-next" : "mark"
+
+export type ReviewPageLoader = (page: number) => Promise<ReviewPage>
+
+export async function locateTransactionInLedger(
+  id: string,
+  targetRow: ReviewRow | undefined,
+  loadPage: ReviewPageLoader,
+  isCancelled: () => boolean = () => false
+): Promise<ReviewPosition | null> {
+  const firstPage = await loadPage(1)
+  if (isCancelled()) return null
+  const foundFirst = getReviewPosition(firstPage, id)
+  if (foundFirst) return foundFirst
+
+  const totalPages = Math.ceil(firstPage.totalCount / firstPage.pageSize)
+  if (totalPages <= 1) return null
+
+  if (!targetRow) {
+    for (let pageNumber = 2; pageNumber <= totalPages; pageNumber += 1) {
+      if (isCancelled()) return null
+      const result = await loadPage(pageNumber)
+      if (isCancelled()) return null
+      const found = getReviewPosition(result, id)
+      if (found) return found
+    }
+    return null
+  }
+
+  let low = 2
+  let high = totalPages
+  while (low <= high && !isCancelled()) {
+    const mid = Math.floor((low + high) / 2)
+    const result = await loadPage(mid)
+    if (isCancelled()) return null
+    const found = getReviewPosition(result, id)
+    if (found) return found
+
+    const firstItem = result.items[0]
+    const lastItem = result.items[result.items.length - 1]
+    if (!firstItem || !lastItem) return null
+
+    if (compareReviewRows(targetRow, firstItem) < 0) {
+      high = mid - 1
+    } else if (compareReviewRows(targetRow, lastItem) > 0) {
+      low = mid + 1
+    } else {
+      return null
+    }
+  }
+  return null
+}
+
+export function resolveEffectiveReviewPosition({
+  scopeMatches,
+  heldPosition,
+  livePosition,
+  resolvedPosition,
+  initialPosition,
+}: {
+  scopeMatches: boolean
+  heldPosition: ReviewPosition | null
+  livePosition: ReviewPosition | null
+  resolvedPosition: ReviewPosition | null
+  initialPosition: ReviewPosition | null
+}): ReviewPosition | null {
+  if (!scopeMatches) return null
+  const stillInPlace = Boolean(
+    livePosition &&
+      heldPosition &&
+      livePosition.page === heldPosition.page &&
+      livePosition.index === heldPosition.index &&
+      livePosition.row.occurred_at_utc === heldPosition.row.occurred_at_utc
+  )
+  return (
+    (stillInPlace ? livePosition : heldPosition) ??
+    livePosition ??
+    resolvedPosition ??
+    initialPosition
+  )
+}
+
+export type ReviewActionInput =
+  | { direction: ReviewDirection; write?: never }
+  | { direction?: "next"; write: () => Promise<unknown> }
+
+export type ReviewActionResult =
+  | { kind: "noop" }
+  | { kind: "move"; destination: ReviewPosition }
+  | { kind: "saved"; savedPosition: ReviewPosition }
+  | {
+      kind: "saved_and_move"
+      savedPosition: ReviewPosition
+      destination: ReviewPosition
+    }
+  | { kind: "saved_with_error"; savedPosition: ReviewPosition; error: string }
+  | { kind: "error"; error: string }
+
+export async function executeReviewAction({
+  action,
+  position,
+  heldPosition,
+  livePosition,
+  currentPage,
+  loadPage,
+  isCurrent,
+}: {
+  action: ReviewActionInput
+  position: ReviewPosition | null
+  heldPosition: ReviewPosition | null
+  livePosition: ReviewPosition | null
+  currentPage: ReviewPage | undefined
+  loadPage: ReviewPageLoader
+  isCurrent: () => boolean
+}): Promise<ReviewActionResult> {
+  try {
+    if (!action.write) {
+      if (!position) return { kind: "noop" }
+      const target = position[action.direction]
+      if (!target) return { kind: "noop" }
+      const destination = await resolveReviewNeighbor(
+        position,
+        action.direction,
+        !heldPosition &&
+          livePosition &&
+          currentPage &&
+          target.page === currentPage.page
+          ? async () => currentPage
+          : loadPage,
+        Boolean(heldPosition)
+      )
+      if (!destination) {
+        return {
+          kind: "error",
+          error: "The neighboring transaction is no longer in this list.",
+        }
+      }
+      return { kind: "move", destination }
+    }
+
+    let captured = position
+    if (action.direction && !captured?.next?.id) {
+      const next =
+        captured &&
+        (await resolveReviewNeighbor(
+          captured,
+          "next",
+          loadPage,
+          Boolean(heldPosition)
+        ))
+      if (!captured || !next) {
+        return {
+          kind: "error",
+          error: "The next transaction could not be loaded.",
+        }
+      }
+      captured = {
+        ...captured,
+        next: { page: next.page, index: next.index, id: next.row.id },
+      }
+    }
+
+    if (!isCurrent()) return { kind: "noop" }
+    try {
+      await action.write()
+    } catch {
+      // The form owns validation and mutation errors.
+      return { kind: "noop" }
+    }
+    if (!isCurrent() || !captured) return { kind: "noop" }
+
+    if (!action.direction) {
+      return { kind: "saved", savedPosition: captured }
+    }
+
+    try {
+      const destination = await resolveReviewNeighbor(
+        captured,
+        action.direction,
+        loadPage,
+        true
+      )
+      if (destination) {
+        return { kind: "saved_and_move", savedPosition: captured, destination }
+      }
+    } catch {
+      // Fall through so the saved position and retry prompt are preserved.
+    }
+    return {
+      kind: "saved_with_error",
+      savedPosition: captured,
+      error:
+        "Transaction updated. Could not open the next transaction. Choose Next to try again.",
+    }
+  } catch (cause) {
+    return {
+      kind: "error",
+      error:
+        cause instanceof Error
+          ? cause.message
+          : "Could not move to another transaction.",
+    }
+  }
 }

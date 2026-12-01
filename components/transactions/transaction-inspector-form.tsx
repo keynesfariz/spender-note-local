@@ -1,28 +1,13 @@
-import {
-  resolveMagicDraft,
-  patchTagsQueryCache,
-  type MagicField,
-} from "./magic-enrich-draft"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { EllipsisIcon, Trash2Icon } from "lucide-react"
-import {
-  useId,
-  useImperativeHandle,
-  useState,
-  type Ref,
-  type SubmitEvent,
-} from "react"
+import { useId, useState, type Ref } from "react"
 import { IconTooltip } from "@/components/icon-tooltip"
-import {
-  MagicEnrichControl,
-  useMagicEnrich,
-} from "@/components/transactions/magic-enrich"
+import { MagicEnrichControl } from "@/components/transactions/magic-enrich"
 import { DestructiveConfirmationContent } from "@/components/destructive-confirmation-content"
 import { InspectorReviewActions } from "./inspector-review-actions"
 import {
   TransactionForm,
   TransactionFormFields,
-  UNASSIGNED_ACCOUNT,
 } from "@/components/transactions/transaction-form"
 import { TransferFormDialog } from "@/components/transfer/transfer-form-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -48,73 +33,28 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import type { useTransactionReview } from "@/hooks/use-transaction-review"
-import { accountsQuery } from "@/lib/api/accounts"
+import {
+  useTransactionInspector,
+  type NavigationGuard,
+  type Review,
+} from "@/hooks/use-transaction-inspector"
 import { categoriesQuery } from "@/lib/api/categories"
 import { tagsQuery } from "@/lib/api/tags"
 import { transactionInspectorQuery } from "@/lib/api/transaction-inspector"
-import {
-  deleteTransactionApi,
-  invalidateTransactionRelatedQueries,
-  markTransactionsReviewedApi,
-  saveTransfersApi,
-  splitTransactionSourceApi,
-  updateTransactionApi,
-} from "@/lib/api/transactions"
-import { invalidateTriageRelatedQueries } from "@/lib/api/triage"
 import {
   type AccountOption,
   type CategorySummary,
   type TagSummary,
   type TransactionInspectorView,
-  type TransactionListItem,
 } from "@/lib/api/types.generated"
 import {
   formatTransactionAmount,
   formatUtcInTimezone,
-  groupAmountInput,
-  minorToDecimalInput,
   transactionKindLabel,
-  utcToDateInputValue,
-  utcToTimeInputValue,
 } from "@/lib/format"
-import {
-  buildInspectorPatch,
-  type InspectorDraftField,
-} from "@/lib/transaction-inspector-patch"
 import { SourceEmail } from "./transaction-source-email"
 
-function loadDraft(tx: TransactionListItem, timezone?: string | null) {
-  const date = utcToDateInputValue(tx.occurred_at_utc, timezone)
-  const time = utcToTimeInputValue(tx.occurred_at_utc, timezone)
-  return {
-    baseline: {
-      key: `${tx.updated_at_utc}|${timezone ?? ""}`,
-      currency: tx.currency,
-      date,
-      time,
-      timezone,
-    },
-    edits: new Set<InspectorDraftField>(),
-    remark: tx.remark,
-    remarkUserEdited: tx.remark_user_edited,
-    amount: groupAmountInput(minorToDecimalInput(tx.amount_minor, tx.currency)),
-    category: tx.category,
-    selectedTagIds: (tx.tags ?? []).map((tag) => tag.id),
-    draftTagNames: [] as string[],
-    accountId: tx.account_id ?? UNASSIGNED_ACCOUNT,
-    date,
-    time,
-    note: tx.note ?? "",
-    convertToLocalCurrency: false,
-  }
-}
-
-type DraftValues = Omit<ReturnType<typeof loadDraft>, "baseline" | "edits">
-
-export type Review = ReturnType<typeof useTransactionReview>
-
-export type NavigationGuard = { hasDraft: boolean; busy: boolean }
+export type { NavigationGuard, Review }
 
 type InspectorProps = {
   transactionId: string
@@ -164,7 +104,6 @@ export function InspectorBody(props: InspectorProps) {
 }
 
 function InspectorForm({
-  transactionId,
   accounts,
   localCurrency,
   timezone,
@@ -179,281 +118,62 @@ function InspectorForm({
   categories?: CategorySummary[]
   tags?: TagSummary[]
 }) {
-  const queryClient = useQueryClient()
-
-  const tx = detail.transaction
-  const isTransfer = tx.kind === "transfer"
-  const isIncome = tx.kind === "income"
   const [transferEditorOpen, setTransferEditorOpen] = useState(false)
   const [nonTransactionDialogOpen, setNonTransactionDialogOpen] =
     useState(false)
-  const [draft, setDraft] = useState(() => loadDraft(tx, timezone))
+  const detailFormId = useId()
   const {
-    baseline,
-    edits,
+    tx,
+    isTransfer,
+    isIncome,
+    reviewed,
+    draft,
+    accountId,
+    hasDraft,
+    isEnriching,
+    amountCurrency,
+    formError,
+    statusMessage,
+    saveDisabled,
+    editDraft,
+    changeRemark,
+    changeAccount,
+    onSelectedTagIdsChange,
+    onDraftTagNamesChange,
+    setTagCreatePending,
+    formatAmount,
+    handleSave,
+    handleMagicEnrich,
+    handleMarkReviewed,
+    deleteTransaction,
+    isDeleting,
+    markNonTransaction,
+    isMarkingNonTransaction,
+    splitSource,
+    isUpdating,
+  } = useTransactionInspector({
+    detail,
+    accounts,
+    localCurrency,
+    timezone,
+    onTransactionMutated,
+    review,
+    navigationGuard,
+    transferEditorOpen,
+  })
+  const {
     remark,
-    remarkUserEdited,
     amount,
     category,
     selectedTagIds,
     draftTagNames,
-    accountId,
     date,
     time,
     note,
     convertToLocalCurrency,
+    magicStatus,
+    magicChangedFields,
   } = draft
-  const hasDraft = edits.size > 0
-  const detailFormId = useId()
-  const [tagCreatePending, setTagCreatePending] = useState(false)
-  const incomeAccounts = useQuery({ ...accountsQuery(), enabled: isIncome })
-  const receivingCurrency =
-    incomeAccounts.data?.find((account) => account.id === accountId)
-      ?.currency ?? tx.currency
-  const amountCurrency = isIncome
-    ? receivingCurrency
-    : tx.isForeignCurrency && !convertToLocalCurrency
-      ? tx.currency
-      : localCurrency
-  const [formError, setFormError] = useState<string | null>(null)
-  const [statusMessage, setStatusMessage] = useState<string | null>(null)
-  const [magicStatus, setMagicStatus] = useState<string | null>(null)
-  const [magicChangedFields, setMagicChangedFields] = useState<
-    ReadonlySet<MagicField>
-  >(() => new Set())
-  const { isEnriching, runEnrichment } = useMagicEnrich()
-
-  const sourceKey = `${tx.updated_at_utc}|${timezone ?? ""}`
-  if (!hasDraft && !isEnriching && baseline.key !== sourceKey) {
-    setDraft(loadDraft(tx, timezone))
-  }
-
-  const invalidateAll = () => {
-    invalidateTransactionRelatedQueries(queryClient)
-    onTransactionMutated?.()
-  }
-
-  function patchInspector(
-    update: (transaction: TransactionListItem) => TransactionListItem
-  ) {
-    queryClient.setQueryData(
-      transactionInspectorQuery(transactionId).queryKey,
-      (previous) =>
-        previous
-          ? { ...previous, transaction: update(previous.transaction) }
-          : previous
-    )
-  }
-
-  const updateMutation = useMutation({
-    mutationFn: updateTransactionApi,
-    onSuccess: (updatedTx) => {
-      setDraft(loadDraft(updatedTx, timezone))
-      patchInspector(() => updatedTx)
-      patchTagsQueryCache(
-        queryClient,
-        updatedTx.tags ?? [],
-        updatedTx.updated_at_utc
-      )
-      setFormError(null)
-      setMagicStatus(null)
-      setMagicChangedFields(new Set())
-      setStatusMessage("Transaction updated.")
-      invalidateAll()
-    },
-    onError: (err) => {
-      setFormError(
-        err instanceof Error ? err.message : "Failed to update transaction."
-      )
-    },
-  })
-
-  const deleteMutation = useMutation({
-    mutationFn: deleteTransactionApi,
-    onSuccess: () => {
-      invalidateAll()
-      review.close()
-    },
-    onError: (err) => {
-      setFormError(
-        err instanceof Error ? err.message : "Failed to delete transaction."
-      )
-    },
-  })
-
-  const dispositionMutation = useMutation({
-    mutationFn: () =>
-      saveTransfersApi([
-        {
-          action: "non_transaction",
-          expected_transaction_id: tx.id,
-          email_ids: detail.sources.map((source) => source.email_id),
-        },
-      ]),
-    onSuccess: () => {
-      invalidateTriageRelatedQueries(queryClient)
-      onTransactionMutated?.()
-      review.close()
-    },
-    onError: (err) => setFormError(err.message),
-  })
-
-  const splitMutation = useMutation({
-    mutationFn: splitTransactionSourceApi,
-    onSuccess: () => {
-      setFormError(null)
-      setStatusMessage("Email split into its own transaction.")
-      invalidateAll()
-    },
-    onError: (err) => {
-      setFormError(
-        err instanceof Error ? err.message : "Failed to split email source."
-      )
-    },
-  })
-
-  const markReviewedMutation = useMutation({
-    mutationFn: async () => {
-      const { updatedCount } = await markTransactionsReviewedApi([
-        transactionId,
-      ])
-      if (!updatedCount)
-        throw new Error("This transaction could not be marked reviewed.")
-    },
-    onSuccess: () => {
-      patchInspector((transaction) => ({ ...transaction, reviewed: 1 }))
-      setFormError(null)
-      setStatusMessage("Marked as reviewed.")
-      invalidateAll()
-    },
-    onError: (err) => {
-      setFormError(
-        err instanceof Error
-          ? err.message
-          : "Failed to mark transaction reviewed."
-      )
-    },
-  })
-
-  function editDraft(
-    field: InspectorDraftField,
-    values:
-      Partial<DraftValues> | ((current: DraftValues) => Partial<DraftValues>)
-  ) {
-    setDraft((current) => ({
-      ...current,
-      ...(typeof values === "function" ? values(current) : values),
-      edits: new Set([...current.edits, field]),
-    }))
-  }
-
-  const saveDisabled =
-    review.pending ||
-    isEnriching ||
-    tagCreatePending ||
-    deleteMutation.isPending ||
-    splitMutation.isPending ||
-    dispositionMutation.isPending ||
-    transferEditorOpen
-
-  useImperativeHandle(
-    navigationGuard,
-    () => ({ hasDraft, busy: saveDisabled }),
-    [hasDraft, saveDisabled]
-  )
-
-  function submitTransaction(advance: boolean) {
-    if (saveDisabled) return
-    setFormError(null)
-    setStatusMessage(null)
-    try {
-      const patch = buildInspectorPatch(
-        {
-          ...draft,
-          accountId: accountId === UNASSIGNED_ACCOUNT ? null : accountId,
-        },
-        {
-          id: tx.id,
-          currency: tx.currency,
-          isIncome,
-          receivingCurrency,
-          localCurrency,
-        }
-      )
-      void review.write(() => updateMutation.mutateAsync(patch), advance)
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Invalid input.")
-    }
-  }
-
-  function handleSave(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const advance =
-      event.nativeEvent.submitter?.getAttribute("value") === "save-and-next"
-    submitTransaction(advance)
-  }
-
-  function handleMagicEnrich() {
-    if (saveDisabled) return
-    runEnrichment({
-      transactionIds: [tx.id],
-      onStart: () => {
-        setFormError(null)
-        setStatusMessage(null)
-        setMagicStatus(null)
-        setMagicChangedFields(new Set())
-      },
-      onSuccess: (preview) => {
-        const { next, changed, message } = resolveMagicDraft(
-          {
-            remark,
-            remarkUserEdited,
-            category,
-            date,
-            time,
-            note,
-            selectedTagIds,
-            draftTagNames,
-          },
-          preview,
-          queryClient,
-          tags ?? [],
-          baseline.timezone
-        )
-
-        if (changed.has("Remark")) {
-          editDraft("remark", {
-            remark: next.remark,
-            remarkUserEdited: next.remarkUserEdited,
-          })
-        }
-        if (changed.has("Category"))
-          editDraft("category", { category: next.category })
-        if (changed.has("Note")) editDraft("note", { note: next.note })
-        if (changed.has("Date")) editDraft("date", { date: next.date })
-        if (changed.has("Time")) editDraft("date", { time: next.time })
-        if (changed.has("Tags")) {
-          editDraft("tags", {
-            selectedTagIds: next.selectedTagIds,
-            draftTagNames: next.draftTagNames,
-          })
-        }
-        setMagicStatus(message)
-        setMagicChangedFields(changed)
-      },
-      onError: (msg) => {
-        setFormError(msg)
-      },
-    })
-  }
-
-  const reviewed = tx.reviewed === 1
-
-  function handleMarkReviewed() {
-    setFormError(null)
-    setStatusMessage(null)
-    void review.write(() => markReviewedMutation.mutateAsync(), false)
-  }
 
   const deleteAction = (
     <AlertDialog>
@@ -476,8 +196,8 @@ function InspectorForm({
         title="Delete this transaction?"
         description="This permanently deletes the transaction and marks any linked source emails as dismissed."
         confirmLabel="Delete forever"
-        confirmDisabled={deleteMutation.isPending}
-        onConfirm={() => deleteMutation.mutate(tx.id)}
+        confirmDisabled={isDeleting}
+        onConfirm={deleteTransaction}
       />
     </AlertDialog>
   )
@@ -565,7 +285,7 @@ function InspectorForm({
               reviewed={reviewed}
               saveDisabled={saveDisabled}
               onMarkReviewed={handleMarkReviewed}
-              saving={updateMutation.isPending}
+              saving={isUpdating}
             />
           )
         }
@@ -588,14 +308,7 @@ function InspectorForm({
                   required: !isIncome,
                   value: remark,
                   placeholder: isIncome ? "Income" : "Enter remark",
-                  onChange: (value) => {
-                    editDraft("remark", {
-                      remark: value,
-                      remarkUserEdited:
-                        tx.remark_user_edited ||
-                        value.trim() !== tx.remark.trim(),
-                    })
-                  },
+                  onChange: changeRemark,
                 }}
                 inert={isEnriching || review.pending}
                 currency={amountCurrency}
@@ -604,11 +317,7 @@ function InspectorForm({
                   editDraft("amount", { amount: value })
                 }
                 amountInputProps={{
-                  onBlur: () =>
-                    setDraft((current) => ({
-                      ...current,
-                      amount: groupAmountInput(current.amount),
-                    })),
+                  onBlur: formatAmount,
                   className: "tabular-nums",
                 }}
                 categories={categories}
@@ -619,38 +328,16 @@ function InspectorForm({
                 tagPicker={{
                   tags: tags ?? [],
                   selectedTagIds,
-                  onChange: (ids) =>
-                    editDraft("tags", (current) => ({
-                      selectedTagIds:
-                        typeof ids === "function"
-                          ? ids(current.selectedTagIds)
-                          : ids,
-                    })),
+                  onChange: onSelectedTagIdsChange,
                   draftTagNames,
-                  onDraftTagNamesChange: (names) =>
-                    editDraft("tags", (current) => ({
-                      draftTagNames:
-                        typeof names === "function"
-                          ? names(current.draftTagNames)
-                          : names,
-                    })),
+                  onDraftTagNamesChange,
                   onCreatePendingChange: setTagCreatePending,
                   disabled: isEnriching || review.pending,
                 }}
                 accounts={accounts}
                 receivingAccount={isIncome}
                 accountId={accountId}
-                onAccountChange={(value) => {
-                  if (isIncome) {
-                    const next = incomeAccounts.data?.find(
-                      (account) => account.id === value
-                    )
-                    if (!next) return
-                    if (next.currency !== receivingCurrency)
-                      editDraft("amount", { amount: "" })
-                  }
-                  editDraft("account", { accountId: value })
-                }}
+                onAccountChange={changeAccount}
                 missingAccountLabel={
                   tx.account_id === accountId ? tx.account_name : null
                 }
@@ -723,7 +410,7 @@ function InspectorForm({
                     reviewed={reviewed}
                     saveDisabled={saveDisabled}
                     onMarkReviewed={handleMarkReviewed}
-                    saving={updateMutation.isPending}
+                    saving={isUpdating}
                   />
                 </div>
 
@@ -752,8 +439,8 @@ function InspectorForm({
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
                     <AlertDialogAction
-                      disabled={dispositionMutation.isPending}
-                      onClick={() => dispositionMutation.mutate()}
+                      disabled={isMarkingNonTransaction}
+                      onClick={markNonTransaction}
                     >
                       Mark as non-transaction
                     </AlertDialogAction>
@@ -791,10 +478,7 @@ function InspectorForm({
                         onSplit={
                           !isTransfer && !isIncome && detail.sources.length > 1
                             ? () =>
-                                splitMutation.mutate({
-                                  transactionId: tx.id,
-                                  emailId: source.email_id,
-                                })
+                                splitSource(source.email_id)
                             : undefined
                         }
                         splitDisabled={saveDisabled}

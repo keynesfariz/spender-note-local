@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, type ReactElement } from "react"
+import { memo, type ComponentProps, type ReactElement } from "react"
 import {
   Bar,
   BarChart,
@@ -26,10 +26,13 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart"
-import type { MonthlySpendingSummary } from "@/lib/api/types.generated"
+import type {
+  DailySpendingPoint,
+  MonthlySpendingSummary,
+} from "@/lib/api/types.generated"
 import { formatMinorCurrency } from "@/lib/format"
 
-const baseCashflowConfig = {
+const cashflowChartConfig = {
   expense_minor: {
     label: "Expenses",
     color: "var(--chart-1)",
@@ -38,12 +41,6 @@ const baseCashflowConfig = {
     label: "Income",
     color: "var(--chart-3)",
   },
-} satisfies ChartConfig
-
-const dailyChartConfig = baseCashflowConfig
-
-const trendChartConfig = {
-  ...baseCashflowConfig,
   net_minor: {
     label: "Net spending",
     color: "var(--chart-5)",
@@ -112,6 +109,38 @@ function createTooltipFormatter(config: ChartConfig, currency: string) {
   }
 }
 
+function DailyTooltipContent({
+  payload,
+  currency,
+  ...props
+}: ComponentProps<typeof ChartTooltipContent> & {
+  currency: string
+}) {
+  const firstPoint = payload?.[0]?.payload as DailySpendingPoint | undefined
+  const enrichedPayload =
+    payload && firstPoint && typeof firstPoint.net_minor === "number"
+      ? [
+          ...payload,
+          {
+            dataKey: "net_minor",
+            name: "net_minor",
+            value: firstPoint.net_minor,
+            color: "var(--color-net_minor)",
+            graphicalItemId: "net_minor",
+            payload: firstPoint,
+          },
+        ]
+      : payload
+
+  return (
+    <ChartTooltipContent
+      {...props}
+      payload={enrichedPayload}
+      formatter={createTooltipFormatter(cashflowChartConfig, currency)}
+    />
+  )
+}
+
 function CashflowChartCard({
   title,
   description,
@@ -174,7 +203,7 @@ export const DashboardCharts = memo(function DashboardCharts({
         description={`Daily expenses and income for ${summary.month}`}
         emptyText="No local-currency expenses or income recorded for this month."
         hasActivity={hasDailyActivity}
-        config={dailyChartConfig}
+        config={cashflowChartConfig}
       >
         <BarChart accessibilityLayer data={dailySeries} margin={CHART_MARGIN}>
           <CartesianGrid vertical={false} />
@@ -193,11 +222,7 @@ export const DashboardCharts = memo(function DashboardCharts({
             tickFormatter={(v) => formatAxisCompact(Number(v), currency)}
           />
           <ChartTooltip
-            content={
-              <ChartTooltipContent
-                formatter={createTooltipFormatter(dailyChartConfig, currency)}
-              />
-            }
+            content={<DailyTooltipContent currency={currency} />}
           />
           <ChartLegend content={<ChartLegendContent />} />
           <Bar
@@ -218,7 +243,7 @@ export const DashboardCharts = memo(function DashboardCharts({
         description={`Expenses, income, and net spending through ${summary.month}`}
         emptyText="No local-currency activity across the last 6 months."
         hasActivity={hasTrendActivity}
-        config={trendChartConfig}
+        config={cashflowChartConfig}
       >
         <ComposedChart
           accessibilityLayer
@@ -242,7 +267,10 @@ export const DashboardCharts = memo(function DashboardCharts({
           <ChartTooltip
             content={
               <ChartTooltipContent
-                formatter={createTooltipFormatter(trendChartConfig, currency)}
+                formatter={createTooltipFormatter(
+                  cashflowChartConfig,
+                  currency
+                )}
               />
             }
           />

@@ -1,12 +1,19 @@
 "use client"
 
 import { AccountCard } from "./account-card"
+import { IconTooltip } from "@/components/icon-tooltip"
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { TransferFormDialog } from "@/components/transfer/transfer-form-dialog"
 import { useHasOpened } from "@/hooks/use-has-opened"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  RotateCwIcon,
+  XIcon,
+} from "lucide-react"
 import dynamic from "next/dynamic"
-import { useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { PageLayout } from "@/components/PageLayout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -21,6 +28,7 @@ import {
 } from "@/lib/api/accounts"
 import { localeQuery } from "@/lib/api/settings"
 import { type AccountSummary } from "@/lib/api/types.generated"
+import { formatMinorCurrency } from "@/lib/format"
 
 const AccountFormDialog = dynamic(() =>
   import("@/components/accounts/account-form-dialog").then(
@@ -68,7 +76,33 @@ export function AccountsView() {
   const hasOpenedForm = useHasOpened(formOpen)
   const hasOpenedReconcile = useHasOpened(reconcilingAccount !== null)
   const hasOpenedMerge = useHasOpened(mergingAccount !== null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [toast, setToast] = useState<{
+    kind: "success" | "error"
+    message: string
+  } | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+
+  const showToast = useCallback(
+    (kind: "success" | "error", message: string) => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+      setToast({ kind, message })
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null)
+        toastTimerRef.current = null
+      }, 4500)
+    },
+    []
+  )
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [])
 
   function openAccountForm(
     account: AccountSummary | null,
@@ -79,20 +113,65 @@ export function AccountsView() {
     setFormOpen(true)
   }
 
-  const hasCurrency = Boolean(settings.data?.currency)
+  const primaryCurrency = settings.data?.currency ?? ""
+  const hasCurrency = Boolean(primaryCurrency)
   const provisionalCount = (accounts.data ?? []).reduce(
     (count, account) => count + Number(account.status === "provisional"),
     0
   )
 
+  const sortedAccounts = useMemo(() => {
+    const list = accounts.data ?? []
+    return [...list].sort(
+      (a, b) =>
+        Number(b.status === "provisional") - Number(a.status === "provisional")
+    )
+  }, [accounts.data])
+
+  const balanceSummary = useMemo(() => {
+    const list = accounts.data ?? []
+    if (!primaryCurrency || list.length < 2) return null
+    const inPrimary = list.filter(
+      (a) => a.currency === primaryCurrency && a.computed_balance_minor !== null
+    )
+    if (inPrimary.length === 0) return null
+    let availableMinor = 0
+    let availableCount = 0
+    let creditOwedMinor = 0
+    let creditCount = 0
+    for (const acc of inPrimary) {
+      const bal = acc.computed_balance_minor ?? 0
+      if (acc.type === "credit_card") {
+        creditOwedMinor += bal
+        creditCount += 1
+      } else {
+        availableMinor += bal
+        availableCount += 1
+      }
+    }
+    return {
+      currency: primaryCurrency,
+      availableMinor,
+      availableCount,
+      creditOwedMinor,
+      creditCount,
+      excludedCount: list.length - inPrimary.length,
+    }
+  }, [accounts.data, primaryCurrency])
+
   const confirmMutation = useMutation({
     mutationFn: confirmAccountApi,
-    onSuccess: () => {
-      setActionError(null)
+    onSuccess: (_data, accountId) => {
+      const name = accounts.data?.find((a) => a.id === accountId)?.name
+      showToast(
+        "success",
+        name ? `Confirmed ${name}.` : "Account confirmed."
+      )
       void queryClient.invalidateQueries({ queryKey: ["accounts"] })
     },
     onError: (err) => {
-      setActionError(
+      showToast(
+        "error",
         err instanceof Error ? err.message : "Could not confirm account."
       )
     },
@@ -100,15 +179,20 @@ export function AccountsView() {
 
   const deleteMutation = useMutation({
     mutationFn: deleteAccountApi,
-    onSuccess: () => {
-      setActionError(null)
+    onSuccess: (_data, accountId) => {
+      const name = accounts.data?.find((a) => a.id === accountId)?.name
+      showToast(
+        "success",
+        name ? `Deleted ${name}.` : "Account deleted."
+      )
       void queryClient.invalidateQueries({ queryKey: ["accounts"] })
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
       void queryClient.invalidateQueries({ queryKey: ["spending"] })
       void queryClient.invalidateQueries({ queryKey: ["transactions"] })
     },
     onError: (err) => {
-      setActionError(
+      showToast(
+        "error",
         err instanceof Error ? err.message : "Could not delete account."
       )
     },
@@ -121,18 +205,28 @@ export function AccountsView() {
             their balances."
       actions={
         <>
-          <TransferFormDialog
-            targets={[{}]}
-            timezone={settings.data?.timezone}
-            trigger={
-              <DrawerTrigger
-                render={<Button type="button" variant="outline" />}
-                disabled={!hasCurrency || (accounts.data?.length ?? 0) < 2}
-              >
-                Transfer
-              </DrawerTrigger>
-            }
-          />
+          {(accounts.data?.length ?? 0) < 2 ? (
+            <IconTooltip label="Add at least two accounts to record a transfer.">
+              <span className="inline-flex">
+                <Button type="button" variant="outline" disabled>
+                  Transfer
+                </Button>
+              </span>
+            </IconTooltip>
+          ) : (
+            <TransferFormDialog
+              targets={[{}]}
+              timezone={settings.data?.timezone}
+              trigger={
+                <DrawerTrigger
+                  render={<Button type="button" variant="outline" />}
+                  disabled={!hasCurrency}
+                >
+                  Transfer
+                </DrawerTrigger>
+              }
+            />
+          )}
           <Button
             type="button"
             disabled={!hasCurrency}
@@ -166,10 +260,52 @@ export function AccountsView() {
         </Alert>
       )}
 
-      {actionError && (
-        <Alert variant="destructive">
-          <AlertDescription>{actionError}</AlertDescription>
-        </Alert>
+      {balanceSummary && (
+        <div className="space-y-2 rounded-2xl bg-summary px-6 py-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span
+                  aria-hidden="true"
+                  className="inline-block size-2 rounded-full bg-wallet-foreground"
+                />
+                Total available ({balanceSummary.availableCount}{" "}
+                {balanceSummary.availableCount === 1 ? "account" : "accounts"})
+              </p>
+              <p className="mt-0.5 font-heading text-xl font-semibold tabular-nums">
+                {formatMinorCurrency(
+                  balanceSummary.availableMinor,
+                  balanceSummary.currency
+                )}
+              </p>
+            </div>
+            {balanceSummary.creditCount > 0 && (
+              <div className="sm:border-l sm:border-border/60 sm:pl-6">
+                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block size-2 rounded-full bg-credit-foreground"
+                  />
+                  Total credit owed ({balanceSummary.creditCount}{" "}
+                  {balanceSummary.creditCount === 1 ? "card" : "cards"})
+                </p>
+                <p className="mt-0.5 font-heading text-xl font-semibold tabular-nums">
+                  {formatMinorCurrency(
+                    balanceSummary.creditOwedMinor,
+                    balanceSummary.currency
+                  )}
+                </p>
+              </div>
+            )}
+          </div>
+          {balanceSummary.excludedCount > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Excludes {balanceSummary.excludedCount}{" "}
+              {balanceSummary.excludedCount === 1 ? "account" : "accounts"} with
+              unknown balance or a different currency.
+            </p>
+          )}
+        </div>
       )}
 
       {accounts.isPending ? (
@@ -177,6 +313,27 @@ export function AccountsView() {
           <Skeleton className="h-56 w-full" />
           <Skeleton className="h-56 w-full" />
         </div>
+      ) : accounts.isError ? (
+        <Alert variant="destructive">
+          <AlertCircleIcon className="size-4" />
+          <AlertTitle>Could not load accounts</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              {accounts.error instanceof Error
+                ? accounts.error.message
+                : "An unexpected error occurred while fetching your accounts."}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void accounts.refetch()}
+            >
+              <RotateCwIcon className="size-3.5" aria-hidden="true" />
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : (accounts.data ?? []).length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center">
@@ -184,11 +341,21 @@ export function AccountsView() {
             <p className="mt-1 text-sm text-muted-foreground">
               Add a card or wallet to track balances and match transactions.
             </p>
+            <Button
+              type="button"
+              className="mt-4"
+              disabled={!hasCurrency}
+              onPointerEnter={preloadAccountFormDialog}
+              onFocus={preloadAccountFormDialog}
+              onClick={(event) => openAccountForm(null, event.currentTarget)}
+            >
+              Add account
+            </Button>
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {(accounts.data ?? []).map((account) => (
+          {sortedAccounts.map((account) => (
             <AccountCard
               key={account.id}
               account={account}
@@ -216,6 +383,7 @@ export function AccountsView() {
           currency={settings.data?.currency ?? "USD"}
           timezone={settings.data?.timezone}
           formTrigger={formTrigger}
+          onSaved={(message) => showToast("success", message)}
         />
       )}
 
@@ -227,6 +395,7 @@ export function AccountsView() {
           }}
           account={reconcilingAccount}
           timezone={settings.data?.timezone}
+          onReconciled={(message) => showToast("success", message)}
         />
       )}
 
@@ -238,7 +407,38 @@ export function AccountsView() {
           }}
           sourceAccount={mergingAccount}
           allAccounts={accounts.data ?? []}
+          onMerged={(message) => showToast("success", message)}
         />
+      )}
+
+      {toast && (
+        <div
+          role={toast.kind === "error" ? "alert" : "status"}
+          aria-live={toast.kind === "error" ? "assertive" : "polite"}
+          className={`fixed top-20 right-6 z-40 flex max-w-sm items-center gap-2.5 rounded-4xl border px-4 py-2.5 text-sm ${
+            toast.kind === "error"
+              ? "border-destructive/30 bg-card text-destructive"
+              : "border-border bg-card text-foreground"
+          }`}
+        >
+          {toast.kind === "error" ? (
+            <AlertCircleIcon className="size-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2Icon
+              className="size-4 shrink-0 text-primary"
+              aria-hidden="true"
+            />
+          )}
+          <span className="min-w-0 flex-1">{toast.message}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast(null)}
+            className="rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <XIcon className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
       )}
     </PageLayout>
   )

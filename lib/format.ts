@@ -2,6 +2,7 @@ import {
   addDays,
   addMonths,
   differenceInCalendarDays,
+  endOfMonth,
   format,
   formatDistanceToNow,
   isValid,
@@ -70,6 +71,23 @@ export function formatMinorCurrency(
     return formatter.format(value)
   }
   return `${code} ${value.toFixed(exponent)}`
+}
+
+const compactNumberFormatter = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  compactDisplay: "short",
+  maximumFractionDigits: 1,
+})
+
+export function formatMinorCompact(
+  amountMinor: number,
+  currency: string
+): string {
+  if (amountMinor === 0) return "0"
+  const code = currency.trim().toUpperCase()
+  const exponent = getCurrencyExponent(code)
+  const major = amountMinor / 10 ** exponent
+  return compactNumberFormatter.format(major)
 }
 
 export function formatSignedMinor(
@@ -256,6 +274,26 @@ export function shiftYearMonth(yearMonth: string, delta: number): string {
   const parsed = parse(yearMonth.trim(), "yyyy-MM", new Date())
   if (!isValid(parsed)) return yearMonth
   return format(addMonths(parsed, delta), "yyyy-MM")
+}
+
+export function formatYearMonthLabel(
+  yearMonth: string | null | undefined
+): string {
+  if (!yearMonth) return ""
+  const parsed = parse(yearMonth.trim(), "yyyy-MM", new Date())
+  if (!isValid(parsed)) return yearMonth
+  return format(parsed, "MMMM yyyy")
+}
+
+export function yearMonthToDateRange(
+  yearMonth: string
+): { from: string; to: string } | null {
+  const parsed = parse(yearMonth.trim(), "yyyy-MM", new Date())
+  if (!isValid(parsed)) return null
+  return {
+    from: format(parsed, "yyyy-MM-01"),
+    to: format(endOfMonth(parsed), "yyyy-MM-dd"),
+  }
 }
 
 export function utcToDateInputValue(

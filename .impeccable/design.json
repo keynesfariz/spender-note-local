@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T15:35:00+07:00",
+  "title": "Design System: Spender (Working Title)",
+  "extensions": {
+    "colorMeta": {
+      "ocean-slate": {
+        "role": "primary",
+        "displayName": "Ocean Slate",
+        "canonical": "oklch(0.52 0.105 223.128)",
+        "tonalRamp": [
+          "oklch(0.20 0.045 223)",
+          "oklch(0.30 0.068 223)",
+          "oklch(0.42 0.088 223)",
+          "oklch(0.52 0.105 223.128)",
+          "oklch(0.64 0.100 220)",
+          "oklch(0.76 0.082 216)",
+          "oklch(0.88 0.048 212)",
+          "oklch(0.96 0.018 206)"
+        ]
+      },
+      "sage-cash": {
+        "role": "secondary",
+        "displayName": "Sage Cash",
+        "canonical": "#a8d8c4",
+        "tonalRamp": [
+          "oklch(0.22 0.040 162)",
+          "oklch(0.34 0.055 162)",
+          "oklch(0.48 0.068 162)",
+          "oklch(0.62 0.072 162)",
+          "oklch(0.74 0.065 162)",
+          "oklch(0.84 0.055 162)",
+          "oklch(0.91 0.035 162)",
+          "oklch(0.96 0.015 162)"
+        ]
+      },
+      "apricot-credit": {
+        "role": "tertiary",
+        "displayName": "Apricot Credit",
+        "canonical": "#fcab79",
+        "tonalRamp": [
+          "oklch(0.24 0.050 48)",
+          "oklch(0.36 0.078 48)",
+          "oklch(0.50 0.105 48)",
+          "oklch(0.64 0.125 48)",
+          "oklch(0.76 0.122 48)",
+          "oklch(0.84 0.095 48)",
+          "oklch(0.91 0.055 48)",
+          "oklch(0.96 0.022 48)"
+        ]
+      },
+      "paper-stone-ink": {
+        "role": "neutral",
+        "displayName": "Paper Stone Ink",
+        "canonical": "oklch(0.147 0.004 49.25)",
+        "tonalRamp": [
+          "oklch(0.147 0.004 49.25)",
+          "oklch(0.26 0.006 50)",
+          "oklch(0.40 0.008 52)",
+          "oklch(0.553 0.013 58.071)",
+          "oklch(0.709 0.010 56.259)",
+          "oklch(0.84 0.006 52)",
+          "oklch(0.923 0.003 48.717)",
+          "oklch(0.985 0.001 106.423)"
+        ]
+      },
+      "destructive-vermilion": {
+        "role": "semantic",
+        "displayName": "Destructive Vermilion",
+        "canonical": "oklch(0.577 0.245 27.325)",
+        "tonalRamp": [
+          "oklch(0.22 0.085 27)",
+          "oklch(0.35 0.145 27)",
+          "oklch(0.47 0.200 27)",
+          "oklch(0.577 0.245 27.325)",
+          "oklch(0.68 0.200 25)",
+          "oklch(0.78 0.130 25)",
+          "oklch(0.89 0.065 25)",
+          "oklch(0.96 0.022 25)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles and primary monthly summary totals."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card titles and section headers."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default UI copy, transaction rows, and form values."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Badges, compact buttons, and metadata captions."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Monospaced figures, IDs, and technical settings."
+      }
+    },
+    "shadows": [
+      {
+        "name": "card-hairline",
+        "value": "0 0 0 1px color-mix(in oklch, var(--foreground) 10%, transparent)",
+        "purpose": "Flat hairline ring framing default cards without drop shadows."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent)",
+        "purpose": "Accessible keyboard focus halo on buttons, inputs, and badges."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control-transition",
+        "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Color and press feedback on interactive pills and inputs."
+      }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Ocean Slate pill button for primary actions like Sync now and Save.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Sync now</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid transparent; border-radius: calc(var(--radius, 0.625rem) * 2.6); background: var(--primary, oklch(0.52 0.105 223.128)); color: var(--primary-foreground, oklch(0.984 0.019 200.873)); font-family: var(--font-sans, Inter, sans-serif); font-size: 14px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, transform 100ms ease; } .ds-btn-primary:hover { background: color-mix(in oklch, var(--primary, oklch(0.52 0.105 223.128)) 80%, transparent); } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring, oklch(0.709 0.01 56.259)) 50%, transparent); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Paper Stone Surface pill button for secondary actions and active navigation items.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">Transactions</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid transparent; border-radius: calc(var(--radius, 0.625rem) * 2.6); background: var(--secondary, oklch(0.967 0.001 286.375)); color: var(--secondary-foreground, oklch(0.21 0.006 285.885)); font-family: var(--font-sans, Inter, sans-serif); font-size: 14px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, transform 100ms ease; } .ds-btn-secondary:hover { background: color-mix(in oklch, var(--secondary, oklch(0.967 0.001 286.375)), var(--foreground, oklch(0.147 0.004 49.25)) 5%); } .ds-btn-secondary:active { transform: translateY(1px); } .ds-btn-secondary:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring, oklch(0.709 0.01 56.259)) 50%, transparent); }"
+    },
+    {
+      "name": "Soft Destructive Button",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "Tinted vermilion pill for delete or discard actions without harsh solid red fills.",
+      "html": "<button class=\"ds-btn-destructive\" type=\"button\">Delete transaction</button>",
+      "css": ".ds-btn-destructive { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid transparent; border-radius: calc(var(--radius, 0.625rem) * 2.6); background: color-mix(in oklch, var(--destructive, oklch(0.577 0.245 27.325)) 10%, transparent); color: var(--destructive, oklch(0.577 0.245 27.325)); font-family: var(--font-sans, Inter, sans-serif); font-size: 14px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, transform 100ms ease; } .ds-btn-destructive:hover { background: color-mix(in oklch, var(--destructive, oklch(0.577 0.245 27.325)) 20%, transparent); } .ds-btn-destructive:active { transform: translateY(1px); } .ds-btn-destructive:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in oklch, var(--destructive, oklch(0.577 0.245 27.325)) 20%, transparent); }"
+    },
+    {
+      "name": "Pill Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Rounded pill text field with subtle translucent fill and 3px focus ring.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Search transactions...\" />",
+      "css": ".ds-input { width: 100%; height: 36px; padding: 4px 12px; border: 1px solid var(--input, oklch(0.923 0.003 48.717)); border-radius: calc(var(--radius, 0.625rem) * 2.6); background: color-mix(in oklch, var(--input, oklch(0.923 0.003 48.717)) 30%, transparent); color: var(--foreground, oklch(0.147 0.004 49.25)); font-family: var(--font-sans, Inter, sans-serif); font-size: 14px; transition: border-color 150ms ease, box-shadow 150ms ease; } .ds-input::placeholder { color: var(--muted-foreground, oklch(0.553 0.013 58.071)); } .ds-input:focus-visible { outline: none; border-color: var(--ring, oklch(0.709 0.01 56.259)); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring, oklch(0.709 0.01 56.259)) 50%, transparent); }"
+    },
+    {
+      "name": "Account Badges (Wallet & Credit)",
+      "kind": "chip",
+      "refersTo": "badge-wallet",
+      "description": "Semantic pastel pills distinguishing Sage Cash wallets from Apricot Credit cards.",
+      "html": "<div class=\"ds-badge-row\"><span class=\"ds-badge-wallet\">Wallet</span><span class=\"ds-badge-credit\">Credit Card</span></div>",
+      "css": ".ds-badge-row { display: inline-flex; gap: 8px; align-items: center; } .ds-badge-wallet, .ds-badge-credit { display: inline-flex; align-items: center; height: 20px; padding: 2px 8px; border-radius: calc(var(--radius, 0.625rem) * 2.6); font-family: var(--font-sans, Inter, sans-serif); font-size: 12px; font-weight: 500; } .ds-badge-wallet { background: var(--wallet, #a8d8c4); color: var(--wallet-foreground, #0a2e0e); } .ds-badge-credit { background: var(--credit, #fcab79); color: var(--credit-foreground, #3d1e12); }"
+    },
+    {
+      "name": "Ledger Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Flat, softly rounded container framed by a 1px hairline ring with Manrope heading.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-title\">Monthly Spending</div><div class=\"ds-card-desc\">Expenses minus income for the current spending cycle.</div></div>",
+      "css": ".ds-card { display: flex; flex-direction: column; gap: 8px; padding: 24px; border-radius: calc(var(--radius, 0.625rem) * 1.8); background: var(--card, oklch(1 0 0)); color: var(--card-foreground, oklch(0.147 0.004 49.25)); box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground, oklch(0.147 0.004 49.25)) 10%, transparent); } .ds-card-title { font-family: var(--font-heading, Manrope, sans-serif); font-size: 16px; font-weight: 500; line-height: 1.4; } .ds-card-desc { font-family: var(--font-sans, Inter, sans-serif); font-size: 14px; color: var(--muted-foreground, oklch(0.553 0.013 58.071)); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Warm Bankbook",
+    "overview": "This design system treats personal finance like a well-kept desk ledger rather than a trading terminal or a noisy fintech dashboard. Built for a desktop-first, local-only spending tracker, it pairs warm stone neutrals with gentle rounded containers and pastel account tints so daily transaction review and monthly reconciliation feel calm, legible, and approachable.\n\nSurfaces stay flat and softly framed with hairline rings instead of heavy drop shadows. Color is reserved for meaning: Ocean Slate anchors primary actions and charts, while Sage Cash and Apricot Credit immediately distinguish cash/wallet accounts from credit cards at a glance.",
+    "keyCharacteristics": [
+      "Soft and friendly geometry: Pill-shaped interactive controls paired with generous rounded cards.",
+      "Warm neutral canvas: Paper Stone backgrounds and hairlines that keep dense financial tables easy on the eyes in both light and dark modes.",
+      "Semantic account tinting: Pastel mint (Sage Cash) for wallets and pastel peach (Apricot Credit) for credit accounts, softened to subtle tinted cards in dark mode.",
+      "Desktop-first clarity: Centered, spacious single-column workspace (1152px max width) with clear typographic separation between headings, UI copy, and tabular figures."
+    ],
+    "rules": [
+      {
+        "name": "The Account Tint Rule",
+        "body": "Reserve Sage Cash exclusively for wallet/cash/bank accounts and Apricot Credit exclusively for credit cards. Never repurpose them as decorative status badges.",
+        "section": "colors"
+      },
+      {
+        "name": "The Soft Destructive Rule",
+        "body": "Destructive buttons use a light tinted background (10% in light mode, 20% in dark mode) with full-strength vermilion text rather than solid red fills, keeping the workspace calm.",
+        "section": "colors"
+      },
+      {
+        "name": "The Warm Heading Rule",
+        "body": "Use Manrope (font-heading) for card titles and page headings, and keep Inter (font-sans) for all body copy, controls, and table cells.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Do not add drop shadows to cards, buttons, or inputs. Use hairline rings (foreground at 10% opacity) and tonal background fills to separate layers.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use semantic CSS tokens (--primary, --wallet, --credit, --summary, --muted) instead of hardcoded hex or OKLCH values in components.",
+      "Do keep interactive controls pill-shaped (rounded-4xl) and containers softly rounded (rounded-2xl) to preserve the Warm Bankbook silhouette.",
+      "Do preserve light and dark mode parity for all semantic surfaces, especially the softened 18% account tints in .dark.",
+      "Do use hairline rings (ring-1 ring-foreground/10) and tonal fills rather than drop shadows to separate cards."
+    ],
+    "donts": [
+      "Don't introduce heavy drop shadows, neon accents, or sharp 0px corners that clash with the soft, approachable ledger feel.",
+      "Don't use Sage Cash or Apricot Credit for generic alerts or non-account UI; keep them strictly tied to wallet and credit semantics.",
+      "Don't use solid bright red fills for destructive buttons when the soft tinted destructive pill variant is available."
+    ]
+  }
+}

@@ -20,7 +20,7 @@ import {
 
 type DetailDrawerContentProps = {
   title: string
-  description: string
+  description?: string
   children: ReactNode
   headerActions?: ReactNode
   footer?: ReactNode
@@ -44,20 +44,24 @@ export function DetailDrawerContent({
 
   return (
     <DrawerContent
-      className="h-dvh w-full max-w-lg shadow-2xl data-[swipe-direction=right]:rounded-none data-[swipe-direction=right]:[--drawer-inset:0px] motion-reduce:transition-none"
+      className="h-dvh w-full max-w-lg border-l border-border pt-0 data-[swipe-direction=right]:rounded-none data-[swipe-direction=right]:[--drawer-inset:0px] motion-reduce:transition-none"
       initialFocus={initialFocus}
       finalFocus={finalFocus}
     >
-      <DrawerHeader className="border-b bg-muted/50 px-5 py-5 pr-14 sm:px-6 sm:pr-14">
-        <DrawerTitle className="text-lg font-semibold tracking-tight">
+      <DrawerHeader className="mb-3 border-b bg-muted/40 px-5 py-4 pr-14 sm:px-6 sm:pr-14">
+        <DrawerTitle className="font-heading text-lg font-semibold tracking-tight">
           {title}
         </DrawerTitle>
-        <DrawerDescription>{description}</DrawerDescription>
+        {description ? (
+          <DrawerDescription>{description}</DrawerDescription>
+        ) : (
+          <DrawerDescription className="sr-only">{title}</DrawerDescription>
+        )}
         {headerActions}
       </DrawerHeader>
       <div
         ref={body}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-6"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-0 pb-5 sm:px-6"
       >
         {children}
       </div>

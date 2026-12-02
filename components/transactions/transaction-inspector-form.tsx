@@ -204,37 +204,48 @@ function InspectorForm({
 
   const magicEnrichDescription = `Fill remark, category, tags, date, time, and note from ${detail.sources.length} ${detail.sources.length === 1 ? "attached email" : "attached emails"}.`
 
+  const accountOption = accounts.find((a) => a.id === tx.account_id)
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-secondary/60 p-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium wrap-break-word text-secondary-foreground">
-            <Badge variant="outline" className="mr-2">
-              {transactionKindLabel(tx.kind)}
-            </Badge>
-            {tx.remark}
+      <div className="-mx-5 space-y-3 border-b bg-summary px-5 py-3.5 sm:-mx-6 sm:px-6">
+        <div className="space-y-0.5">
+          <p className="truncate text-sm text-muted-foreground">
+            {tx.remark} · {transactionKindLabel(tx.kind)}
           </p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+          <p className="font-heading text-2xl font-semibold tracking-tight text-foreground tabular-nums">
             {formatTransactionAmount(tx)}
           </p>
-          {isTransfer && (
-            <p className="text-sm text-muted-foreground">
-              {tx.account_name} → {tx.destination_account_name}
-            </p>
-          )}
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {formatUtcInTimezone(tx.occurred_at_utc, timezone)}
           </p>
         </div>
-        {!isTransfer && detail.sources.length >= 1 && (
-          <MagicEnrichControl
-            isEnriching={isEnriching}
-            disabled={saveDisabled}
-            onClick={handleMagicEnrich}
-            description={magicEnrichDescription}
-            statusMessage={magicStatus}
-          />
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          {tx.account_name ? (
+            <Badge
+              className={
+                accountOption?.type === "credit_card"
+                  ? "bg-credit text-credit-foreground"
+                  : "bg-wallet text-wallet-foreground"
+              }
+            >
+              {isTransfer
+                ? `${tx.account_name} → ${tx.destination_account_name}`
+                : tx.account_name}
+            </Badge>
+          ) : (
+            <span className="text-xs text-muted-foreground">Unassigned</span>
+          )}
+          {!isTransfer && detail.sources.length >= 1 && (
+            <MagicEnrichControl
+              isEnriching={isEnriching}
+              disabled={saveDisabled}
+              onClick={handleMagicEnrich}
+              description={magicEnrichDescription}
+              statusMessage={magicStatus}
+            />
+          )}
+        </div>
       </div>
       {formError && (
         <Alert variant="destructive">

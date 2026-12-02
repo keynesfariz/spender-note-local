@@ -77,7 +77,7 @@ export function TriageUndoToast({
   const count = verdict.affectedCount
   const summary =
     action === "promote"
-      ? `Promoted ${count} ${count === 1 ? "transaction" : "transactions"} · Pattern saved`
+      ? `Added ${count} ${count === 1 ? "transaction" : "transactions"} to ledger · Pattern saved`
       : `Ignored ${count} ${count === 1 ? "email" : "emails"} · Rule saved`
 
   return (
@@ -94,7 +94,7 @@ export function TriageUndoToast({
         }
       }}
     >
-      <Card className="border-border bg-card shadow-lg">
+      <Card className="border-border bg-card ring-1 ring-foreground/15">
         <CardContent className="space-y-2.5 px-4 py-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-0.5">

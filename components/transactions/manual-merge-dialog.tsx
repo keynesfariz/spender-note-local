@@ -233,6 +233,77 @@ export function ManualMergeDialog({
         !tagCreatePending &&
         !isEnriching
 
+  const dialogTitle =
+    mode === "duplicate" ? "Duplicate merge" : "Combine transactions"
+  const dialogDescription =
+    mode === "duplicate"
+      ? "Choose which transaction to keep. The other transaction will be deleted, and all linked emails from both will stay attached."
+      : `Combining ${transactions.length} transactions into one entry with their summed amount and all linked emails preserved.`
+
+  const combineFormFields = (
+    <TransactionForm
+      note={{
+        disabled: isEnriching || isPending,
+        value: note,
+        onChange: (value) => editDraft("note", { note: value }),
+        valid: magicChangedFields.has("Note"),
+      }}
+      details={
+        <TransactionFormFields
+          description={{
+            required: true,
+            value: remark,
+            error: !remark.trim() ? "Remark is required." : null,
+            onChange: (value) =>
+              editDraft("remark", {
+                remark: value,
+                remarkUserEdited:
+                  Boolean(primaryTransaction?.remark_user_edited) ||
+                  value.trim() !== (primaryTransaction?.remark ?? "").trim(),
+              }),
+          }}
+          inert={isEnriching}
+          categories={catListQuery.data}
+          category={category}
+          onCategoryChange={(value) =>
+            editDraft("category", { category: value })
+          }
+          tagPicker={{
+            tags: tagListQuery.data ?? [],
+            selectedTagIds,
+            onChange: onSelectedTagIdsChange,
+            draftTagNames,
+            onDraftTagNamesChange,
+            onCreatePendingChange: setTagCreatePending,
+            disabled: isEnriching || isPending,
+          }}
+          tagPickerKey={selectionKey ?? undefined}
+          accounts={accounts}
+          accountId={accountId}
+          onAccountChange={(value) =>
+            editDraft("account", {
+              accountId: normalizeAccountId(value),
+            })
+          }
+          missingAccountLabel={
+            primaryTransaction?.account_id === accountId
+              ? primaryTransaction.account_name
+              : null
+          }
+          date={date}
+          onDateChange={(value) => editDraft("date", { date: value })}
+          dateLabel="Occurred date and time"
+          dateAriaLabel="Combined transaction date and time"
+          time={{
+            value: time,
+            onChange: (value) => editDraft("date", { time: value }),
+          }}
+          validFields={magicChangedFields}
+        />
+      }
+    />
+  )
+
   return (
     <Dialog
       open={mode !== null}
@@ -240,130 +311,76 @@ export function ManualMergeDialog({
         if (!open && !isPending) onClose()
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            {mode === "duplicate" ? "Duplicate merge" : "Combine transactions"}
-          </DialogTitle>
-          <DialogDescription>
-            {mode === "duplicate"
-              ? "Choose which transaction to keep. The other transaction will be deleted, and all linked emails from both will stay attached."
-              : `Combining ${transactions.length} transactions into one entry with their summed amount and all linked emails preserved.`}
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="max-h-[85vh] gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <form onSubmit={handleSubmit} className="flex max-h-[85vh] flex-col">
+          <DialogHeader className="border-b bg-muted/40 px-6 py-4 pr-14">
+            <DialogTitle className="font-heading text-lg font-semibold tracking-tight">
+              {dialogTitle}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {dialogDescription}
+            </DialogDescription>
+          </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {mode === "duplicate" && (
-            <DuplicateTransactionPicker
-              transactions={transactions}
-              keepId={keepId}
-              setKeepId={setKeepId}
-              timezone={timezone}
-            />
-          )}
-
-          {mode === "combine" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-secondary/60 p-4">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs text-muted-foreground">
-                    Combined total ({transactions.length} transactions)
-                  </p>
-                  <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-                    {formatMinorCurrency(summedAmount, sharedCurrency)}
-                  </p>
-                </div>
-                {hasSourceEmails && (
-                  <MagicEnrichControl
-                    isEnriching={isEnriching}
-                    disabled={isPending || tagCreatePending}
-                    onClick={handleMagicEnrich}
-                    description="Fill remark, category, tags, date, time, and note from attached emails."
-                    statusMessage={magicStatus}
-                  />
-                )}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-5">
+            {mode === "duplicate" && (
+              <div className="pt-4">
+                <DuplicateTransactionPicker
+                  transactions={transactions}
+                  keepId={keepId}
+                  setKeepId={setKeepId}
+                  timezone={timezone}
+                />
               </div>
+            )}
 
-              <TransactionForm
-                note={{
-                  disabled: isEnriching || isPending,
-                  value: note,
-                  onChange: (value) => editDraft("note", { note: value }),
-                  valid: magicChangedFields.has("Note"),
-                }}
-                details={
-                  <TransactionFormFields
-                    description={{
-                      required: true,
-                      value: remark,
-                      error: !remark.trim() ? "Remark is required." : null,
-                      onChange: (value) =>
-                        editDraft("remark", {
-                          remark: value,
-                          remarkUserEdited:
-                            Boolean(primaryTransaction?.remark_user_edited) ||
-                            value.trim() !==
-                              (primaryTransaction?.remark ?? "").trim(),
-                        }),
-                    }}
-                    inert={isEnriching}
-                    categories={catListQuery.data}
-                    category={category}
-                    onCategoryChange={(value) =>
-                      editDraft("category", { category: value })
-                    }
-                    tagPicker={{
-                      tags: tagListQuery.data ?? [],
-                      selectedTagIds,
-                      onChange: onSelectedTagIdsChange,
-                      draftTagNames,
-                      onDraftTagNamesChange,
-                      onCreatePendingChange: setTagCreatePending,
-                      disabled: isEnriching || isPending,
-                    }}
-                    tagPickerKey={selectionKey ?? undefined}
-                    accounts={accounts}
-                    accountId={accountId}
-                    onAccountChange={(value) =>
-                      editDraft("account", {
-                        accountId: normalizeAccountId(value),
-                      })
-                    }
-                    missingAccountLabel={
-                      primaryTransaction?.account_id === accountId
-                        ? primaryTransaction.account_name
-                        : null
-                    }
-                    date={date}
-                    onDateChange={(value) => editDraft("date", { date: value })}
-                    dateLabel="Occurred date and time"
-                    dateAriaLabel="Combined transaction date and time"
-                    time={{
-                      value: time,
-                      onChange: (value) => editDraft("date", { time: value }),
-                    }}
-                    validFields={magicChangedFields}
-                  />
-                }
-              />
-            </div>
-          )}
+            {mode === "combine" && (
+              <div className="space-y-5">
+                <div className="-mx-6 flex flex-wrap items-center justify-between gap-3 border-b bg-summary px-6 py-3.5">
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      Combined total ({transactions.length} transactions)
+                    </p>
+                    <p className="font-heading text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+                      {formatMinorCurrency(summedAmount, sharedCurrency)}
+                    </p>
+                  </div>
+                  {hasSourceEmails && (
+                    <MagicEnrichControl
+                      isEnriching={isEnriching}
+                      disabled={isPending || tagCreatePending}
+                      onClick={handleMagicEnrich}
+                      description="Fill remark, category, tags, date, time, and note from attached emails."
+                      statusMessage={magicStatus}
+                    />
+                  )}
+                </div>
 
-          {formError && (
-            <Alert variant="destructive">
-              <AlertDescription>{formError}</AlertDescription>
-            </Alert>
-          )}
+                {combineFormFields}
+              </div>
+            )}
 
-          <DialogFooter>
+            {formError && (
+              <Alert variant="destructive" className="mt-4">
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
+            )}
+          </div>
+
+          <DialogFooter className="border-t px-6 py-3">
             <DialogClose
               render={
-                <Button type="button" variant="outline" disabled={isPending} />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isPending}
+                />
               }
             >
               Cancel
             </DialogClose>
-            <Button type="submit" disabled={!canSubmit}>
+            <Button type="submit" size="sm" disabled={!canSubmit}>
               {isPending
                 ? mode === "duplicate"
                   ? "Merging..."

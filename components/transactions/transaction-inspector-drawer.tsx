@@ -83,21 +83,20 @@ export function TransactionInspectorDrawer({
     >
       <DetailDrawerContent
         title="Transaction details"
-        description="Inspect attached source emails, mark reviewed, or edit transaction fields."
         scrollResetKey={transactionId}
         footer={
-          <DrawerFooter className="items-center border-t px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+          <DrawerFooter className="border-t px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
             <nav
               ref={navigation}
               tabIndex={-1}
               aria-label="Transaction navigation"
-              className="flex flex-wrap items-center justify-center gap-2"
+              className="grid w-full grid-cols-2 gap-2"
             >
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                className="aria-disabled:opacity-50"
+                className="w-full aria-disabled:opacity-50"
                 disabled={!review.previous || review.pending}
                 focusableWhenDisabled
                 onClick={() => navigate("previous")}
@@ -109,7 +108,7 @@ export function TransactionInspectorDrawer({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="aria-disabled:opacity-50"
+                className="w-full aria-disabled:opacity-50"
                 disabled={!review.next || review.pending}
                 focusableWhenDisabled
                 onClick={() => navigate("next")}

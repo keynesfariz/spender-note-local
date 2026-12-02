@@ -1,21 +1,21 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useMemo, useState, type SubmitEvent } from "react"
+import { useId, useMemo, useState, type SubmitEvent } from "react"
 
 import { DatePicker } from "@/components/date-picker"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { reconcileAccountApi } from "@/lib/api/accounts"
@@ -36,13 +36,17 @@ export function ReconcileAccountDialog({
   onOpenChange,
   account,
   timezone,
+  onReconciled,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   account: AccountSummary | null
   timezone?: string | null
+  onReconciled?: (message: string) => void
 }) {
   const queryClient = useQueryClient()
+  const actualBalanceId = useId()
+  const noteId = useId()
   const [actualBalance, setActualBalance] = useState("")
   const [asOfDate, setAsOfDate] = useState("")
   const [note, setNote] = useState("")
@@ -116,6 +120,9 @@ export function ReconcileAccountDialog({
       void queryClient.invalidateQueries({
         queryKey: ["accounts", "reconciliations", variables.account_id],
       })
+      if (account) {
+        onReconciled?.(`Reconciled ${account.name}.`)
+      }
       onOpenChange(false)
     },
     onError: (err) => {
@@ -165,27 +172,33 @@ export function ReconcileAccountDialog({
     })
   }
 
+  const isSettingInitial = account?.computed_balance_minor === null
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Reconcile {account?.name ?? "account"}</DialogTitle>
-          <DialogDescription>
+    <Drawer open={open} onOpenChange={onOpenChange} swipeDirection="right">
+      <DrawerContent>
+        <DrawerHeader>
+          <DrawerTitle>
+            {isSettingInitial
+              ? `Set balance for ${account?.name ?? "account"}`
+              : `Reconcile ${account?.name ?? "account"}`}
+          </DrawerTitle>
+          <DrawerDescription>
             Record the actual balance from your bank or statement to anchor
             future calculations.
-          </DialogDescription>
-        </DialogHeader>
+          </DrawerDescription>
+        </DrawerHeader>
 
         {account && (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4 px-4 pb-4">
             <Card>
               <CardContent className="py-3">
                 <p className="text-xs text-muted-foreground">
-                  {account.computed_balance_minor === null
+                  {isSettingInitial
                     ? "Starting balance"
-                    : "Server-computed balance"}
+                    : "Current ledger balance"}
                 </p>
-                <p className="font-semibold">
+                <p className="font-semibold tabular-nums">
                   {account.computed_balance_minor === null
                     ? "Unknown — enter actual balance to set it"
                     : formatMinorCurrency(
@@ -244,10 +257,14 @@ export function ReconcileAccountDialog({
             )}
 
             <Field>
-              <FieldLabel>Actual balance ({account.currency})</FieldLabel>
+              <FieldLabel htmlFor={actualBalanceId}>
+                Actual balance ({account.currency})
+              </FieldLabel>
               <Input
+                id={actualBalanceId}
                 type="text"
                 inputMode="decimal"
+                autoFocus
                 required
                 value={actualBalance}
                 onChange={(e) => setActualBalance(e.target.value)}
@@ -276,8 +293,9 @@ export function ReconcileAccountDialog({
             )}
 
             <Field>
-              <FieldLabel>Note (optional)</FieldLabel>
+              <FieldLabel htmlFor={noteId}>Note (optional)</FieldLabel>
               <Input
+                id={noteId}
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
@@ -291,19 +309,21 @@ export function ReconcileAccountDialog({
               </Alert>
             )}
 
-            <DialogFooter>
-              <DialogClose render={<Button type="button" variant="outline" />}>
+            <DrawerFooter className="px-0">
+              <DrawerClose render={<Button type="button" variant="outline" />}>
                 Cancel
-              </DialogClose>
+              </DrawerClose>
               <Button type="submit" disabled={reconcileMutation.isPending}>
                 {reconcileMutation.isPending
-                  ? "Reconciling..."
-                  : "Save reconciliation"}
+                  ? "Saving..."
+                  : isSettingInitial
+                    ? "Save balance"
+                    : "Save reconciliation"}
               </Button>
-            </DialogFooter>
+            </DrawerFooter>
           </form>
         )}
-      </DialogContent>
-    </Dialog>
+      </DrawerContent>
+    </Drawer>
   )
 }

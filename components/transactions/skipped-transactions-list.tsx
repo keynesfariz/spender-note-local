@@ -31,6 +31,7 @@ export function SkippedTransactionsList({
   page,
   totalPages,
   onPageChange,
+  onRetry,
 }: {
   rows: GhostRowItem[]
   withoutDraft: boolean
@@ -52,6 +53,7 @@ export function SkippedTransactionsList({
   page: number
   totalPages: number
   onPageChange: (page: number) => void
+  onRetry?: () => void
 }) {
   const categories = useQuery(categoriesQuery())
   const categoryIconMap = useMemo(
@@ -62,29 +64,37 @@ export function SkippedTransactionsList({
   return (
     <Card>
       <CardContent className="space-y-3">
-        <div
-          role="group"
-          aria-label="Skipped email views"
-          className="flex flex-wrap gap-2"
-        >
-          <Button
-            type="button"
-            size="sm"
-            variant={withoutDraft ? "outline" : "default"}
-            aria-pressed={!withoutDraft}
-            onClick={() => onWithoutDraftChange(false)}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="group"
+            aria-label="Skipped email views"
+            className="flex flex-wrap gap-2"
           >
-            With a draft
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={withoutDraft ? "default" : "outline"}
-            aria-pressed={withoutDraft}
-            onClick={() => onWithoutDraftChange(true)}
-          >
-            Without a draft
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={withoutDraft ? "outline" : "default"}
+              aria-pressed={!withoutDraft}
+              onClick={() => onWithoutDraftChange(false)}
+            >
+              Ready to add
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={withoutDraft ? "default" : "outline"}
+              aria-pressed={withoutDraft}
+              onClick={() => onWithoutDraftChange(true)}
+            >
+              Needs details
+            </Button>
+          </div>
+          {!withoutDraft && (
+            <p className="text-xs text-muted-foreground">
+              &ldquo;Always ignore&rdquo; saves a sender/template rule (undoable
+              for 12s).
+            </p>
+          )}
         </div>
         {triageError && (
           <Alert variant="destructive">
@@ -99,7 +109,19 @@ export function SkippedTransactionsList({
           </div>
         ) : errorMessage ? (
           <Alert variant="destructive">
-            <AlertDescription>{errorMessage}</AlertDescription>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <span>{errorMessage}</span>
+              {onRetry && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onRetry}
+                >
+                  Retry
+                </Button>
+              )}
+            </AlertDescription>
           </Alert>
         ) : rows.length === 0 ? (
           <p
@@ -135,7 +157,7 @@ export function SkippedTransactionsList({
 
               return (
                 <li key={ghost.email_id}>
-                  <div className="flex flex-col gap-3 rounded-lg border border-dashed border-input bg-muted/35 p-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex flex-col gap-3 rounded-xl border border-dashed border-input bg-muted/35 p-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate font-semibold text-foreground">
@@ -202,7 +224,7 @@ export function SkippedTransactionsList({
                                 onTriageVerdict(ghost.email_id, "promote")
                               }
                             >
-                              {isPromoting ? "Promoting..." : "Promote"}
+                              {isPromoting ? "Adding..." : "Add to ledger"}
                             </Button>
                             <Button
                               type="button"

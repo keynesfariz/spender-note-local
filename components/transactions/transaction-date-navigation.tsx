@@ -17,42 +17,57 @@ export function TransactionDateNavigation({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={isAllDates}
-        onClick={() => handleShiftRange(-1)}
+      <div
+        role="group"
+        aria-label="Date range"
+        className="flex flex-wrap items-center gap-1 rounded-4xl border border-border bg-summary p-1"
       >
-        <ChevronLeftIcon className="mr-1 size-4" />
-        Previous
-      </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          disabled={isAllDates}
+          aria-label="Previous date range"
+          onClick={() => handleShiftRange(-1)}
+        >
+          <ChevronLeftIcon className="size-4" />
+        </Button>
 
-      <DateRangePicker
-        from={activeRange.from}
-        to={activeRange.to}
-        onChange={updateRange}
-      />
+        <DateRangePicker
+          from={activeRange.from}
+          to={activeRange.to}
+          onChange={updateRange}
+          className="h-8 border-transparent bg-transparent px-3 shadow-none hover:bg-card/70"
+        />
 
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={isAllDates}
-        onClick={() => handleShiftRange(1)}
-      >
-        Next
-        <ChevronRightIcon className="ml-1 size-4" />
-      </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          disabled={isAllDates}
+          aria-label="Next date range"
+          onClick={() => handleShiftRange(1)}
+        >
+          <ChevronRightIcon className="size-4" />
+        </Button>
 
-      <Button
-        type="button"
-        variant={isAllDates ? "default" : "outline"}
-        size="sm"
-        onClick={handleToggleAllDates}
-      >
-        All dates
-      </Button>
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-pressed={isAllDates}
+          className={
+            isAllDates
+              ? "bg-card px-3 text-foreground hover:bg-card"
+              : "px-3 text-muted-foreground"
+          }
+          onClick={handleToggleAllDates}
+        >
+          All dates
+        </Button>
+      </div>
     </div>
   )
 }

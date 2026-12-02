@@ -1,19 +1,18 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  Loader2Icon,
+  XIcon,
+} from "lucide-react"
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import {
   cancelSyncApi,
@@ -160,130 +159,195 @@ export function SyncToast() {
     return null
   }
 
+  const isErrorStatus =
+    run.status === "failed" ||
+    run.status === "partial_error" ||
+    run.failed_count > 0
+  const outcomeSummary =
+    run.status === "running"
+      ? formatPhase(run.phase)
+      : run.imported_count === 0 &&
+          run.skipped_count === 0 &&
+          run.failed_count === 0
+        ? "Up to date · no new emails"
+        : [
+            run.imported_count > 0 ? `${run.imported_count} imported` : null,
+            run.skipped_count > 0 ? `${run.skipped_count} skipped` : null,
+            run.failed_count > 0 ? `${run.failed_count} failed` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+
+  const alertsAndRetry = (
+    <>
+      {(actionError ?? run.error_message) && (
+        <Alert variant="destructive">
+          <AlertDescription>{actionError ?? run.error_message}</AlertDescription>
+        </Alert>
+      )}
+
+      {run.status !== "running" &&
+        (run.provisional_accounts_created ?? 0) > 0 && (
+          <Alert>
+            <AlertDescription>
+              {run.provisional_accounts_created} provisional{" "}
+              {run.provisional_accounts_created === 1 ? "account" : "accounts"}{" "}
+              created.{" "}
+              <Link href="/accounts" className="underline">
+                Review accounts
+              </Link>
+            </AlertDescription>
+          </Alert>
+        )}
+
+      {run.status !== "running" && run.has_more_emails === 1 && (
+        <Alert>
+          <AlertDescription>
+            Batch limit reached — more emails are available. Run Sync again to
+            fetch the next batch.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {run.status !== "running" &&
+        ((statusQuery.data?.failedEmailCount ?? 0) > 0 ||
+          (statusQuery.data?.pendingEmailCount ?? 0) > 0) && (
+          <>
+            <Separator />
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-muted-foreground">
+                {statusQuery.data?.pendingEmailCount ?? 0} pending,{" "}
+                {statusQuery.data?.failedEmailCount ?? 0} failed
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={retryMutation.isPending}
+                  onClick={() => retryMutation.mutate()}
+                >
+                  {(statusQuery.data?.failedEmailCount ?? 0) > 0
+                    ? "Retry pending & failed"
+                    : "Retry pending"}
+                </Button>
+                <Link
+                  href="/settings"
+                  className={buttonVariants({
+                    variant: "link",
+                    size: "sm",
+                  })}
+                >
+                  Settings
+                </Link>
+              </div>
+            </div>
+          </>
+        )}
+    </>
+  )
+
   return (
     <div
       ref={toastRef}
       className="fixed right-5 bottom-5 z-50 w-96 max-w-[calc(100vw-2.5rem)]"
     >
-      <Card>
-        <CardHeader>
-          <CardTitle>{formatRunStatus(run.status)}</CardTitle>
-          <CardDescription>
-            {run.status === "running"
-              ? formatPhase(run.phase)
-              : `Model: ${run.llm_model}`}
-          </CardDescription>
-          <CardAction>
+      <Card
+        size="sm"
+        className="bg-foreground text-background ring-1 ring-background/15"
+      >
+        <CardContent className="space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+                {run.status === "running" ? (
+                  <Loader2Icon className="size-4 animate-spin" />
+                ) : isErrorStatus ? (
+                  <AlertCircleIcon className="size-4" />
+                ) : (
+                  <CheckCircle2Icon className="size-4" />
+                )}
+              </span>
+              <div className="min-w-0 space-y-0.5 leading-tight">
+                <p className="font-heading text-sm font-semibold text-background">
+                  {formatRunStatus(run.status)}
+                </p>
+                <p className="text-xs text-background/75">{outcomeSummary}</p>
+              </div>
+            </div>
             {run.status === "running" ? (
               <Button
-                variant="outline"
-                size="sm"
+                variant="secondary"
+                size="xs"
                 disabled={cancelMutation.isPending}
                 onClick={() => cancelMutation.mutate()}
               >
-                {cancelMutation.isPending ? "Cancelling..." : "Cancel sync"}
+                {cancelMutation.isPending ? "Cancelling..." : "Cancel"}
               </Button>
             ) : (
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon-xs"
+                aria-label="Dismiss sync notification"
+                className="text-background/75 hover:bg-background/15 hover:text-background"
                 onClick={() => setDismissedRunId(run.id)}
               >
-                Dismiss
+                <XIcon className="size-3.5" aria-hidden="true" />
               </Button>
             )}
-          </CardAction>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <dl className="grid grid-cols-3 gap-2 text-xs">
-            <div>
-              <dt className="text-muted-foreground">Fetched</dt>
-              <dd className="font-mono font-medium">{run.fetched_count}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Cleaned</dt>
-              <dd className="font-mono font-medium">{run.cleaned_count}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Imported</dt>
-              <dd className="font-mono font-medium">{run.imported_count}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Skipped</dt>
-              <dd className="font-mono font-medium">{run.skipped_count}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Failed</dt>
-              <dd className="font-mono font-medium">{run.failed_count}</dd>
-            </div>
-          </dl>
+          </div>
 
-          {(actionError ?? run.error_message) && (
-            <Alert variant="destructive">
-              <AlertDescription>
-                {actionError ?? run.error_message}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {run.status !== "running" &&
-            (run.provisional_accounts_created ?? 0) > 0 && (
-              <Alert>
-                <AlertDescription>
-                  {run.provisional_accounts_created} provisional{" "}
-                  {run.provisional_accounts_created === 1
-                    ? "account"
-                    : "accounts"}{" "}
-                  created.{" "}
-                  <Link href="/accounts" className="underline">
-                    Review accounts
-                  </Link>
-                </AlertDescription>
-              </Alert>
-            )}
-
-          {run.status !== "running" && run.has_more_emails === 1 && (
-            <Alert>
-              <AlertDescription>
-                Batch limit reached — more emails are available. Run Sync again
-                to fetch the next batch.
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {run.status !== "running" &&
-            ((statusQuery.data?.failedEmailCount ?? 0) > 0 ||
-              (statusQuery.data?.pendingEmailCount ?? 0) > 0) && (
-              <>
-                <Separator />
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-muted-foreground">
-                    {statusQuery.data?.pendingEmailCount ?? 0} pending,{" "}
-                    {statusQuery.data?.failedEmailCount ?? 0} failed
+          <div className="space-y-1.5 border-t border-background/15 pt-2.5 text-xs text-background/75">
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 tabular-nums">
+              <span>
+                <strong className="font-mono font-semibold text-background">
+                  {run.fetched_count}
+                </strong>{" "}
+                fetched
+              </span>
+              <span aria-hidden="true">→</span>
+              <span>
+                <strong className="font-mono font-semibold text-background">
+                  {run.cleaned_count}
+                </strong>{" "}
+                cleaned
+              </span>
+              <span aria-hidden="true">→</span>
+              <span>
+                <strong className="font-mono font-semibold text-background">
+                  {run.imported_count}
+                </strong>{" "}
+                imported
+              </span>
+              {run.skipped_count > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    <strong className="font-mono font-semibold text-background">
+                      {run.skipped_count}
+                    </strong>{" "}
+                    skipped
                   </span>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      disabled={retryMutation.isPending}
-                      onClick={() => retryMutation.mutate()}
-                    >
-                      {(statusQuery.data?.failedEmailCount ?? 0) > 0
-                        ? "Retry pending & failed"
-                        : "Retry pending"}
-                    </Button>
-                    <Link
-                      href="/settings"
-                      className={buttonVariants({
-                        variant: "link",
-                        size: "sm",
-                      })}
-                    >
-                      Settings
-                    </Link>
-                  </div>
-                </div>
-              </>
+                </>
+              )}
+              {run.failed_count > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    <strong className="font-mono font-semibold text-background">
+                      {run.failed_count}
+                    </strong>{" "}
+                    failed
+                  </span>
+                </>
+              )}
+            </p>
+            {run.llm_model && (
+              <p className="truncate font-mono text-xs text-background/60">
+                {run.llm_model}
+              </p>
             )}
+          </div>
+
+          {alertsAndRetry}
         </CardContent>
       </Card>
     </div>

@@ -114,9 +114,7 @@ export function MagicEnrichControl({
           variant="ghost"
           size="icon-sm"
           className={
-            statusMessage
-              ? "text-emerald-600 dark:text-emerald-400"
-              : "text-muted-foreground"
+            statusMessage ? "text-primary" : "text-muted-foreground"
           }
           aria-label={tooltipLabel}
         >
@@ -149,12 +147,12 @@ function MagicEnrichButton({
           <span className="mr-1.5 animate-spin">
             <Loader2Icon className="size-3.5" />
           </span>
-          Enriching...
+          Suggesting...
         </>
       ) : (
         <>
           <SparklesIcon className="mr-1.5 size-3.5" />
-          Magic LLM
+          Suggest fields
         </>
       )}
     </Button>

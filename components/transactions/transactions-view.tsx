@@ -11,7 +11,6 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { CheckCircle2Icon, Clock3Icon } from "lucide-react"
 import dynamic from "next/dynamic"
 import {
   parseAsBoolean,
@@ -48,7 +47,11 @@ import {
   type PaginatedTransactionsResponse,
   type TransactionListItem,
 } from "@/lib/api/types.generated"
-import { getTodayDateString, shiftDateRange } from "@/lib/format"
+import {
+  getTodayDateString,
+  shiftDateRange,
+  yearMonthToDateRange,
+} from "@/lib/format"
 import {
   buildLedgerParams,
   getLedgerFreshness,
@@ -432,11 +435,6 @@ export function TransactionsView() {
 
   const allInRangeReviewed =
     !txQuery.isLoading && totalInRangeCount > 0 && unreviewedInRangeCount === 0
-  const allOnPageReviewedButMoreUnreviewed =
-    !txQuery.isLoading &&
-    items.length > 0 &&
-    items.every((tx) => tx.reviewed === 1) &&
-    unreviewedInRangeCount > 0
 
   return (
     <PageLayout
@@ -498,7 +496,7 @@ export function TransactionsView() {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="transactions" className="space-y-6">
+          <TabsContent value="transactions" className="space-y-4">
             <TransactionDateNavigation
               isAllDates={isAllDates}
               handleShiftRange={handleShiftRange}
@@ -506,45 +504,6 @@ export function TransactionsView() {
               updateRange={updateRange}
               handleToggleAllDates={handleToggleAllDates}
             />
-            <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2">
-              <p
-                role="status"
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium"
-              >
-                {allInRangeReviewed ? (
-                  <>
-                    <CheckCircle2Icon className="size-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
-                    <span className="text-emerald-800 dark:text-emerald-300">
-                      All transactions reviewed
-                    </span>
-                  </>
-                ) : txQuery.isLoading || txQuery.isError ? (
-                  <span className="text-muted-foreground">Review status</span>
-                ) : (
-                  <>
-                    <Clock3Icon className="size-4 shrink-0 text-amber-700 dark:text-amber-300" />
-                    <span>
-                      {allOnPageReviewedButMoreUnreviewed
-                        ? `Page reviewed · ${unreviewedInRangeCount} left`
-                        : unreviewedInRangeCount > 0
-                          ? `${unreviewedInRangeCount} need review`
-                          : "No transactions to review"}
-                    </span>
-                  </>
-                )}
-              </p>
-              {allOnPageReviewedButMoreUnreviewed &&
-                activePage < totalPages && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handlePageChange(activePage + 1)}
-                  >
-                    Next page
-                  </Button>
-                )}
-            </div>
 
             <TransactionList
               transactions={items}
@@ -558,6 +517,15 @@ export function TransactionsView() {
                 txQuery.error,
                 "Failed to load transactions."
               )}
+              onRetry={() => void txQuery.refetch()}
+              isAllDates={isAllDates}
+              onViewThisMonth={() => {
+                const range = yearMonthToDateRange(todayStr.slice(0, 7))
+                if (range) updateRange(range)
+              }}
+              onShowAllDates={handleToggleAllDates}
+              allInRangeReviewed={allInRangeReviewed}
+              unreviewedInRangeCount={unreviewedInRangeCount}
               search={filters.search}
               searchResetKey={searchResetKey}
               onSearchChange={handleSearchChange}
@@ -616,6 +584,7 @@ export function TransactionsView() {
             {isSkippedTab && (
               <SkippedTransactionsList
                 rows={skippedQuery.data?.items ?? []}
+                onRetry={() => void skippedQuery.refetch()}
                 withoutDraft={withoutDraft}
                 onWithoutDraftChange={(value) => {
                   setWithoutDraft(value)

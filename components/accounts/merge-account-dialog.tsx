@@ -33,11 +33,13 @@ export function MergeAccountDialog({
   onOpenChange,
   sourceAccount,
   allAccounts,
+  onMerged,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   sourceAccount: AccountSummary | null
   allAccounts: AccountSummary[]
+  onMerged?: (message: string) => void
 }) {
   const queryClient = useQueryClient()
   const [targetId, setTargetId] = useState("")
@@ -61,7 +63,7 @@ export function MergeAccountDialog({
   if (previous.open !== open || previous.eligibleTargets !== eligibleTargets) {
     setPrevious({ open, eligibleTargets })
     if (open) {
-      setTargetId(eligibleTargets[0]?.id ?? "")
+      setTargetId("")
       setFormError(null)
     }
   }
@@ -88,6 +90,9 @@ export function MergeAccountDialog({
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
       void queryClient.invalidateQueries({ queryKey: ["spending"] })
       void queryClient.invalidateQueries({ queryKey: ["transactions"] })
+      if (sourceAccount && selectedTarget) {
+        onMerged?.(`Merged ${sourceAccount.name} into ${selectedTarget.name}.`)
+      }
       onOpenChange(false)
     },
     onError: (err) => {
@@ -165,10 +170,14 @@ export function MergeAccountDialog({
                 <Alert variant="destructive">
                   <AlertTitle>This action cannot be undone.</AlertTitle>
                   <AlertDescription>
-                    All transactions, identifiers, and sender defaults on{" "}
-                    {sourceAccount.name} will move to{" "}
-                    {selectedTarget?.name ?? "the destination account"}, and{" "}
-                    {sourceAccount.name} will be permanently deleted.
+                    All transactions,{" "}
+                    {(sourceAccount.identifiers?.length ?? 0) === 1
+                      ? "1 identifier"
+                      : `${sourceAccount.identifiers?.length ?? 0} identifiers`}
+                    , and sender defaults on {sourceAccount.name} will move to{" "}
+                    {selectedTarget?.name ?? "the destination account"}.{" "}
+                    {sourceAccount.name} and its reconciliation history will be
+                    permanently deleted.
                   </AlertDescription>
                 </Alert>
               </>

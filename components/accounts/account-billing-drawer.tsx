@@ -1,10 +1,11 @@
 import { DetailDrawerContent } from "@/components/detail-drawer-content"
 import { IconTooltip } from "@/components/icon-tooltip"
 import { useQuery } from "@tanstack/react-query"
-import { CalendarRangeIcon } from "lucide-react"
+import { CalendarRangeIcon, RotateCwIcon } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Drawer, DrawerTrigger } from "@/components/ui/drawer"
+import { Skeleton } from "@/components/ui/skeleton"
 import { accountReconciliationsQuery } from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import {
@@ -30,10 +31,17 @@ export function AccountBillingDrawer({
     <Drawer swipeDirection="right">
       <IconTooltip label="Billing cycles · Unbilled and last cycle">
         <DrawerTrigger
-          render={<Button variant="outline" size="icon-sm" />}
+          render={
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-10 sm:min-h-8"
+            />
+          }
           aria-label={`Billing cycles for ${account.name}`}
         >
-          <CalendarRangeIcon />
+          <CalendarRangeIcon className="size-3.5" aria-hidden="true" />
+          <span>Cycles</span>
         </DrawerTrigger>
       </IconTooltip>
       <DetailDrawerContent title="Billing cycles" description={account.name}>
@@ -67,13 +75,23 @@ export function AccountReconciliationHistory({
   return (
     <div className="space-y-3">
       {history.isPending ? (
-        <p className="text-xs text-muted-foreground">
-          Loading reconciliation history...
-        </p>
+        <div className="space-y-2">
+          <Skeleton className="h-14 w-full rounded-xl" />
+          <Skeleton className="h-14 w-full rounded-xl" />
+        </div>
       ) : history.isError ? (
         <Alert variant="destructive">
-          <AlertDescription>
-            Could not load reconciliation history.
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>Could not load reconciliation history.</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => void history.refetch()}
+            >
+              <RotateCwIcon className="size-3" aria-hidden="true" />
+              Retry
+            </Button>
           </AlertDescription>
         </Alert>
       ) : (history.data ?? []).length === 0 ? (
@@ -85,21 +103,20 @@ export function AccountReconciliationHistory({
           {(history.data ?? []).map((rec) => (
             <li
               key={rec.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs"
             >
-              <div>
-                <p className="font-medium">
+              <div className="space-y-0.5">
+                <p className="font-medium tabular-nums">
                   Actual:{" "}
-                  {formatMinorCurrency(rec.actual_balance_minor, rec.currency)}{" "}
-                  <span className="text-muted-foreground">
-                    (computed{" "}
-                    {formatMinorCurrency(
-                      rec.computed_balance_minor,
-                      rec.currency
-                    )}
-                    , adj{" "}
-                    {formatSignedMinor(rec.adjustment_minor, rec.currency)})
-                  </span>
+                  {formatMinorCurrency(rec.actual_balance_minor, rec.currency)}
+                </p>
+                <p className="text-muted-foreground tabular-nums">
+                  Ledger{" "}
+                  {formatMinorCurrency(
+                    rec.computed_balance_minor,
+                    rec.currency
+                  )}{" "}
+                  · Adj {formatSignedMinor(rec.adjustment_minor, rec.currency)}
                 </p>
                 {rec.note && (
                   <p className="text-muted-foreground">{rec.note}</p>

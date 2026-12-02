@@ -1,6 +1,4 @@
 import { DetailDrawerContent } from "@/components/detail-drawer-content"
-import { IconTooltip } from "@/components/icon-tooltip"
-import { CreditCardIcon, HistoryIcon, WalletIcon } from "lucide-react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,10 +8,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Card,
   CardContent,
@@ -22,17 +19,35 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Drawer, DrawerTrigger } from "@/components/ui/drawer"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import {
   formatMinorCurrency,
   formatSignedMinor,
   formatUtcInTimezone,
 } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import {
+  ArrowUpRightIcon,
+  CreditCardIcon,
+  GitMergeIcon,
+  HistoryIcon,
+  MoreHorizontalIcon,
+  Trash2Icon,
+  WalletIcon,
+} from "lucide-react"
+import Link from "next/link"
+import { useState } from "react"
 import {
   AccountBillingDrawer,
   AccountReconciliationHistory,
 } from "./account-billing-drawer"
-import { cn } from "@/lib/utils"
 import { ACCOUNT_TYPE_LABELS } from "./account-type-labels"
 
 export function AccountCard({
@@ -62,40 +77,57 @@ export function AccountCard({
   deleting: boolean
   onDelete: (id: string) => void
 }) {
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const AccountIcon =
     account.type === "digital_wallet" ? WalletIcon : CreditCardIcon
+  const identifiers = account.identifiers ?? []
+  const transactionsHref = `/transactions?accountId=${encodeURIComponent(account.id)}`
   return (
     <Card className="min-w-0 gap-4">
-      <CardHeader className="gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <span
+      <CardHeader className="gap-2.5">
+        <div className="flex min-w-0 items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <span
+              className={cn(
+                "grid size-10 shrink-0 place-items-center rounded-lg",
+                {
+                  credit_card: "bg-credit text-credit-foreground",
+                  debit_card: "bg-wallet text-wallet-foreground",
+                  digital_wallet: "bg-wallet text-wallet-foreground",
+                }[account.type]
+              )}
+            >
+              <AccountIcon className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <CardTitle className="wrap-break-word">
+                <Link
+                  href={transactionsHref}
+                  className="transition-colors hover:text-primary"
+                >
+                  {account.name}
+                </Link>
+              </CardTitle>
+              <p className="text-xs text-muted-foreground">
+                {ACCOUNT_TYPE_LABELS[account.type]}
+              </p>
+            </div>
+          </div>
+          <Link
+            href={transactionsHref}
             className={cn(
-              "grid size-10 shrink-0 place-items-center rounded-lg",
-              {
-                credit_card: "bg-credit text-credit-foreground",
-                debit_card: "bg-secondary text-secondary-foreground",
-                digital_wallet: "bg-wallet text-wallet-foreground",
-              }[account.type]
+              buttonVariants({ variant: "ghost", size: "xs" }),
+              "shrink-0 text-muted-foreground hover:text-foreground"
             )}
           >
-            <AccountIcon className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <CardTitle className="wrap-break-word">{account.name}</CardTitle>
-            <p className="text-xs text-muted-foreground">
-              {ACCOUNT_TYPE_LABELS[account.type]}
-            </p>
-          </div>
+            Transactions
+            <ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
+          </Link>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
           {account.status === "provisional" && (
             <Badge variant="outline">Provisional</Badge>
           )}
-          {(account.identifiers ?? []).map((ident) => (
-            <Badge key={ident.id} variant="outline" className="font-mono">
-              {ident.value}
-            </Badge>
-          ))}
           {account.uncounted_foreign_count > 0 && (
             <Badge variant="outline">
               {account.uncounted_foreign_count} foreign{" "}
@@ -117,7 +149,7 @@ export function AccountCard({
         </div>
       </CardHeader>
 
-      <CardContent>
+      <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/55 p-3">
           <div>
             {account.computed_balance_minor !== null ? (
@@ -145,16 +177,21 @@ export function AccountCard({
               </>
             )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Drawer swipeDirection="right">
-              <IconTooltip label="Reconciliation history">
-                <DrawerTrigger
-                  render={<Button variant="outline" size="icon-sm" />}
-                  aria-label={`Reconciliation history for ${account.name}`}
-                >
-                  <HistoryIcon />
-                </DrawerTrigger>
-              </IconTooltip>
+              <DrawerTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-h-10 sm:min-h-8"
+                  />
+                }
+                aria-label={`Reconciliation history for ${account.name}`}
+              >
+                <HistoryIcon className="size-3.5" aria-hidden="true" />
+                <span>History</span>
+              </DrawerTrigger>
               <DetailDrawerContent
                 title="Reconciliation history"
                 description={account.name}
@@ -173,42 +210,58 @@ export function AccountCard({
             )}
           </div>
         </div>
-        {account.latest_reconciliation && (
-          <p className="text-xs text-muted-foreground">
-            Last reconciled{" "}
-            {formatUtcInTimezone(
-              account.latest_reconciliation.recorded_at_utc,
-              timezone
-            )}
+        <div className="space-y-1 text-xs text-muted-foreground">
+          <p>
+            {account.latest_reconciliation
+              ? `Last reconciled ${formatUtcInTimezone(
+                  account.latest_reconciliation.recorded_at_utc,
+                  timezone
+                )}`
+              : "Not reconciled yet"}
           </p>
-        )}
+          {identifiers.length > 0 && (
+            <p className="truncate font-mono text-[11px] text-muted-foreground/80">
+              Matches:{" "}
+              {identifiers
+                .slice(0, 2)
+                .map((i) => i.value)
+                .join(", ")}
+              {identifiers.length > 2 ? ` +${identifiers.length - 2} more` : ""}
+            </p>
+          )}
+        </div>
       </CardContent>
 
       <CardFooter className="mt-auto flex flex-wrap items-center gap-2 border-t [&.border-t]:pt-4">
         {account.status === "provisional" && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={confirming}
-            onClick={() => onConfirm(account.id)}
-          >
-            Confirm
-          </Button>
+          <>
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-10 sm:min-h-8"
+              disabled={confirming}
+              onClick={() => onConfirm(account.id)}
+            >
+              Confirm
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-10 sm:min-h-8"
+              onPointerEnter={preloadMergeAccountDialog}
+              onFocus={preloadMergeAccountDialog}
+              onClick={() => setMergingAccount(account)}
+            >
+              Merge into...
+            </Button>
+          </>
         )}
         <Button
           type="button"
           variant="outline"
           size="sm"
-          onPointerEnter={preloadAccountFormDialog}
-          onFocus={preloadAccountFormDialog}
-          onClick={(event) => openAccountForm(account, event.currentTarget)}
-        >
-          Edit
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
+          className="min-h-10 sm:min-h-8"
           onPointerEnter={preloadReconcileAccountDialog}
           onFocus={preloadReconcileAccountDialog}
           onClick={() => setReconcilingAccount(account)}
@@ -221,25 +274,58 @@ export function AccountCard({
           type="button"
           variant="outline"
           size="sm"
-          onPointerEnter={preloadMergeAccountDialog}
-          onFocus={preloadMergeAccountDialog}
-          onClick={() => setMergingAccount(account)}
+          className="min-h-10 sm:min-h-8"
+          onPointerEnter={preloadAccountFormDialog}
+          onFocus={preloadAccountFormDialog}
+          onClick={(event) => openAccountForm(account, event.currentTarget)}
         >
-          Merge into...
+          Edit
         </Button>
-        <AlertDialog>
-          <AlertDialogTrigger
-            render={<Button type="button" variant="destructive" size="sm" />}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="ml-auto min-h-10 min-w-10 sm:min-h-8 sm:min-w-8"
+                aria-label={`More actions for ${account.name}`}
+              />
+            }
           >
-            Delete
-          </AlertDialogTrigger>
+            <MoreHorizontalIcon className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {account.status !== "provisional" && (
+              <>
+                <DropdownMenuItem
+                  onPointerEnter={preloadMergeAccountDialog}
+                  onClick={() => setMergingAccount(account)}
+                >
+                  <GitMergeIcon className="size-4" />
+                  Merge into...
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2Icon className="size-4" />
+              Delete account
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Delete {account.name}?</AlertDialogTitle>
               <AlertDialogDescription>
                 This permanently deletes {account.name} and removes its
-                identifiers and reconciliation history. This action cannot be
-                undone.
+                identifiers and reconciliation history. Existing transactions
+                stay in your ledger as unassigned. This action cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

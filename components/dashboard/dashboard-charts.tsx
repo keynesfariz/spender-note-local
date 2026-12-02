@@ -30,20 +30,24 @@ import type {
   DailySpendingPoint,
   MonthlySpendingSummary,
 } from "@/lib/api/types.generated"
-import { formatMinorCurrency } from "@/lib/format"
+import {
+  formatMinorCompact,
+  formatMinorCurrency,
+  formatYearMonthLabel,
+} from "@/lib/format"
 
 const cashflowChartConfig = {
   expense_minor: {
     label: "Expenses",
-    color: "var(--chart-1)",
+    color: "var(--peach)",
   },
   income_minor: {
     label: "Income",
-    color: "var(--chart-3)",
+    color: "var(--mint)",
   },
   net_minor: {
     label: "Net spending",
-    color: "var(--chart-5)",
+    color: "var(--primary)",
   },
 } satisfies ChartConfig
 
@@ -76,22 +80,6 @@ function formatMonthTick(month: string): string {
     return shortMonthNames[monthNum - 1]
   }
   return month
-}
-
-function formatAxisCompact(value: number, currency: string): string {
-  if (value === 0) return "0"
-  const abs = Math.abs(value)
-  const sign = value < 0 ? "-" : ""
-  if (abs >= 1_000_000_000) {
-    return `${sign}${(abs / 1_000_000_000).toFixed(1)}B`
-  }
-  if (abs >= 1_000_000) {
-    return `${sign}${(abs / 1_000_000).toFixed(1)}M`
-  }
-  if (abs >= 1_000) {
-    return `${sign}${(abs / 1_000).toFixed(0)}k`
-  }
-  return formatMinorCurrency(value, currency)
 }
 
 function createTooltipFormatter(config: ChartConfig, currency: string) {
@@ -199,7 +187,7 @@ export const DashboardCharts = memo(function DashboardCharts({
     >
       <CashflowChartCard
         title="This month"
-        description={`Daily expenses and income for ${summary.month}`}
+        description={`Daily expenses and income for ${formatYearMonthLabel(summary.month)}`}
         emptyText="No local-currency expenses or income recorded for this month."
         hasActivity={hasDailyActivity}
         config={cashflowChartConfig}
@@ -218,7 +206,7 @@ export const DashboardCharts = memo(function DashboardCharts({
             tickLine={false}
             axisLine={false}
             width={48}
-            tickFormatter={(v) => formatAxisCompact(Number(v), currency)}
+            tickFormatter={(v) => formatMinorCompact(Number(v), currency)}
           />
           <ChartTooltip
             content={<DailyTooltipContent formatter={tooltipFormatter} />}
@@ -239,7 +227,7 @@ export const DashboardCharts = memo(function DashboardCharts({
 
       <CashflowChartCard
         title="6-month trend"
-        description={`Expenses, income, and net spending through ${summary.month}`}
+        description={`Expenses, income, and net spending through ${formatYearMonthLabel(summary.month)}`}
         emptyText="No local-currency activity across the last 6 months."
         hasActivity={hasTrendActivity}
         config={cashflowChartConfig}
@@ -261,7 +249,7 @@ export const DashboardCharts = memo(function DashboardCharts({
             tickLine={false}
             axisLine={false}
             width={48}
-            tickFormatter={(v) => formatAxisCompact(Number(v), currency)}
+            tickFormatter={(v) => formatMinorCompact(Number(v), currency)}
           />
           <ChartTooltip
             content={<ChartTooltipContent formatter={tooltipFormatter} />}

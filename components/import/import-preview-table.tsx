@@ -3,38 +3,45 @@ import { ImportPreviewRow } from "./import-preview-row"
 import { type ParsedManualImportRow } from "@/lib/manual-import"
 
 export function ImportPreviewTable({
-  allValidSelected,
+  allVisibleValidSelected,
+  someVisibleValidSelected,
   importPending,
-  validCount,
-  toggleAllValid,
+  visibleValidCount,
+  toggleAllVisibleValid,
   rows,
   deselectedIndices,
   toggleRowSelection,
 }: {
-  allValidSelected: boolean
+  allVisibleValidSelected: boolean
+  someVisibleValidSelected: boolean
   importPending: boolean
-  validCount: number
-  toggleAllValid: (checked: boolean) => void
+  visibleValidCount: number
+  toggleAllVisibleValid: (checked: boolean) => void
   rows: ParsedManualImportRow[]
   deselectedIndices: ReadonlySet<number>
   toggleRowSelection: (index: number, checked: boolean) => void
 }) {
   return (
-    <div className="overflow-x-auto rounded-md border">
+    <div className="max-h-[60vh] overflow-auto rounded-2xl border">
       <table className="w-full text-sm">
-        <thead className="border-b bg-muted/40 text-left text-xs font-medium text-muted-foreground">
+        <thead className="sticky top-0 z-10 border-b bg-muted/95 text-left text-xs font-medium text-muted-foreground backdrop-blur-xs">
           <tr>
             <th className="w-10 px-3 py-2.5">
               <Checkbox
-                aria-label="Select all valid rows"
-                checked={allValidSelected}
-                disabled={importPending || validCount === 0}
-                onCheckedChange={(checked) => toggleAllValid(Boolean(checked))}
+                aria-label={`Select all ${visibleValidCount} visible valid rows`}
+                checked={allVisibleValidSelected}
+                indeterminate={
+                  someVisibleValidSelected && !allVisibleValidSelected
+                }
+                disabled={importPending || visibleValidCount === 0}
+                onCheckedChange={(checked) =>
+                  toggleAllVisibleValid(Boolean(checked))
+                }
               />
             </th>
             <th className="px-3 py-2.5">Date</th>
-            <th className="px-3 py-2.5">Remark</th>
-            <th className="px-3 py-2.5">Kind</th>
+            <th className="px-3 py-2.5">Description</th>
+            <th className="px-3 py-2.5">Type</th>
             <th className="px-3 py-2.5">Category &amp; Tags</th>
             <th className="px-3 py-2.5 text-right">Amount</th>
           </tr>

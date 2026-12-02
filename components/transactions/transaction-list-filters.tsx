@@ -1,9 +1,14 @@
-import { RotateCcwIcon } from "lucide-react"
+import { RotateCcwIcon, SlidersHorizontalIcon } from "lucide-react"
+import { useEffect, useRef } from "react"
 import { DynamicIcon } from "@/components/dynamic-icon"
 import { DebouncedSearchInput } from "@/components/debounced-search-input"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Label } from "@/components/ui/label"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import {
   Select,
   SelectContent,
@@ -11,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+
 const TRANSACTION_SOURCE_OPTIONS = [
   { value: "all", label: "All sources" },
   { value: "gmail", label: "Gmail" },
@@ -33,7 +39,6 @@ export function TransactionListFilters({
   source,
   onSourceChange,
   unreviewedOnly,
-  onUnreviewedOnlyChange,
   onResetFilters,
   categoryFilterItems,
   tagFilterItems,
@@ -52,29 +57,62 @@ export function TransactionListFilters({
   source: TransactionSourceFilter
   onSourceChange: (value: TransactionSourceFilter) => void
   unreviewedOnly: boolean
-  onUnreviewedOnlyChange: (value: boolean) => void
   onResetFilters: () => void
   categoryFilterItems: { value: string; label: string }[]
   tagFilterItems: { value: string; label: string }[]
   accountFilterItems: { value: string; label: string }[]
   categoryIconMap: ReadonlyMap<string, string>
 }) {
+  const searchWrapRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (
+        e.key !== "/" ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        document.activeElement instanceof HTMLInputElement ||
+        document.activeElement instanceof HTMLTextAreaElement ||
+        (document.activeElement instanceof HTMLElement &&
+          document.activeElement.isContentEditable)
+      ) {
+        return
+      }
+      const input = searchWrapRef.current?.querySelector("input")
+      if (input) {
+        e.preventDefault()
+        input.focus()
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [])
+
+  const extraFilterCount =
+    (tag ? 1 : 0) + (accountId !== "all" ? 1 : 0) + (source !== "all" ? 1 : 0)
+  const hasAnyFilter = Boolean(
+    search || category || extraFilterCount > 0 || unreviewedOnly
+  )
+
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
-      <DebouncedSearchInput
-        key={searchResetKey}
-        label="Search transactions"
-        placeholder="Search remarks or notes..."
-        value={search}
-        onSearch={onSearchChange}
-      />
+    <div className="flex flex-wrap items-center gap-2">
+      <div ref={searchWrapRef} className="min-w-56 flex-1">
+        <DebouncedSearchInput
+          key={searchResetKey}
+          label="Search transactions"
+          placeholder="Search remarks or notes… (press /)"
+          value={search}
+          onSearch={onSearchChange}
+        />
+      </div>
 
       <Select
         items={categoryFilterItems}
         value={category}
         onValueChange={(value) => onCategoryChange(value ?? "")}
       >
-        <SelectTrigger className="w-full" aria-label="Filter by category">
+        <SelectTrigger className="w-44" aria-label="Filter by category">
           <SelectValue placeholder="All categories" />
         </SelectTrigger>
         <SelectContent>
@@ -96,59 +134,71 @@ export function TransactionListFilters({
         </SelectContent>
       </Select>
 
-      <PlainTransactionFilter
-        items={tagFilterItems}
-        value={tag}
-        onValueChange={(value) => onTagChange(value ?? "")}
-        label="Filter by tag"
-        placeholder="All tags"
-      />
-
-      <PlainTransactionFilter
-        items={accountFilterItems}
-        value={accountId}
-        onValueChange={(value) => onAccountIdChange(value ?? "all")}
-        label="Filter by account"
-        placeholder="All accounts"
-      />
-
-      <PlainTransactionFilter
-        items={TRANSACTION_SOURCE_OPTIONS}
-        value={source}
-        onValueChange={(value) => onSourceChange(value ?? "all")}
-        label="Filter by source"
-        placeholder="All sources"
-      />
-
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:col-span-2 lg:col-span-1">
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="unreviewed-filter"
-            checked={unreviewedOnly}
-            onCheckedChange={(checked) =>
-              onUnreviewedOnlyChange(Boolean(checked))
-            }
-          />
-          <Label htmlFor="unreviewed-filter">Needs review</Label>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onResetFilters}
-          disabled={
-            !search &&
-            !category &&
-            !tag &&
-            accountId === "all" &&
-            source === "all" &&
-            !unreviewedOnly
+      <Popover>
+        <PopoverTrigger
+          render={
+            <Button type="button" variant="outline" size="default" />
           }
         >
+          <SlidersHorizontalIcon className="size-4" aria-hidden="true" />
+          <span>Filters</span>
+          {extraFilterCount > 0 && (
+            <Badge variant="secondary" className="tabular-nums">
+              {extraFilterCount}
+            </Badge>
+          )}
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-72 space-y-3 p-4">
+          <div className="space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">
+              Tag
+            </span>
+            <PlainTransactionFilter
+              items={tagFilterItems}
+              value={tag}
+              onValueChange={(value) => onTagChange(value ?? "")}
+              label="Filter by tag"
+              placeholder="All tags"
+            />
+          </div>
+          <div className="space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">
+              Account
+            </span>
+            <PlainTransactionFilter
+              items={accountFilterItems}
+              value={accountId}
+              onValueChange={(value) => onAccountIdChange(value ?? "all")}
+              label="Filter by account"
+              placeholder="All accounts"
+            />
+          </div>
+          <div className="space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">
+              Source
+            </span>
+            <PlainTransactionFilter
+              items={TRANSACTION_SOURCE_OPTIONS}
+              value={source}
+              onValueChange={(value) => onSourceChange(value ?? "all")}
+              label="Filter by source"
+              placeholder="All sources"
+            />
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      {hasAnyFilter && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={onResetFilters}
+        >
           <RotateCcwIcon aria-hidden="true" />
-          Reset filters
+          Reset
         </Button>
-      </div>
+      )}
     </div>
   )
 }

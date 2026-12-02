@@ -1,5 +1,5 @@
 import { Clock3Icon, PencilIcon } from "lucide-react"
-import { memo } from "react"
+import { memo, useRef } from "react"
 import { CategoryBadge } from "@/components/categories/category-badge"
 import { IconTooltip } from "@/components/icon-tooltip"
 import { ReviewedIcon } from "@/components/transactions/reviewed"
@@ -18,11 +18,12 @@ function sourceBadgeLabel(tx: TransactionListItem): string {
   if (tx.sourceCount > 1) return `${tx.sourceCount} emails`
   if (tx.sourceCount === 1) return "1 email"
   if (tx.source_type === "manual") return "Manual"
-  return "0 emails"
+  return "Imported"
 }
 
 export const TransactionRow = memo(function TransactionRow({
   tx,
+  accountType,
   categoryIcon,
   timezone,
   isSelected,
@@ -33,30 +34,44 @@ export const TransactionRow = memo(function TransactionRow({
   onMarkReviewed,
 }: {
   tx: TransactionListItem
+  accountType?: string
   categoryIcon: string | undefined
   timezone: string | null | undefined
   isSelected: boolean
   separated: boolean
   actionsDisabled: boolean
-  onToggleRow: (id: string, checked: boolean) => void
+  onToggleRow: (id: string, checked: boolean, shiftKey?: boolean) => void
   onSelectTransaction: (id: string) => void
   onMarkReviewed: (ids: string[]) => void
 }) {
+  const shiftKeyRef = useRef(false)
   const title = tx.remark
   const isTransfer = tx.kind === "transfer"
   const kindLabel = transactionKindLabel(tx.kind)
   const formattedAmount = formatTransactionAmount(tx)
+  const accountLabel =
+    tx.account_name ??
+    (tx.payment_method_raw
+      ? `Unassigned (${tx.payment_method_raw})`
+      : "Unassigned")
+
   return (
     <li>
       {separated && <Separator className="my-1" />}
       <div
         data-selected={isSelected}
-        className="flex items-center gap-2 rounded-lg p-3 transition-colors hover:bg-muted data-[selected=true]:bg-secondary/60 data-[selected=true]:hover:bg-secondary"
+        className="flex items-center gap-2 rounded-xl p-3 transition-colors hover:bg-muted/70 data-[selected=true]:bg-secondary/60 data-[selected=true]:hover:bg-secondary"
       >
         <Checkbox
           aria-label={`Select ${kindLabel.toLowerCase()} ${title} (${formattedAmount})`}
           checked={isSelected}
-          onCheckedChange={(checked) => onToggleRow(tx.id, Boolean(checked))}
+          onPointerDown={(e) => {
+            shiftKeyRef.current = e.shiftKey
+          }}
+          onCheckedChange={(checked) => {
+            onToggleRow(tx.id, Boolean(checked), shiftKeyRef.current)
+            shiftKeyRef.current = false
+          }}
         />
         <Button
           type="button"
@@ -76,16 +91,28 @@ export const TransactionRow = memo(function TransactionRow({
                 </IconTooltip>
               )}
             </span>
-            <span className="block text-xs text-muted-foreground">
-              {tx.account_name ??
-                (tx.payment_method_raw
-                  ? `Unassigned (${tx.payment_method_raw})`
-                  : "Unassigned")}{" "}
-              {isTransfer && (
-                <> → {tx.destination_account_name ?? "Unknown account"}</>
+            <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              {tx.account_name ? (
+                <Badge
+                  className={
+                    accountType === "credit_card"
+                      ? "bg-credit text-credit-foreground"
+                      : "bg-wallet text-wallet-foreground"
+                  }
+                >
+                  {accountLabel}
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="text-muted-foreground">
+                  {accountLabel}
+                </Badge>
               )}
-              {" · "}
-              {formatUtcInTimezone(tx.occurred_at_utc, timezone)}
+              {isTransfer && (
+                <span>
+                  → {tx.destination_account_name ?? "Unknown account"}
+                </span>
+              )}
+              <span>· {formatUtcInTimezone(tx.occurred_at_utc, timezone)}</span>
             </span>
           </span>
           <span className="flex flex-wrap items-center gap-1.5 sm:col-start-1 sm:row-start-2">
@@ -122,7 +149,7 @@ export const TransactionRow = memo(function TransactionRow({
               aria-label={`Mark ${title} as reviewed`}
               disabled={actionsDisabled}
               onClick={() => onMarkReviewed([tx.id])}
-              className="rounded-full bg-amber-100 text-amber-800 hover:bg-amber-200 hover:text-amber-950 dark:bg-amber-950 dark:text-amber-300 dark:hover:bg-amber-900"
+              className="rounded-full bg-credit/70 text-credit-foreground hover:bg-credit"
             >
               <Clock3Icon className="size-4" aria-hidden="true" />
             </Button>

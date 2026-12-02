@@ -5,11 +5,13 @@ import { useQuery } from "@tanstack/react-query"
 import {
   ArrowRightLeftIcon,
   CheckCircle2Icon,
+  ChevronDownIcon,
+  Clock3Icon,
   CopyIcon,
   MergeIcon,
   Trash2Icon,
 } from "lucide-react"
-import { useMemo } from "react"
+import { useCallback, useMemo, useRef } from "react"
 
 import { PaginationControls } from "@/components/pagination-controls"
 
@@ -20,6 +22,12 @@ import { AlertDialog, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { categoriesQuery } from "@/lib/api/categories"
 import { tagsQuery } from "@/lib/api/tags"
@@ -41,6 +49,7 @@ export function TransactionList({
   timezone,
   isLoading,
   errorMessage,
+  onRetry,
   search,
   searchResetKey,
   onSearchChange,
@@ -55,6 +64,11 @@ export function TransactionList({
   unreviewedOnly,
   onUnreviewedOnlyChange,
   onResetFilters,
+  onViewThisMonth,
+  onShowAllDates,
+  isAllDates,
+  allInRangeReviewed,
+  unreviewedInRangeCount,
   selectedTransactions,
   onToggleRow,
   onToggleSelectAllPage,
@@ -80,6 +94,7 @@ export function TransactionList({
   timezone: string | null | undefined
   isLoading: boolean
   errorMessage: string | null
+  onRetry?: () => void
   search: string
   searchResetKey: number
   onSearchChange: (value: string) => void
@@ -94,6 +109,11 @@ export function TransactionList({
   unreviewedOnly: boolean
   onUnreviewedOnlyChange: (value: boolean) => void
   onResetFilters: () => void
+  onViewThisMonth?: () => void
+  onShowAllDates?: () => void
+  isAllDates?: boolean
+  allInRangeReviewed?: boolean
+  unreviewedInRangeCount?: number
   selectedTransactions: TransactionListItem[]
   onToggleRow: (id: string, checked: boolean) => void
   onToggleSelectAllPage: (checked: boolean) => void
@@ -116,11 +136,20 @@ export function TransactionList({
 }) {
   const catListQuery = useQuery(categoriesQuery())
   const tagListQuery = useQuery(tagsQuery())
+  const lastClickedIdRef = useRef<string | null>(null)
 
   const selectedSet = useMemo(
     () => new Set(selectedTransactions.map((tx) => tx.id)),
     [selectedTransactions]
   )
+
+  const accountTypesById = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const acc of accounts) {
+      map[acc.id] = acc.type
+    }
+    return map
+  }, [accounts])
 
   const allOnPageSelected =
     transactions.length > 0 &&
@@ -203,40 +232,219 @@ export function TransactionList({
   const selectedTransactionNoun =
     selectedTransactions.length === 1 ? "transaction" : "transactions"
 
+  const handleRowToggle = useCallback(
+    (id: string, checked: boolean, shiftKey?: boolean) => {
+      if (shiftKey && lastClickedIdRef.current) {
+        const startIdx = transactions.findIndex(
+          (tx) => tx.id === lastClickedIdRef.current
+        )
+        const endIdx = transactions.findIndex((tx) => tx.id === id)
+        if (startIdx !== -1 && endIdx !== -1) {
+          const [from, to] =
+            startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx]
+          for (let i = from; i <= to; i += 1) {
+            onToggleRow(transactions[i].id, checked)
+          }
+          lastClickedIdRef.current = id
+          return
+        }
+      }
+      lastClickedIdRef.current = id
+      onToggleRow(id, checked)
+    },
+    [transactions, onToggleRow]
+  )
+
+  const filterBar = (
+    <TransactionListFilters
+      search={search}
+      searchResetKey={searchResetKey}
+      onSearchChange={onSearchChange}
+      category={category}
+      onCategoryChange={onCategoryChange}
+      tag={tag}
+      onTagChange={onTagChange}
+      accountId={accountId}
+      onAccountIdChange={onAccountIdChange}
+      source={source}
+      onSourceChange={onSourceChange}
+      unreviewedOnly={unreviewedOnly}
+      onResetFilters={onResetFilters}
+      categoryFilterItems={categoryFilterItems}
+      tagFilterItems={tagFilterItems}
+      accountFilterItems={accountFilterItems}
+      categoryIconMap={categoryIconMap}
+    />
+  )
+
+  const bulkActionsRow = (
+    <>
+      <IconTooltip label="Select all on page">
+        <Checkbox
+          aria-label="Select all on page"
+          className="ml-1.5 mr-1"
+          disabled={transactions.length === 0 || isLoading}
+          checked={allOnPageSelected}
+          indeterminate={someOnPageSelected}
+          onCheckedChange={(checked) => onToggleSelectAllPage(Boolean(checked))}
+        />
+      </IconTooltip>
+      <span
+        role="status"
+        className="mr-1 text-xs font-medium text-foreground tabular-nums"
+      >
+        {selectedTransactions.length} selected
+      </span>
+      <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-8 hover:bg-card/80"
+        disabled={
+          !selectedTransactions.some((tx) => tx.reviewed === 0) ||
+          isMarkingReviewed ||
+          isDeleting
+        }
+        onClick={() => onMarkReviewed(selectedTransactions.map((tx) => tx.id))}
+      >
+        <CheckCircle2Icon aria-hidden="true" />
+        <span>{isMarkingReviewed ? "Marking..." : "Mark reviewed"}</span>
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-8 hover:bg-card/80"
+        disabled={
+          isMarkingReviewed ||
+          isDeleting ||
+          selectedTransactions.some(
+            (tx) =>
+              tx.kind === "transfer" ||
+              tx.kind === "income" ||
+              tx.sourceCount === 0
+          )
+        }
+        onClick={onMarkAsTransfer}
+      >
+        <ArrowRightLeftIcon aria-hidden="true" />
+        <span>Mark as transfer</span>
+      </Button>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 hover:bg-card/80"
+              disabled={
+                isDeleting ||
+                (!eligibility.canDuplicate && !eligibility.canCombine)
+              }
+              aria-describedby={
+                disabledHint ? "merge-eligibility-reason" : undefined
+              }
+            />
+          }
+        >
+          <MergeIcon aria-hidden="true" />
+          <span>Merge</span>
+          <ChevronDownIcon className="size-3.5" aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-64">
+          <DropdownMenuItem
+            disabled={!eligibility.canDuplicate}
+            onClick={onOpenDuplicateMerge}
+            className="flex flex-col items-start gap-0.5 py-2"
+          >
+            <span className="flex items-center gap-1.5 font-medium">
+              <CopyIcon className="size-3.5" aria-hidden="true" />
+              Duplicate merge
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Same charge reported by multiple emails
+            </span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!eligibility.canCombine}
+            onClick={onOpenCombine}
+            className="flex flex-col items-start gap-0.5 py-2"
+          >
+            <span className="flex items-center gap-1.5 font-medium">
+              <MergeIcon className="size-3.5" aria-hidden="true" />
+              Combine transactions
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Sum multiple charges into one entry
+            </span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
+
+      <AlertDialog
+        open={deleteDialogOpen}
+        onOpenChange={onDeleteDialogOpenChange}
+      >
+        <AlertDialogTrigger
+          render={
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              className="h-8"
+              disabled={isDeleting || isMarkingReviewed}
+            />
+          }
+        >
+          <Trash2Icon aria-hidden="true" />
+          <span>{isDeleting ? "Deleting..." : "Delete"}</span>
+        </AlertDialogTrigger>
+        <DestructiveConfirmationContent
+          title={`Delete ${selectedTransactions.length} ${selectedTransactionNoun}?`}
+          description={`This permanently deletes the selected ${selectedTransactionNoun} and marks any linked source emails as dismissed.`}
+          confirmLabel={isDeleting ? "Deleting..." : "Delete forever"}
+          confirmDisabled={isDeleting}
+          cancelDisabled={isDeleting}
+          onConfirm={() =>
+            onDeleteSelected(selectedTransactions.map((tx) => tx.id))
+          }
+        />
+      </AlertDialog>
+    </>
+  )
+
   return (
     <Card>
-      <CardHeader className="space-y-3">
-        <TransactionListFilters
-          search={search}
-          searchResetKey={searchResetKey}
-          onSearchChange={onSearchChange}
-          category={category}
-          onCategoryChange={onCategoryChange}
-          tag={tag}
-          onTagChange={onTagChange}
-          accountId={accountId}
-          onAccountIdChange={onAccountIdChange}
-          source={source}
-          onSourceChange={onSourceChange}
-          unreviewedOnly={unreviewedOnly}
-          onUnreviewedOnlyChange={onUnreviewedOnlyChange}
-          onResetFilters={onResetFilters}
-          categoryFilterItems={categoryFilterItems}
-          tagFilterItems={tagFilterItems}
-          accountFilterItems={accountFilterItems}
-          categoryIconMap={categoryIconMap}
-        />
-
-        <div className="space-y-2 rounded-lg border bg-muted/40 px-3 py-3">
-          <div
-            className="flex flex-wrap items-center gap-2"
-            role="group"
-            aria-label="Bulk actions"
-          >
-            <IconTooltip label="Select all on page">
+      <CardHeader className="-mb-3 gap-2">
+        {selectedTransactions.length > 0 ? (
+          <div className="space-y-1.5">
+            <div
+              className="flex flex-wrap items-center gap-1 rounded-4xl border border-border bg-summary p-1"
+              role="group"
+              aria-label="Bulk actions"
+            >
+              {bulkActionsRow}
+            </div>
+            {disabledHint && (
+              <p
+                id="merge-eligibility-reason"
+                className="px-3 text-xs text-muted-foreground"
+              >
+                {disabledHint}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 rounded-4xl border border-border bg-summary p-1 [&_input]:h-8 [&_input]:border-transparent [&_input]:bg-transparent [&_input]:shadow-none [&_[data-slot=popover-trigger]]:h-8 [&_[data-slot=popover-trigger]]:border-transparent [&_[data-slot=popover-trigger]]:bg-transparent [&_[data-slot=popover-trigger]]:shadow-none [&_[data-slot=popover-trigger]:hover]:bg-card/70 [&_[data-slot=select-trigger]]:h-8 [&_[data-slot=select-trigger]]:border-transparent [&_[data-slot=select-trigger]]:bg-transparent [&_[data-slot=select-trigger]]:shadow-none [&_[data-slot=select-trigger]:hover]:bg-card/70">
+            <IconTooltip label="Select all on page (Shift+Click for range)">
               <Checkbox
                 aria-label="Select all on page"
-                className="mr-2"
+                className="ml-2"
                 disabled={transactions.length === 0 || isLoading}
                 checked={allOnPageSelected}
                 indeterminate={someOnPageSelected}
@@ -245,142 +453,39 @@ export function TransactionList({
                 }
               />
             </IconTooltip>
-            <IconTooltip label="Mark reviewed">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-8 px-0 md:w-auto md:px-2.5"
-                disabled={
-                  !selectedTransactions.some((tx) => tx.reviewed === 0) ||
-                  isMarkingReviewed ||
-                  isDeleting
-                }
-                onClick={() =>
-                  onMarkReviewed(selectedTransactions.map((tx) => tx.id))
-                }
-              >
-                <CheckCircle2Icon aria-hidden="true" />
-                <span className="sr-only md:not-sr-only">
-                  {isMarkingReviewed ? "Marking..." : "Mark reviewed"}
-                </span>
-              </Button>
-            </IconTooltip>
-            <IconTooltip label="Mark as transfer">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-8 px-0 md:w-auto md:px-2.5"
-                disabled={
-                  isMarkingReviewed ||
-                  isDeleting ||
-                  selectedTransactions.length === 0 ||
-                  selectedTransactions.some(
-                    (tx) =>
-                      tx.kind === "transfer" ||
-                      tx.kind === "income" ||
-                      tx.sourceCount === 0
-                  )
-                }
-                onClick={onMarkAsTransfer}
-              >
-                <ArrowRightLeftIcon aria-hidden="true" />
-                <span className="sr-only md:not-sr-only">Mark as transfer</span>
-              </Button>
-            </IconTooltip>
-            <IconTooltip label="Duplicate merge">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-8 px-0 md:w-auto md:px-2.5"
-                disabled={!eligibility.canDuplicate || isDeleting}
-                aria-describedby={
-                  selectedTransactions.length > 0 &&
-                  disabledHint &&
-                  !eligibility.canDuplicate
-                    ? "merge-eligibility-reason"
-                    : undefined
-                }
-                onClick={onOpenDuplicateMerge}
-              >
-                <CopyIcon aria-hidden="true" />
-                <span className="sr-only md:not-sr-only">Duplicate merge</span>
-              </Button>
-            </IconTooltip>
-            <IconTooltip label="Combine transactions">
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                className="w-8 px-0 md:w-auto md:px-2.5"
-                disabled={!eligibility.canCombine || isDeleting}
-                aria-describedby={
-                  selectedTransactions.length > 0 &&
-                  disabledHint &&
-                  !eligibility.canCombine
-                    ? "merge-eligibility-reason"
-                    : undefined
-                }
-                onClick={onOpenCombine}
-              >
-                <MergeIcon aria-hidden="true" />
-                <span className="sr-only md:not-sr-only">
-                  Combine transactions
-                </span>
-              </Button>
-            </IconTooltip>
-            <AlertDialog
-              open={deleteDialogOpen}
-              onOpenChange={onDeleteDialogOpenChange}
+            <span aria-hidden="true" className="h-4 w-px bg-border" />
+            <div className="min-w-0 flex-1">{filterBar}</div>
+            <span aria-hidden="true" className="h-4 w-px bg-border" />
+            <Button
+              type="button"
+              variant={unreviewedOnly ? "secondary" : "ghost"}
+              size="sm"
+              aria-pressed={unreviewedOnly}
+              onClick={() => onUnreviewedOnlyChange(!unreviewedOnly)}
+              className="h-8 gap-1.5 px-3 hover:bg-card/70"
             >
-              <IconTooltip label="Delete selected transactions">
-                <AlertDialogTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="sm"
-                      className="w-8 px-0 md:w-auto md:px-2.5"
-                      disabled={
-                        selectedTransactions.length === 0 ||
-                        isDeleting ||
-                        isMarkingReviewed
-                      }
-                    />
-                  }
-                >
-                  <Trash2Icon aria-hidden="true" />
-                  <span className="sr-only md:not-sr-only">
-                    {isDeleting ? "Deleting..." : "Delete"}
-                  </span>
-                </AlertDialogTrigger>
-              </IconTooltip>
-              <DestructiveConfirmationContent
-                title={`Delete ${selectedTransactions.length} ${selectedTransactionNoun}?`}
-                description={`This permanently deletes the selected ${selectedTransactionNoun} and marks any linked source emails as dismissed.`}
-                confirmLabel={isDeleting ? "Deleting..." : "Delete forever"}
-                confirmDisabled={isDeleting}
-                cancelDisabled={isDeleting}
-                onConfirm={() =>
-                  onDeleteSelected(selectedTransactions.map((tx) => tx.id))
-                }
-              />
-            </AlertDialog>
+              {allInRangeReviewed ? (
+                <>
+                  <CheckCircle2Icon
+                    className="size-3.5 text-primary"
+                    aria-hidden="true"
+                  />
+                  <span>All reviewed</span>
+                </>
+              ) : (unreviewedInRangeCount ?? 0) > 0 ? (
+                <>
+                  <Clock3Icon
+                    className="size-3.5 text-credit-foreground"
+                    aria-hidden="true"
+                  />
+                  <span>{unreviewedInRangeCount} need review</span>
+                </>
+              ) : (
+                <span className="text-muted-foreground">Needs review</span>
+              )}
+            </Button>
           </div>
-          {selectedTransactions.length > 0 ? (
-            <div className="flex items-baseline gap-3 text-xs leading-4 text-muted-foreground">
-              <span
-                role="status"
-                className="shrink-0 font-medium text-foreground"
-              >
-                {`${selectedTransactions.length} selected`}
-              </span>
-              <span id="merge-eligibility-reason">{disabledHint}</span>
-            </div>
-          ) : null}
-        </div>
+        )}
 
         {reviewErrorMessage && (
           <Alert variant="destructive">
@@ -403,24 +508,78 @@ export function TransactionList({
           </div>
         ) : errorMessage ? (
           <Alert variant="destructive">
-            <AlertDescription>{errorMessage}</AlertDescription>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <span>{errorMessage}</span>
+              {onRetry && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onRetry}
+                >
+                  Retry
+                </Button>
+              )}
+            </AlertDescription>
           </Alert>
         ) : transactions.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            No transactions match the current filters.
-          </p>
+          <div className="flex flex-col items-center gap-3 py-10 text-center">
+            <p className="text-sm text-muted-foreground">
+              No transactions match the current date range and filters.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {!isAllDates && onViewThisMonth && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onViewThisMonth}
+                >
+                  View this month
+                </Button>
+              )}
+              {!isAllDates && onShowAllDates && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onShowAllDates}
+                >
+                  Show all dates
+                </Button>
+              )}
+              {(search ||
+                category ||
+                tag ||
+                accountId !== "all" ||
+                source !== "all" ||
+                unreviewedOnly) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onResetFilters}
+                >
+                  Reset filters
+                </Button>
+              )}
+            </div>
+          </div>
         ) : (
           <ul className="space-y-1">
             {transactions.map((tx, idx) => (
               <TransactionRow
                 key={tx.id}
                 tx={tx}
+                accountType={
+                  tx.account_id ? accountTypesById[tx.account_id] : undefined
+                }
                 categoryIcon={categoryIconMap.get(tx.category)}
                 timezone={timezone}
                 isSelected={selectedSet.has(tx.id)}
                 separated={idx > 0}
                 actionsDisabled={isMarkingReviewed || isDeleting}
-                onToggleRow={onToggleRow}
+                onToggleRow={handleRowToggle}
                 onSelectTransaction={onSelectTransaction}
                 onMarkReviewed={onMarkReviewed}
               />

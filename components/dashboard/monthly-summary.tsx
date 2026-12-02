@@ -1,81 +1,105 @@
 "use client"
 
+import Link from "next/link"
+
 import { Badge } from "@/components/ui/badge"
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import type { MonthlySpendingSummary } from "@/lib/api/types.generated"
-import { formatMinorCurrency } from "@/lib/format"
+import { formatMinorCurrency, formatYearMonthLabel } from "@/lib/format"
 
 export function MonthlySummary({
   summary,
+  transactionsHref,
+  activeFilterLabels,
 }: {
   summary: MonthlySpendingSummary
+  transactionsHref: string
+  activeFilterLabels?: string[]
 }) {
   const currency = summary.currency ?? "USD"
+  const monthLabel = formatYearMonthLabel(summary.month)
+  const filterSuffix =
+    activeFilterLabels && activeFilterLabels.length > 0
+      ? ` · ${activeFilterLabels.join(" · ")}`
+      : ""
 
   return (
     <Card className="bg-summary ring-transparent">
-      <CardHeader>
-        <CardDescription>Net spending ({summary.month})</CardDescription>
-        <CardTitle className="text-3xl font-semibold text-primary tabular-nums">
-          {formatMinorCurrency(summary.netSpentMinor, currency)}
-        </CardTitle>
-        {summary.foreignCurrencyCount > 0 && (
-          <CardAction className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">
-              {summary.foreignCurrencyCount} foreign-currency (uncounted)
-            </Badge>
-          </CardAction>
-        )}
-      </CardHeader>
-      <CardContent>
-        <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-3">
+      <CardContent className="grid gap-6 sm:grid-cols-[1fr_auto] sm:items-center">
+        <div className="space-y-1.5">
+          <p className="text-sm text-muted-foreground">
+            Net spending · {monthLabel}
+            {filterSuffix}
+          </p>
+          <p className="font-heading text-4xl font-semibold tracking-tight text-foreground tabular-nums">
+            {formatMinorCurrency(summary.netSpentMinor, currency)}
+          </p>
+          <div className="flex flex-wrap items-center gap-2 pt-1 text-sm">
+            <Link
+              href={transactionsHref}
+              className="text-link underline-offset-4 hover:underline"
+            >
+              {summary.transactionCount}{" "}
+              {summary.transactionCount === 1 ? "transaction" : "transactions"}
+            </Link>
+            {summary.foreignCurrencyCount > 0 && (
+              <Badge
+                variant="secondary"
+                render={<Link href={transactionsHref} />}
+              >
+                {summary.foreignCurrencyCount} foreign (uncounted)
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        <dl className="grid grid-cols-3 gap-x-6 gap-y-2 border-t pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6">
           <div>
-            <dt className="text-sm text-muted-foreground">Expenses</dt>
-            <dd className="font-medium tabular-nums">
+            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className="size-2 rounded-full bg-credit"
+              />
+              Expenses
+            </dt>
+            <dd className="mt-0.5 text-base font-medium tabular-nums">
               {formatMinorCurrency(summary.totalSpentMinor, currency)}
             </dd>
           </div>
           <div>
-            <dt className="text-sm text-muted-foreground">Income</dt>
-            <dd className="font-medium tabular-nums">
+            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className="size-2 rounded-full bg-wallet"
+              />
+              Income
+            </dt>
+            <dd className="mt-0.5 text-base font-medium tabular-nums">
               {formatMinorCurrency(summary.incomeMinor, currency)}
             </dd>
           </div>
-        </dl>
-        <p className="text-sm text-muted-foreground">
-          {summary.transactionCount}{" "}
-          {summary.transactionCount === 1 ? "transaction" : "transactions"}
-        </p>
-        <dl className="mt-4 border-t pt-4">
           <div>
-            <dt className="text-sm text-muted-foreground">
-              Card payments for the full month
+            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className="size-2 rounded-full bg-primary/70"
+              />
+              Card payments
             </dt>
-            <dd className="font-medium tabular-nums">
+            <dd className="mt-0.5 text-base font-medium tabular-nums">
               {formatMinorCurrency(summary.cardPaymentsMinor, currency)}
             </dd>
+            {summary.foreignCardPaymentCount > 0 && (
+              <Badge
+                variant="secondary"
+                className="mt-1"
+                render={<Link href={transactionsHref} />}
+              >
+                +{summary.foreignCardPaymentCount} foreign
+              </Badge>
+            )}
           </div>
-          {summary.foreignCardPaymentCount > 0 && (
-            <div className="mt-2">
-              <dt className="sr-only">Foreign-currency card payments</dt>
-              <dd>
-                <Badge variant="secondary">
-                  {summary.foreignCardPaymentCount} foreign-currency (uncounted)
-                </Badge>
-              </dd>
-            </div>
-          )}
         </dl>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Card payments may cover purchases from earlier periods.
-        </p>
       </CardContent>
     </Card>
   )

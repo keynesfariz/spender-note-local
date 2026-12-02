@@ -1,8 +1,10 @@
 "use client"
 
+import Link from "next/link"
 import { memo, useMemo, useState } from "react"
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type {
@@ -64,18 +66,24 @@ function filterAndSortRows(
   })
 }
 
-function BreakdownCard({
+function BreakdownColumn({
   title,
   emptyText,
   rows,
   mode,
   currency,
+  getRowHref,
+  accountTypesById,
+  className,
 }: {
   title: string
   emptyText: string
   rows: SpendingGroupRow[]
   mode: BreakdownMode
   currency: string
+  getRowHref: (row: SpendingGroupRow) => string | null
+  accountTypesById?: Record<string, string>
+  className?: string
 }) {
   const visibleRows = useMemo(
     () => filterAndSortRows(rows, mode),
@@ -84,110 +92,170 @@ function BreakdownCard({
   const { getCount, getAmount } = MODE_CONFIG[mode]
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {visibleRows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{emptyText}</p>
-        ) : (
-          <ul className="space-y-2">
-            {visibleRows.map((row, idx) => {
-              const count = getCount(row)
-              const amount = getAmount(row)
-              const isNetInflow = mode === "combined" && amount < 0
+    <div className={className}>
+      <h3 className="mb-3 font-heading text-sm font-medium text-muted-foreground">
+        {title}
+      </h3>
+      {visibleRows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{emptyText}</p>
+      ) : (
+        <ul className="space-y-1">
+          {visibleRows.map((row, idx) => {
+            const count = getCount(row)
+            const amount = getAmount(row)
+            const isNetInflow = mode === "combined" && amount < 0
+            const showSplit =
+              mode === "combined" &&
+              row.expense_minor > 0 &&
+              row.income_minor > 0
+            const href = getRowHref(row)
+            const accountType = accountTypesById?.[row.key]
 
-              return (
-                <li key={row.key}>
-                  {idx > 0 && <Separator className="mb-2" />}
-                  <div className="flex items-start justify-between gap-3 text-sm">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{row.label}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {count} {count === 1 ? "tx" : "txs"}
-                        {mode === "combined" && (
-                          <>
-                            {" · "}Exp{" "}
-                            {formatMinorCurrency(row.expense_minor, currency)}
-                            {" · "}Inc{" "}
-                            {formatMinorCurrency(row.income_minor, currency)}
-                          </>
-                        )}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 font-medium tabular-nums ${
-                        isNetInflow
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : ""
-                      }`}
-                    >
-                      {formatMinorCurrency(amount, currency)}
-                    </span>
+            const rowContent = (
+              <div className="flex items-start justify-between gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-muted/60">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate font-medium">{row.label}</p>
+                    {accountType === "credit_card" ? (
+                      <Badge className="bg-credit text-credit-foreground">
+                        Credit
+                      </Badge>
+                    ) : accountType ? (
+                      <Badge className="bg-wallet text-wallet-foreground">
+                        Wallet
+                      </Badge>
+                    ) : null}
                   </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
+                  <p className="text-xs text-muted-foreground">
+                    {count} {count === 1 ? "transaction" : "transactions"}
+                    {showSplit && (
+                      <>
+                        {" · "}Expenses{" "}
+                        {formatMinorCurrency(row.expense_minor, currency)}
+                        {" · "}Income{" "}
+                        {formatMinorCurrency(row.income_minor, currency)}
+                      </>
+                    )}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <span
+                    className={`font-medium tabular-nums ${
+                      isNetInflow ? "text-primary" : ""
+                    }`}
+                  >
+                    {formatMinorCurrency(amount, currency)}
+                  </span>
+                  {isNetInflow && (
+                    <span className="block text-xs text-muted-foreground">
+                      Net inflow
+                    </span>
+                  )}
+                </div>
+              </div>
+            )
+
+            return (
+              <li key={row.key}>
+                {idx > 0 && <Separator className="my-1" />}
+                {href ? (
+                  <Link
+                    href={href}
+                    className="block rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  >
+                    {rowContent}
+                  </Link>
+                ) : (
+                  rowContent
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
   )
 }
 
 export const BreakdownPanels = memo(function BreakdownPanels({
   summary,
+  buildTransactionsHref,
+  accountTypesById,
 }: {
   summary: MonthlySpendingSummary
+  buildTransactionsHref: (overrides?: {
+    category?: string
+    tag?: string
+    accountId?: string
+  }) => string
+  accountTypesById?: Record<string, string>
 }) {
   const [mode, setMode] = useState<BreakdownMode>("combined")
   const currency = summary.currency ?? "USD"
   const { titlePrefix, emptyNoun } = MODE_CONFIG[mode]
 
-  return (
-    <section aria-label="Cashflow breakdowns" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">
-          Breakdowns
-        </h2>
-        <Tabs
-          value={mode}
-          onValueChange={(value) => setMode(value as BreakdownMode)}
-        >
-          <TabsList>
-            {MODES.map((m) => (
-              <TabsTrigger key={m} value={m}>
-                {MODE_CONFIG[m].label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-      </div>
+  const categoryHref = (row: SpendingGroupRow) =>
+    row.key && row.key !== "__uncategorized__"
+      ? buildTransactionsHref({ category: row.label })
+      : buildTransactionsHref()
+  const tagHref = (row: SpendingGroupRow) =>
+    row.key && row.key !== "__untagged__"
+      ? buildTransactionsHref({ tag: row.key })
+      : buildTransactionsHref()
+  const accountHref = (row: SpendingGroupRow) =>
+    row.key && row.key !== "__unassigned__"
+      ? buildTransactionsHref({ accountId: row.key })
+      : buildTransactionsHref()
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <BreakdownCard
-          title={`${titlePrefix} by category`}
-          emptyText={`No local-currency ${emptyNoun} by category yet.`}
-          rows={summary.byCategory}
-          mode={mode}
-          currency={currency}
-        />
-        <BreakdownCard
-          title={`${titlePrefix} by tag`}
-          emptyText={`No local-currency ${emptyNoun} by tag yet.`}
-          rows={summary.byTag}
-          mode={mode}
-          currency={currency}
-        />
-        <BreakdownCard
-          title={`${titlePrefix} by account`}
-          emptyText={`No local-currency ${emptyNoun} by account yet.`}
-          rows={summary.byAccount}
-          mode={mode}
-          currency={currency}
-        />
-      </div>
+  return (
+    <section aria-label="Cashflow breakdowns">
+      <Card className="gap-0 py-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
+          <h2 className="font-heading text-base font-medium">Breakdowns</h2>
+          <Tabs
+            value={mode}
+            onValueChange={(value) => setMode(value as BreakdownMode)}
+          >
+            <TabsList>
+              {MODES.map((m) => (
+                <TabsTrigger key={m} value={m}>
+                  {MODE_CONFIG[m].label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
+        <div className="grid divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0">
+          <BreakdownColumn
+            title={`${titlePrefix} by category`}
+            emptyText={`No local-currency ${emptyNoun} by category yet.`}
+            rows={summary.byCategory}
+            mode={mode}
+            currency={currency}
+            getRowHref={categoryHref}
+            className="p-6"
+          />
+          <BreakdownColumn
+            title={`${titlePrefix} by tag`}
+            emptyText={`No local-currency ${emptyNoun} by tag yet.`}
+            rows={summary.byTag}
+            mode={mode}
+            currency={currency}
+            getRowHref={tagHref}
+            className="p-6"
+          />
+          <BreakdownColumn
+            title={`${titlePrefix} by account`}
+            emptyText={`No local-currency ${emptyNoun} by account yet.`}
+            rows={summary.byAccount}
+            mode={mode}
+            currency={currency}
+            accountTypesById={accountTypesById}
+            getRowHref={accountHref}
+            className="p-6"
+          />
+        </div>
+      </Card>
     </section>
   )
 })

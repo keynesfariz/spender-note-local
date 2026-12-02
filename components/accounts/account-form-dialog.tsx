@@ -70,6 +70,7 @@ export function AccountFormDialog({
   currency,
   timezone,
   formTrigger,
+  onSaved,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -77,6 +78,7 @@ export function AccountFormDialog({
   currency: string
   timezone?: string | null
   formTrigger: RefObject<HTMLButtonElement | null>
+  onSaved?: (message: string) => void
 }) {
   const queryClient = useQueryClient()
   const formId = useId()
@@ -168,11 +170,16 @@ export function AccountFormDialog({
         initial_balance_minor: payload.initial_balance_minor ?? 0,
       })
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ["accounts"] })
       void queryClient.invalidateQueries({ queryKey: ["spending"] })
       void queryClient.invalidateQueries({ queryKey: ["transactions"] })
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
+      onSaved?.(
+        variables.id
+          ? `Updated ${variables.name}.`
+          : `Created ${variables.name}.`
+      )
       onOpenChange(false)
     },
     onError: (err) => {
@@ -321,7 +328,7 @@ export function AccountFormDialog({
           required
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Chase Sapphire"
+          placeholder="e.g. BCA Debit or Jenius Visa"
           {...invalidFieldProps(nameId)}
         />
         {renderFieldError(nameId)}
@@ -368,10 +375,16 @@ export function AccountFormDialog({
             required={!account}
             value={initialBalance}
             onChange={(e) => setInitialBalance(e.target.value)}
-            placeholder="0.00"
+            placeholder={minorToDecimalInput(0, account?.currency || currency)}
             {...invalidFieldProps(balanceId)}
           />
           {renderFieldError(balanceId)}
+          {account?.latest_reconciliation && (
+            <FieldDescription>
+              Current balance is anchored by your latest reconciliation. Use
+              Reconcile to adjust today&apos;s balance.
+            </FieldDescription>
+          )}
         </Field>
 
         <Field>

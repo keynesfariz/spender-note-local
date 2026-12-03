@@ -59,9 +59,13 @@ export function MergeAccountDialog({
   const hasExcludedAccounts =
     sourceAccount !== null && allAccounts.length - 1 > eligibleTargets.length
 
-  const [previous, setPrevious] = useState({ open: false, eligibleTargets })
-  if (previous.open !== open || previous.eligibleTargets !== eligibleTargets) {
-    setPrevious({ open, eligibleTargets })
+  const sourceId = sourceAccount?.id ?? null
+  const [previous, setPrevious] = useState<{
+    open: boolean
+    sourceId: string | null
+  }>({ open: false, sourceId: null })
+  if (previous.open !== open || previous.sourceId !== sourceId) {
+    setPrevious({ open, sourceId })
     if (open) {
       setTargetId("")
       setFormError(null)
@@ -128,6 +132,35 @@ export function MergeAccountDialog({
 
         {sourceAccount && (
           <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/40 px-3.5 py-2.5 text-sm">
+              <div className="min-w-0">
+                <p className="font-medium text-foreground">
+                  {sourceAccount.name}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {ACCOUNT_TYPE_LABELS[sourceAccount.type]} ·{" "}
+                  {(sourceAccount.identifiers?.length ?? 0) === 1
+                    ? "1 identifier"
+                    : `${sourceAccount.identifiers?.length ?? 0} identifiers`}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-xs text-muted-foreground">
+                  {sourceAccount.type === "credit_card"
+                    ? "Balance owed"
+                    : "Current balance"}
+                </p>
+                <p className="font-heading font-semibold tabular-nums">
+                  {sourceAccount.computed_balance_minor !== null
+                    ? formatMinorCurrency(
+                        sourceAccount.computed_balance_minor,
+                        sourceAccount.currency
+                      )
+                    : "Balance unknown"}
+                </p>
+              </div>
+            </div>
+
             {eligibleTargets.length === 0 ? (
               <Alert>
                 <AlertDescription>
@@ -190,7 +223,15 @@ export function MergeAccountDialog({
             )}
 
             <DialogFooter>
-              <DialogClose render={<Button type="button" variant="outline" />}>
+              <DialogClose
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={mergeMutation.isPending}
+                  />
+                }
+              >
                 Cancel
               </DialogClose>
               {eligibleTargets.length > 0 && (

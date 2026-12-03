@@ -111,7 +111,6 @@ async function resolveReviewNeighbor(
   return null
 }
 
-
 export type ReviewPageLoader = (page: number) => Promise<ReviewPage>
 
 export async function locateTransactionInLedger(
@@ -179,10 +178,10 @@ export function resolveEffectiveReviewPosition({
   if (!scopeMatches) return null
   const stillInPlace = Boolean(
     livePosition &&
-      heldPosition &&
-      livePosition.page === heldPosition.page &&
-      livePosition.index === heldPosition.index &&
-      livePosition.row.occurred_at_utc === heldPosition.row.occurred_at_utc
+    heldPosition &&
+    livePosition.page === heldPosition.page &&
+    livePosition.index === heldPosition.index &&
+    livePosition.row.occurred_at_utc === heldPosition.row.occurred_at_utc
   )
   return (
     (stillInPlace ? livePosition : heldPosition) ??

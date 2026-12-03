@@ -136,9 +136,7 @@ export function TransactionListFilters({
 
       <Popover>
         <PopoverTrigger
-          render={
-            <Button type="button" variant="outline" size="default" />
-          }
+          render={<Button type="button" variant="outline" size="default" />}
         >
           <SlidersHorizontalIcon className="size-4" aria-hidden="true" />
           <span>Filters</span>

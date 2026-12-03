@@ -113,9 +113,7 @@ export function MagicEnrichControl({
           type="button"
           variant="ghost"
           size="icon-sm"
-          className={
-            statusMessage ? "text-primary" : "text-muted-foreground"
-          }
+          className={statusMessage ? "text-primary" : "text-muted-foreground"}
           aria-label={tooltipLabel}
         >
           <CircleAlertIcon className="size-4" aria-hidden="true" />

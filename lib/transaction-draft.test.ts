@@ -106,8 +106,7 @@ test("uses receiving currency for income and local currency for conversion", () 
   assert.equal(patch.convertToLocalCurrency, true)
 
   assert.throws(
-    () =>
-      buildInspectorPatch(editedAmount, { ...txMeta, currency: "EUR" }),
+    () => buildInspectorPatch(editedAmount, { ...txMeta, currency: "EUR" }),
     /currency changed/
   )
 })
@@ -294,7 +293,11 @@ test("createCombineDraft and buildCombinePayload sort primary, union tags, and j
   assert.deepEqual(draft.selectedTagIds, ["t1", "t2"])
   assert.equal(draft.note, "second note / first note")
 
-  const payload = buildCombinePayload(draft, ["tx-old", "tx-new"], "Asia/Jakarta")
+  const payload = buildCombinePayload(
+    draft,
+    ["tx-old", "tx-new"],
+    "Asia/Jakarta"
+  )
   assert.equal(payload.remark, "Newer Primary")
   assert.equal(payload.account_id, "acct-1")
   assert.deepEqual(payload.tag_ids, ["t1", "t2"])

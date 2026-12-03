@@ -72,7 +72,10 @@ export const ImportPreviewRow = memo(function ImportPreviewRow({
               className="inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning px-2 py-0.5 text-xs font-medium text-warning-foreground"
               title={`Unmatched category "${row.rawCategory}" defaulted to ${row.resolvedCategory}`}
             >
-              <AlertTriangleIcon className="size-3 shrink-0" aria-hidden="true" />
+              <AlertTriangleIcon
+                className="size-3 shrink-0"
+                aria-hidden="true"
+              />
               <span className="sr-only">
                 Unmatched category defaulted to {row.resolvedCategory};
               </span>
@@ -89,7 +92,10 @@ export const ImportPreviewRow = memo(function ImportPreviewRow({
               className="inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning px-2 py-0.5 text-xs font-medium text-warning-foreground"
               title={`Unmatched tags dropped: ${row.droppedTags.join(", ")}`}
             >
-              <AlertTriangleIcon className="size-3 shrink-0" aria-hidden="true" />
+              <AlertTriangleIcon
+                className="size-3 shrink-0"
+                aria-hidden="true"
+              />
               <span className="sr-only">Unmatched tags</span>
               <span>dropped: {row.droppedTags.join(", ")}</span>
             </span>

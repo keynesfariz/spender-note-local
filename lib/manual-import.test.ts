@@ -86,7 +86,12 @@ test("parseManualImportJson flags invalid rows while keeping valid rows selectab
       remark: "Bad Kind",
     },
     { date: "2026-11-15", amount: 30000, kind: "income", remark: "Salary" },
-    { date: "2026-11-15", amount: 15000, kind: "expense", merchant: "Legacy Alias" },
+    {
+      date: "2026-11-15",
+      amount: 15000,
+      kind: "expense",
+      merchant: "Legacy Alias",
+    },
     { date: "2026-11-15", amount: 25000, kind: "income" },
   ])
 

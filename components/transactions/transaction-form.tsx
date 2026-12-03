@@ -9,10 +9,7 @@ import { useId, useMemo, type ComponentProps, type ReactNode } from "react"
 import { CategoryField } from "@/components/categories/category-field"
 import { DatePicker } from "@/components/date-picker"
 import { IconTooltip } from "@/components/icon-tooltip"
-import {
-  UNASSIGNED_ACCOUNT,
-  type MagicField,
-} from "@/lib/transaction-draft"
+import { UNASSIGNED_ACCOUNT, type MagicField } from "@/lib/transaction-draft"
 import { TagMultiSelect } from "@/components/tags/tag-multi-select"
 import { Badge } from "@/components/ui/badge"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -130,7 +127,9 @@ export function TransactionFormFields({
           placeholder={description.placeholder}
           onChange={(event) => description.onChange(event.target.value)}
         />
-        {description.error ? <FieldError>{description.error}</FieldError> : null}
+        {description.error ? (
+          <FieldError>{description.error}</FieldError>
+        ) : null}
       </Field>
       {amount !== undefined && onAmountChange ? (
         <Field>

@@ -131,7 +131,10 @@ export function ManualMergeDialog({
     setPreviousSelectionKey(selectionKey)
     setFormError(null)
     setKeepId("")
-    resetCombine(mode === "combine" && selectionKey ? transactions : [], timezone)
+    resetCombine(
+      mode === "combine" && selectionKey ? transactions : [],
+      timezone
+    )
   }
 
   useEffect(() => abortEnrichment, [selectionKey, abortEnrichment])

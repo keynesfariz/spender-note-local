@@ -6,7 +6,6 @@ import { useId, useMemo, useState, type SubmitEvent } from "react"
 import { DatePicker } from "@/components/date-picker"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import {
   Drawer,
   DrawerClose,
@@ -16,7 +15,12 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
-import { Field, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { reconcileAccountApi } from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
@@ -45,11 +49,14 @@ export function ReconcileAccountDialog({
   onReconciled?: (message: string) => void
 }) {
   const queryClient = useQueryClient()
+  const asOfDateId = useId()
   const actualBalanceId = useId()
   const noteId = useId()
   const [actualBalance, setActualBalance] = useState("")
   const [asOfDate, setAsOfDate] = useState("")
   const [note, setNote] = useState("")
+  const [balanceError, setBalanceError] = useState<string | null>(null)
+  const [dateError, setDateError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
   const todayStr = getTodayDateString(timezone)
@@ -69,6 +76,8 @@ export function ReconcileAccountDialog({
       setActualBalance("")
       setAsOfDate(todayStr)
       setNote("")
+      setBalanceError(null)
+      setDateError(null)
       setFormError(null)
     }
   }
@@ -134,19 +143,21 @@ export function ReconcileAccountDialog({
 
   function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (!account || reconcileMutation.isPending) return
+    setBalanceError(null)
+    setDateError(null)
     setFormError(null)
-    if (!account) return
     let actualMinor: number
     try {
       actualMinor = parseDecimalToMinorClient(actualBalance, account.currency)
     } catch (err) {
-      setFormError(
+      setBalanceError(
         err instanceof Error ? err.message : "Enter a valid actual balance."
       )
       return
     }
     if (isFutureDate) {
-      setFormError("Reconciliation date cannot be in the future.")
+      setDateError("Reconciliation date cannot be in the future.")
       return
     }
     let recordedAtUtc: string | undefined
@@ -158,7 +169,7 @@ export function ReconcileAccountDialog({
           timezone
         )
       } catch (err) {
-        setFormError(
+        setDateError(
           err instanceof Error ? err.message : "Enter a valid as-of date."
         )
         return
@@ -190,32 +201,42 @@ export function ReconcileAccountDialog({
         </DrawerHeader>
 
         {account && (
-          <form onSubmit={handleSubmit} className="space-y-4 px-4 pb-4">
-            <Card>
-              <CardContent className="py-3">
-                <p className="text-xs text-muted-foreground">
-                  {isSettingInitial
-                    ? "Starting balance"
-                    : "Current ledger balance"}
-                </p>
-                <p className="font-semibold tabular-nums">
-                  {account.computed_balance_minor === null
-                    ? "Unknown — enter actual balance to set it"
-                    : formatMinorCurrency(
-                        account.computed_balance_minor,
-                        account.currency
-                      )}
-                </p>
-              </CardContent>
-            </Card>
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-4 overflow-y-auto px-4 pb-4"
+          >
+            <div className="rounded-xl border bg-muted/40 px-4 py-3">
+              <p className="text-xs text-muted-foreground">
+                {isSettingInitial
+                  ? "Starting balance"
+                  : "Current ledger balance"}
+              </p>
+              <p className="font-heading font-semibold tabular-nums">
+                {account.computed_balance_minor === null
+                  ? "Unknown — enter actual balance to set it"
+                  : formatMinorCurrency(
+                      account.computed_balance_minor,
+                      account.currency
+                    )}
+              </p>
+            </div>
 
             <Field>
-              <FieldLabel>As of date</FieldLabel>
+              <FieldLabel htmlFor={asOfDateId}>As of date</FieldLabel>
               <DatePicker
+                id={asOfDateId}
                 value={effectiveAsOfDate}
-                onChange={setAsOfDate}
+                onChange={(next) => {
+                  setAsOfDate(next)
+                  setDateError(null)
+                }}
                 ariaLabel="As of date"
               />
+              {(dateError || isFutureDate) && (
+                <FieldError id={`${asOfDateId}-error`}>
+                  {dateError ?? "Reconciliation date cannot be in the future."}
+                </FieldError>
+              )}
               {lastStatementDate && (
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Button
@@ -258,7 +279,9 @@ export function ReconcileAccountDialog({
 
             <Field>
               <FieldLabel htmlFor={actualBalanceId}>
-                Actual balance ({account.currency})
+                {account.type === "credit_card"
+                  ? `Balance owed (${account.currency})`
+                  : `Actual balance (${account.currency})`}
               </FieldLabel>
               <Input
                 id={actualBalanceId}
@@ -266,19 +289,38 @@ export function ReconcileAccountDialog({
                 inputMode="decimal"
                 autoFocus
                 required
+                aria-invalid={balanceError ? true : undefined}
+                aria-describedby={
+                  balanceError ? `${actualBalanceId}-error` : undefined
+                }
                 value={actualBalance}
-                onChange={(e) => setActualBalance(e.target.value)}
+                onChange={(e) => {
+                  setActualBalance(e.target.value)
+                  if (balanceError) setBalanceError(null)
+                }}
                 placeholder={minorToDecimalInput(
                   account.computed_balance_minor ?? 0,
                   account.currency
                 )}
               />
+              {balanceError && (
+                <FieldError id={`${actualBalanceId}-error`}>
+                  {balanceError}
+                </FieldError>
+              )}
+              {account.type === "credit_card" && (
+                <FieldDescription>
+                  Enter a positive amount for what you currently owe.
+                </FieldDescription>
+              )}
             </Field>
 
             {adjustmentPreviewMinor !== null && (
               <p className="text-sm">
-                <span className="text-muted-foreground">Adjustment: </span>
-                <span className="font-medium">
+                <span className="text-muted-foreground">
+                  Ledger adjustment:{" "}
+                </span>
+                <span className="font-medium tabular-nums">
                   {formatSignedMinor(adjustmentPreviewMinor, account.currency)}
                 </span>
               </p>
@@ -313,7 +355,10 @@ export function ReconcileAccountDialog({
               <DrawerClose render={<Button type="button" variant="outline" />}>
                 Cancel
               </DrawerClose>
-              <Button type="submit" disabled={reconcileMutation.isPending}>
+              <Button
+                type="submit"
+                disabled={reconcileMutation.isPending || isFutureDate}
+              >
                 {reconcileMutation.isPending
                   ? "Saving..."
                   : isSettingInitial

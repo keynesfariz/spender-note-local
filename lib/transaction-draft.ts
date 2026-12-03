@@ -19,7 +19,9 @@ import {
 
 export const UNASSIGNED_ACCOUNT = "__unassigned__"
 
-export function normalizeAccountId(accountId: string | null | undefined): string | null {
+export function normalizeAccountId(
+  accountId: string | null | undefined
+): string | null {
   if (!accountId || accountId === UNASSIGNED_ACCOUNT) return null
   return accountId
 }
@@ -57,12 +59,7 @@ export type InspectorDraftField =
   | "conversion"
 
 export type MagicField =
-  | "Remark"
-  | "Category"
-  | "Date"
-  | "Time"
-  | "Note"
-  | "Tags"
+  "Remark" | "Category" | "Date" | "Time" | "Note" | "Tags"
 
 export type TransactionDraftBaseline = {
   key: string

@@ -349,8 +349,7 @@ export function TransactionsView() {
     updateRange(shiftDateRange(activeRange.from, activeRange.to, direction))
   }
 
-  const handleSearchChange = (value: string) =>
-    updateFilters({ search: value })
+  const handleSearchChange = (value: string) => updateFilters({ search: value })
 
   const handleCategoryChange = (value: string) =>
     updateFilters({ category: value })

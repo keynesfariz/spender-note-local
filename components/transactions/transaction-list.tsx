@@ -282,7 +282,7 @@ export function TransactionList({
       <IconTooltip label="Select all on page">
         <Checkbox
           aria-label="Select all on page"
-          className="ml-1.5 mr-1"
+          className="mr-1 ml-1.5"
           disabled={transactions.length === 0 || isLoading}
           checked={allOnPageSelected}
           indeterminate={someOnPageSelected}
@@ -440,7 +440,7 @@ export function TransactionList({
             )}
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-2 rounded-4xl border border-border bg-summary p-1 [&_input]:h-8 [&_input]:border-transparent [&_input]:bg-transparent [&_input]:shadow-none [&_[data-slot=popover-trigger]]:h-8 [&_[data-slot=popover-trigger]]:border-transparent [&_[data-slot=popover-trigger]]:bg-transparent [&_[data-slot=popover-trigger]]:shadow-none [&_[data-slot=popover-trigger]:hover]:bg-card/70 [&_[data-slot=select-trigger]]:h-8 [&_[data-slot=select-trigger]]:border-transparent [&_[data-slot=select-trigger]]:bg-transparent [&_[data-slot=select-trigger]]:shadow-none [&_[data-slot=select-trigger]:hover]:bg-card/70">
+          <div className="flex flex-wrap items-center gap-2 rounded-4xl border border-border bg-summary p-1 [&_[data-slot=popover-trigger]]:h-8 [&_[data-slot=popover-trigger]]:border-transparent [&_[data-slot=popover-trigger]]:bg-transparent [&_[data-slot=popover-trigger]]:shadow-none [&_[data-slot=popover-trigger]:hover]:bg-card/70 [&_[data-slot=select-trigger]]:h-8 [&_[data-slot=select-trigger]]:border-transparent [&_[data-slot=select-trigger]]:bg-transparent [&_[data-slot=select-trigger]]:shadow-none [&_[data-slot=select-trigger]:hover]:bg-card/70 [&_input]:h-8 [&_input]:border-transparent [&_input]:bg-transparent [&_input]:shadow-none">
             <IconTooltip label="Select all on page (Shift+Click for range)">
               <Checkbox
                 aria-label="Select all on page"

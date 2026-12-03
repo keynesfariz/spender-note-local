@@ -85,10 +85,7 @@ function BreakdownColumn({
   accountTypesById?: Record<string, string>
   className?: string
 }) {
-  const visibleRows = useMemo(
-    () => filterAndSortRows(rows, mode),
-    [rows, mode]
-  )
+  const visibleRows = useMemo(() => filterAndSortRows(rows, mode), [rows, mode])
   const { getCount, getAmount } = MODE_CONFIG[mode]
 
   return (

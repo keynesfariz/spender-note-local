@@ -86,12 +86,15 @@ export function AccountsView() {
     (kind: "success" | "error", message: string) => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current)
+        toastTimerRef.current = null
       }
       setToast({ kind, message })
-      toastTimerRef.current = window.setTimeout(() => {
-        setToast(null)
-        toastTimerRef.current = null
-      }, 4500)
+      if (kind === "success") {
+        toastTimerRef.current = window.setTimeout(() => {
+          setToast(null)
+          toastTimerRef.current = null
+        }, 4500)
+      }
     },
     []
   )
@@ -163,10 +166,7 @@ export function AccountsView() {
     mutationFn: confirmAccountApi,
     onSuccess: (_data, accountId) => {
       const name = accounts.data?.find((a) => a.id === accountId)?.name
-      showToast(
-        "success",
-        name ? `Confirmed ${name}.` : "Account confirmed."
-      )
+      showToast("success", name ? `Confirmed ${name}.` : "Account confirmed.")
       void queryClient.invalidateQueries({ queryKey: ["accounts"] })
     },
     onError: (err) => {
@@ -181,10 +181,7 @@ export function AccountsView() {
     mutationFn: deleteAccountApi,
     onSuccess: (_data, accountId) => {
       const name = accounts.data?.find((a) => a.id === accountId)?.name
-      showToast(
-        "success",
-        name ? `Deleted ${name}.` : "Account deleted."
-      )
+      showToast("success", name ? `Deleted ${name}.` : "Account deleted.")
       void queryClient.invalidateQueries({ queryKey: ["accounts"] })
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
       void queryClient.invalidateQueries({ queryKey: ["spending"] })
@@ -246,20 +243,6 @@ export function AccountsView() {
         </LocaleSetupAlert>
       )}
 
-      {provisionalCount > 0 && (
-        <Alert>
-          <AlertTitle>
-            {provisionalCount} provisional{" "}
-            {provisionalCount === 1 ? "account was" : "accounts were"}{" "}
-            auto-created from synced emails.
-          </AlertTitle>
-          <AlertDescription>
-            Confirm each account, set its balance, or merge duplicates into an
-            existing account.
-          </AlertDescription>
-        </Alert>
-      )}
-
       {balanceSummary && (
         <div className="space-y-2 rounded-2xl bg-summary px-6 py-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -267,7 +250,7 @@ export function AccountsView() {
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span
                   aria-hidden="true"
-                  className="inline-block size-2 rounded-full bg-wallet-foreground"
+                  className="inline-block size-2 rounded-full bg-wallet ring-1 ring-foreground/15"
                 />
                 Total available ({balanceSummary.availableCount}{" "}
                 {balanceSummary.availableCount === 1 ? "account" : "accounts"})
@@ -284,7 +267,7 @@ export function AccountsView() {
                 <p className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span
                     aria-hidden="true"
-                    className="inline-block size-2 rounded-full bg-credit-foreground"
+                    className="inline-block size-2 rounded-full bg-credit ring-1 ring-foreground/15"
                   />
                   Total credit owed ({balanceSummary.creditCount}{" "}
                   {balanceSummary.creditCount === 1 ? "card" : "cards"})
@@ -353,6 +336,105 @@ export function AccountsView() {
             </Button>
           </CardContent>
         </Card>
+      ) : provisionalCount > 0 ? (
+        <div className="space-y-6">
+          <section className="space-y-3">
+            <div>
+              <h2 className="font-heading text-sm font-medium text-foreground">
+                Needs review ({provisionalCount})
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Confirm each provisional account, set its balance, or merge
+                duplicates into an existing account.
+              </p>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {sortedAccounts
+                .filter((account) => account.status === "provisional")
+                .map((account) => (
+                  <AccountCard
+                    key={account.id}
+                    account={account}
+                    timezone={settings.data?.timezone}
+                    confirming={
+                      confirmMutation.isPending &&
+                      confirmMutation.variables === account.id
+                    }
+                    onConfirm={confirmMutation.mutate}
+                    preloadAccountFormDialog={preloadAccountFormDialog}
+                    preloadReconcileAccountDialog={
+                      preloadReconcileAccountDialog
+                    }
+                    preloadMergeAccountDialog={preloadMergeAccountDialog}
+                    openAccountForm={openAccountForm}
+                    setReconcilingAccount={setReconcilingAccount}
+                    setMergingAccount={setMergingAccount}
+                    deleting={
+                      deleteMutation.isPending &&
+                      deleteMutation.variables === account.id
+                    }
+                    deleteError={
+                      deleteMutation.isError &&
+                      deleteMutation.variables === account.id
+                        ? deleteMutation.error instanceof Error
+                          ? deleteMutation.error.message
+                          : "Could not delete account."
+                        : null
+                    }
+                    onClearDeleteError={() => deleteMutation.reset()}
+                    onDelete={deleteMutation.mutate}
+                  />
+                ))}
+            </div>
+          </section>
+          {sortedAccounts.some(
+            (account) => account.status !== "provisional"
+          ) && (
+            <section className="space-y-3">
+              <h2 className="font-heading text-sm font-medium text-foreground">
+                Confirmed accounts
+              </h2>
+              <div className="grid gap-4 md:grid-cols-2">
+                {sortedAccounts
+                  .filter((account) => account.status !== "provisional")
+                  .map((account) => (
+                    <AccountCard
+                      key={account.id}
+                      account={account}
+                      timezone={settings.data?.timezone}
+                      confirming={
+                        confirmMutation.isPending &&
+                        confirmMutation.variables === account.id
+                      }
+                      onConfirm={confirmMutation.mutate}
+                      preloadAccountFormDialog={preloadAccountFormDialog}
+                      preloadReconcileAccountDialog={
+                        preloadReconcileAccountDialog
+                      }
+                      preloadMergeAccountDialog={preloadMergeAccountDialog}
+                      openAccountForm={openAccountForm}
+                      setReconcilingAccount={setReconcilingAccount}
+                      setMergingAccount={setMergingAccount}
+                      deleting={
+                        deleteMutation.isPending &&
+                        deleteMutation.variables === account.id
+                      }
+                      deleteError={
+                        deleteMutation.isError &&
+                        deleteMutation.variables === account.id
+                          ? deleteMutation.error instanceof Error
+                            ? deleteMutation.error.message
+                            : "Could not delete account."
+                          : null
+                      }
+                      onClearDeleteError={() => deleteMutation.reset()}
+                      onDelete={deleteMutation.mutate}
+                    />
+                  ))}
+              </div>
+            </section>
+          )}
+        </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {sortedAccounts.map((account) => (
@@ -360,7 +442,10 @@ export function AccountsView() {
               key={account.id}
               account={account}
               timezone={settings.data?.timezone}
-              confirming={confirmMutation.isPending}
+              confirming={
+                confirmMutation.isPending &&
+                confirmMutation.variables === account.id
+              }
               onConfirm={confirmMutation.mutate}
               preloadAccountFormDialog={preloadAccountFormDialog}
               preloadReconcileAccountDialog={preloadReconcileAccountDialog}
@@ -368,7 +453,19 @@ export function AccountsView() {
               openAccountForm={openAccountForm}
               setReconcilingAccount={setReconcilingAccount}
               setMergingAccount={setMergingAccount}
-              deleting={deleteMutation.isPending}
+              deleting={
+                deleteMutation.isPending &&
+                deleteMutation.variables === account.id
+              }
+              deleteError={
+                deleteMutation.isError &&
+                deleteMutation.variables === account.id
+                  ? deleteMutation.error instanceof Error
+                    ? deleteMutation.error.message
+                    : "Could not delete account."
+                  : null
+              }
+              onClearDeleteError={() => deleteMutation.reset()}
               onDelete={deleteMutation.mutate}
             />
           ))}
@@ -415,7 +512,7 @@ export function AccountsView() {
         <div
           role={toast.kind === "error" ? "alert" : "status"}
           aria-live={toast.kind === "error" ? "assertive" : "polite"}
-          className={`fixed top-20 right-6 z-40 flex max-w-sm items-center gap-2.5 rounded-4xl border px-4 py-2.5 text-sm ${
+          className={`fixed top-20 right-4 left-4 z-50 flex max-w-sm items-center gap-2.5 rounded-4xl border px-4 py-2.5 text-sm sm:right-6 sm:left-auto ${
             toast.kind === "error"
               ? "border-destructive/30 bg-card text-destructive"
               : "border-border bg-card text-foreground"
@@ -434,7 +531,7 @@ export function AccountsView() {
             type="button"
             aria-label="Dismiss notification"
             onClick={() => setToast(null)}
-            className="rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+            className="rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <XIcon className="size-3.5" aria-hidden="true" />
           </button>

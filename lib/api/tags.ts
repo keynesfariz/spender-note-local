@@ -25,7 +25,6 @@ export const deleteTagApi = (id: string) =>
     method: "DELETE",
   })
 
-
 export function patchTagsQueryCache(
   queryClient: QueryClient,
   tags: readonly TransactionTagItem[],

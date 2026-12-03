@@ -2,8 +2,7 @@ import { DEFAULT_LEDGER_PARAMS } from "./api/transactions"
 import type { PaginatedTransactionsResponse } from "./api/types.generated"
 
 export const TRANSACTION_SOURCE_VALUES = ["all", "gmail", "manual"] as const
-export type TransactionSourceFilter =
-  (typeof TRANSACTION_SOURCE_VALUES)[number]
+export type TransactionSourceFilter = (typeof TRANSACTION_SOURCE_VALUES)[number]
 
 export type LedgerUrlFilters = {
   from: string | null

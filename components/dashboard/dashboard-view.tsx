@@ -194,151 +194,143 @@ export function DashboardView() {
           aria-label="Spending filters"
           className="flex flex-wrap items-center gap-2"
         >
-                <div className="flex flex-wrap items-center gap-1 rounded-4xl border border-border bg-card p-1">
-                  <div
-                    role="group"
-                    aria-label="Spending period"
-                    className="flex items-center gap-0.5"
-                  >
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      disabled={!activeMonth}
-                      aria-label="Previous month"
-                      className="size-7"
-                      onClick={() =>
-                        void setUrlState({
-                          month: shiftYearMonth(activeMonth, -1),
-                        })
-                      }
-                    >
-                      <ChevronLeftIcon className="size-4" />
-                    </Button>
+          <div className="flex flex-wrap items-center gap-1 rounded-4xl border border-border bg-card p-1">
+            <div
+              role="group"
+              aria-label="Spending period"
+              className="flex items-center gap-0.5"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                disabled={!activeMonth}
+                aria-label="Previous month"
+                className="size-7"
+                onClick={() =>
+                  void setUrlState({
+                    month: shiftYearMonth(activeMonth, -1),
+                  })
+                }
+              >
+                <ChevronLeftIcon className="size-4" />
+              </Button>
 
-                    <Select
-                      items={MONTH_OPTIONS}
-                      value={activeParts.month || null}
-                      onValueChange={(nextMonth) => {
-                        if (nextMonth && activeParts.year) {
-                          void setUrlState({
-                            month: `${activeParts.year}-${nextMonth}`,
-                          })
-                        }
-                      }}
-                    >
-                      <SelectTrigger
-                        className="h-7 w-32 border-transparent bg-transparent px-2 shadow-none"
-                        aria-label="Select month"
-                      >
-                        <SelectValue placeholder="Month" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {MONTH_OPTIONS.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+              <Select
+                items={MONTH_OPTIONS}
+                value={activeParts.month || null}
+                onValueChange={(nextMonth) => {
+                  if (nextMonth && activeParts.year) {
+                    void setUrlState({
+                      month: `${activeParts.year}-${nextMonth}`,
+                    })
+                  }
+                }}
+              >
+                <SelectTrigger
+                  className="h-7 w-32 border-transparent bg-transparent px-2 shadow-none"
+                  aria-label="Select month"
+                >
+                  <SelectValue placeholder="Month" />
+                </SelectTrigger>
+                <SelectContent>
+                  {MONTH_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-                    <Select
-                      items={yearItems}
-                      value={activeParts.year || null}
-                      onValueChange={(nextYear) => {
-                        if (nextYear && activeParts.month) {
-                          void setUrlState({
-                            month: `${nextYear}-${activeParts.month}`,
-                          })
-                        }
-                      }}
-                    >
-                      <SelectTrigger
-                        className="h-7 w-20 border-transparent bg-transparent px-2 tabular-nums shadow-none"
-                        aria-label="Select year"
-                      >
-                        <SelectValue placeholder="Year" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {yearItems.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+              <Select
+                items={yearItems}
+                value={activeParts.year || null}
+                onValueChange={(nextYear) => {
+                  if (nextYear && activeParts.month) {
+                    void setUrlState({
+                      month: `${nextYear}-${activeParts.month}`,
+                    })
+                  }
+                }}
+              >
+                <SelectTrigger
+                  className="h-7 w-20 border-transparent bg-transparent px-2 tabular-nums shadow-none"
+                  aria-label="Select year"
+                >
+                  <SelectValue placeholder="Year" />
+                </SelectTrigger>
+                <SelectContent>
+                  {yearItems.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      disabled={!activeMonth}
-                      aria-label="Next month"
-                      className="size-7"
-                      onClick={() =>
-                        void setUrlState({
-                          month: shiftYearMonth(activeMonth, 1),
-                        })
-                      }
-                    >
-                      <ChevronRightIcon className="size-4" />
-                    </Button>
-                  </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                disabled={!activeMonth}
+                aria-label="Next month"
+                className="size-7"
+                onClick={() =>
+                  void setUrlState({
+                    month: shiftYearMonth(activeMonth, 1),
+                  })
+                }
+              >
+                <ChevronRightIcon className="size-4" />
+              </Button>
+            </div>
 
-                  <span
-                    aria-hidden="true"
-                    className="mx-1 h-4 w-px bg-border"
-                  />
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
 
-                  <ReportFilter
-                    ariaLabel="Filter by category"
-                    allLabel="All categories"
-                    entries={categories.data ?? []}
-                    value={category?.id}
-                    unavailable={!categories.data}
-                    onValueChange={(value) =>
-                      void setUrlState({ category: value })
-                    }
-                    triggerClassName="h-7 min-w-32 border-transparent bg-transparent px-2.5 shadow-none"
-                  />
+            <ReportFilter
+              ariaLabel="Filter by category"
+              allLabel="All categories"
+              entries={categories.data ?? []}
+              value={category?.id}
+              unavailable={!categories.data}
+              onValueChange={(value) => void setUrlState({ category: value })}
+              triggerClassName="h-7 min-w-32 border-transparent bg-transparent px-2.5 shadow-none"
+            />
 
-                  <span
-                    aria-hidden="true"
-                    className="mx-1 h-4 w-px bg-border"
-                  />
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
 
-                  <ReportFilter
-                    ariaLabel="Filter by tag"
-                    allLabel="All tags"
-                    entries={tags.data ?? []}
-                    value={tag?.id}
-                    unavailable={!tags.data}
-                    onValueChange={(value) => void setUrlState({ tag: value })}
-                    triggerClassName="h-7 min-w-28 border-transparent bg-transparent px-2.5 shadow-none"
-                  />
-                </div>
+            <ReportFilter
+              ariaLabel="Filter by tag"
+              allLabel="All tags"
+              entries={tags.data ?? []}
+              value={tag?.id}
+              unavailable={!tags.data}
+              onValueChange={(value) => void setUrlState({ tag: value })}
+              triggerClassName="h-7 min-w-28 border-transparent bg-transparent px-2.5 shadow-none"
+            />
+          </div>
 
-                {selectedMonth && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void setUrlState({ month: null })}
-                  >
-                    This month
-                  </Button>
-                )}
+          {selectedMonth && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void setUrlState({ month: null })}
+            >
+              This month
+            </Button>
+          )}
 
-                {hasActiveFilters && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void setUrlState({ category: "", tag: "" })}
-                  >
-                    Clear filters
-                  </Button>
-                )}
+          {hasActiveFilters && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void setUrlState({ category: "", tag: "" })}
+            >
+              Clear filters
+            </Button>
+          )}
         </section>
       )}
 

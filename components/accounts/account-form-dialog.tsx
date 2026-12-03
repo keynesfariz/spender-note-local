@@ -90,7 +90,7 @@ export function AccountFormDialog({
 
   const [activeTab, setActiveTab] = useState<AccountTab>("details")
   const [name, setName] = useState("")
-  const [type, setType] = useState<AccountType>("credit_card")
+  const [type, setType] = useState<AccountType>("debit_card")
   const [initialBalance, setInitialBalance] = useState("0")
   const [initialBalanceAsOf, setInitialBalanceAsOf] = useState("")
   const [statementDay, setStatementDay] = useState("")
@@ -144,7 +144,7 @@ export function AccountFormDialog({
       )
     } else {
       setName("")
-      setType("credit_card")
+      setType("debit_card")
       setInitialBalance("0")
       setInitialBalanceAsOf(getTodayDateString(timezone))
       setStatementDay("")
@@ -366,7 +366,9 @@ export function AccountFormDialog({
       <div className="grid gap-4 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor={balanceId}>
-            Initial balance ({account?.currency || currency})
+            {type === "credit_card"
+              ? `Initial balance owed (${account?.currency || currency})`
+              : `Initial balance (${account?.currency || currency})`}
           </FieldLabel>
           <Input
             id={balanceId}
@@ -379,11 +381,17 @@ export function AccountFormDialog({
             {...invalidFieldProps(balanceId)}
           />
           {renderFieldError(balanceId)}
-          {account?.latest_reconciliation && (
+          {account?.latest_reconciliation ? (
             <FieldDescription>
               Current balance is anchored by your latest reconciliation. Use
               Reconcile to adjust today&apos;s balance.
             </FieldDescription>
+          ) : (
+            type === "credit_card" && (
+              <FieldDescription>
+                Enter a positive amount for what you currently owe.
+              </FieldDescription>
+            )
           )}
         </Field>
 

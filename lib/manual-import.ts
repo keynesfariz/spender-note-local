@@ -323,15 +323,15 @@ export function parseManualImportJson(
       note,
       payload: valid
         ? {
-          kind,
-          amount_minor: amountMinor!,
-          currency: rawCurrency,
-          occurred_at_utc: ts.occurredAtUtc!,
-          remark,
-          category: resolvedCategory,
-          tag_names: matchedTags,
-          note: note || undefined,
-        }
+            kind,
+            amount_minor: amountMinor!,
+            currency: rawCurrency,
+            occurred_at_utc: ts.occurredAtUtc!,
+            remark,
+            category: resolvedCategory,
+            tag_names: matchedTags,
+            note: note || undefined,
+          }
         : undefined,
     }
   })

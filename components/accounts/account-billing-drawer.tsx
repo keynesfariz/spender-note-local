@@ -33,9 +33,9 @@ export function AccountBillingDrawer({
         <DrawerTrigger
           render={
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className="min-h-10 sm:min-h-8"
+              className="min-h-10 text-muted-foreground sm:min-h-8"
             />
           }
           aria-label={`Billing cycles for ${account.name}`}
@@ -44,12 +44,19 @@ export function AccountBillingDrawer({
           <span>Cycles</span>
         </DrawerTrigger>
       </IconTooltip>
-      <DetailDrawerContent title="Billing cycles" description={account.name}>
+      <DetailDrawerContent
+        title="Billing cycles"
+        description={
+          account.statement_day
+            ? `${account.name} · Statement closes on day ${account.statement_day}`
+            : account.name
+        }
+      >
         <dl className="grid gap-3 sm:grid-cols-2">
           {cycles.map(({ label, period }) => (
-            <div key={label} className="rounded-xl border bg-muted/50 p-4">
+            <div key={label} className="rounded-xl border bg-muted/40 p-4">
               <dt className="font-medium">{label}</dt>
-              <dd className="mt-1 text-xl font-semibold tabular-nums">
+              <dd className="mt-1 font-heading text-xl font-semibold tabular-nums">
                 {formatMinorCurrency(period.spent_minor, account.currency)}
               </dd>
               <dd className="mt-1 text-xs text-muted-foreground">

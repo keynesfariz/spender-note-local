@@ -488,8 +488,7 @@ function InspectorForm({
                         timezone={timezone}
                         onSplit={
                           !isTransfer && !isIncome && detail.sources.length > 1
-                            ? () =>
-                                splitSource(source.email_id)
+                            ? () => splitSource(source.email_id)
                             : undefined
                         }
                         splitDisabled={saveDisabled}

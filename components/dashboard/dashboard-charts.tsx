@@ -181,10 +181,7 @@ export const DashboardCharts = memo(function DashboardCharts({
   )
 
   return (
-    <section
-      aria-label="Cashflow charts"
-      className="grid gap-4 lg:grid-cols-2"
-    >
+    <section aria-label="Cashflow charts" className="grid gap-4 lg:grid-cols-2">
       <CashflowChartCard
         title="This month"
         description={`Daily expenses and income for ${formatYearMonthLabel(summary.month)}`}

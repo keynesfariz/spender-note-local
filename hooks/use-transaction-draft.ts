@@ -10,10 +10,7 @@ import {
 
 import { useMagicEnrich } from "@/components/transactions/magic-enrich"
 import { patchTagsQueryCache, tagsQuery } from "@/lib/api/tags"
-import type {
-  TagSummary,
-  TransactionListItem,
-} from "@/lib/api/types.generated"
+import type { TagSummary, TransactionListItem } from "@/lib/api/types.generated"
 import {
   canStartMagicEnrich,
   createEmptyDraft,
@@ -49,21 +46,16 @@ export function useTransactionDraft(
   )
 
   const onSelectedTagIdsChange: Dispatch<SetStateAction<string[]>> =
-    useCallback(
-      (value) => {
-        dispatch({
-          type: "edit",
-          field: "tags",
-          patch: (current) => ({
-            selectedTagIds:
-              typeof value === "function"
-                ? value(current.selectedTagIds)
-                : value,
-          }),
-        })
-      },
-      []
-    )
+    useCallback((value) => {
+      dispatch({
+        type: "edit",
+        field: "tags",
+        patch: (current) => ({
+          selectedTagIds:
+            typeof value === "function" ? value(current.selectedTagIds) : value,
+        }),
+      })
+    }, [])
 
   const onDraftTagNamesChange: Dispatch<SetStateAction<string[]>> = useCallback(
     (value) => {

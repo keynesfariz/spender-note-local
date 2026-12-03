@@ -182,7 +182,9 @@ export function SyncToast() {
     <>
       {(actionError ?? run.error_message) && (
         <Alert variant="destructive">
-          <AlertDescription>{actionError ?? run.error_message}</AlertDescription>
+          <AlertDescription>
+            {actionError ?? run.error_message}
+          </AlertDescription>
         </Alert>
       )}
 

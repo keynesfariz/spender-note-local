@@ -175,6 +175,7 @@ export function AccountFormDialog({
       void queryClient.invalidateQueries({ queryKey: ["spending"] })
       void queryClient.invalidateQueries({ queryKey: ["transactions"] })
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
+      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
       onSaved?.(
         variables.id
           ? `Updated ${variables.name}.`

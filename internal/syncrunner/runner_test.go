@@ -1138,3 +1138,43 @@ func TestRunExtractionWorker_LearnedPoliciesPrecedenceGhostStateAndRace(t *testi
 		t.Fatalf("expected mid-sync admit policy race to force-admit email-race transaction, err=%v ext=%+v", err, extRace)
 	}
 }
+
+func TestGetSyncStatus_ProvisionalAccountCount(t *testing.T) {
+	gdb := openTestDB(t)
+	now := "2026-12-03T00:00:00Z"
+
+	accounts := []db.Account{
+		{ID: "acct-prov-1", Name: "Prov 1", Type: "debit_card", Currency: "IDR", InitialBalanceAsOfUtc: now, Status: "provisional", CreatedAtUtc: now},
+		{ID: "acct-prov-2", Name: "Prov 2", Type: "digital_wallet", Currency: "IDR", InitialBalanceAsOfUtc: now, Status: "provisional", CreatedAtUtc: now},
+		{ID: "acct-conf-1", Name: "Conf 1", Type: "debit_card", Currency: "IDR", InitialBalanceAsOfUtc: now, Status: "confirmed", CreatedAtUtc: now},
+	}
+	for _, a := range accounts {
+		if err := gdb.Create(&a).Error; err != nil {
+			t.Fatalf("seed account %s: %v", a.ID, err)
+		}
+	}
+
+	status, err := GetSyncStatus(gdb)
+	if err != nil {
+		t.Fatalf("GetSyncStatus: %v", err)
+	}
+	if status.ProvisionalAccountCount != 2 {
+		t.Fatalf("expected ProvisionalAccountCount=2, got %d", status.ProvisionalAccountCount)
+	}
+
+	// Confirm one and delete the other; count should drop to 0.
+	if err := gdb.Model(&db.Account{}).Where("id = ?", "acct-prov-1").Update("status", "confirmed").Error; err != nil {
+		t.Fatalf("confirm account: %v", err)
+	}
+	if err := gdb.Where("id = ?", "acct-prov-2").Delete(&db.Account{}).Error; err != nil {
+		t.Fatalf("delete account: %v", err)
+	}
+
+	status, err = GetSyncStatus(gdb)
+	if err != nil {
+		t.Fatalf("GetSyncStatus after review: %v", err)
+	}
+	if status.ProvisionalAccountCount != 0 {
+		t.Fatalf("expected ProvisionalAccountCount=0 after review, got %d", status.ProvisionalAccountCount)
+	}
+}

@@ -94,6 +94,7 @@ export function MergeAccountDialog({
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
       void queryClient.invalidateQueries({ queryKey: ["spending"] })
       void queryClient.invalidateQueries({ queryKey: ["transactions"] })
+      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
       if (sourceAccount && selectedTarget) {
         onMerged?.(`Merged ${sourceAccount.name} into ${selectedTarget.name}.`)
       }

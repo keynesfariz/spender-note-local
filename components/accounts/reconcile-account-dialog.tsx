@@ -129,6 +129,7 @@ export function ReconcileAccountDialog({
       void queryClient.invalidateQueries({
         queryKey: ["accounts", "reconciliations", variables.account_id],
       })
+      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
       if (account) {
         onReconciled?.(`Reconciled ${account.name}.`)
       }

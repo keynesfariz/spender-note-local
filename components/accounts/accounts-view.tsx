@@ -168,6 +168,7 @@ export function AccountsView() {
       const name = accounts.data?.find((a) => a.id === accountId)?.name
       showToast("success", name ? `Confirmed ${name}.` : "Account confirmed.")
       void queryClient.invalidateQueries({ queryKey: ["accounts"] })
+      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
     },
     onError: (err) => {
       showToast(
@@ -186,6 +187,7 @@ export function AccountsView() {
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
       void queryClient.invalidateQueries({ queryKey: ["spending"] })
       void queryClient.invalidateQueries({ queryKey: ["transactions"] })
+      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
     },
     onError: (err) => {
       showToast(

@@ -18,10 +18,11 @@ import (
 )
 
 type SyncStatusView struct {
-	LatestRun         *db.SyncRun `json:"latestRun"`
-	IsRunning         bool        `json:"isRunning"`
-	PendingEmailCount int64       `json:"pendingEmailCount"`
-	FailedEmailCount  int64       `json:"failedEmailCount"`
+	LatestRun               *db.SyncRun `json:"latestRun"`
+	IsRunning               bool        `json:"isRunning"`
+	PendingEmailCount       int64       `json:"pendingEmailCount"`
+	FailedEmailCount        int64       `json:"failedEmailCount"`
+	ProvisionalAccountCount int64       `json:"provisionalAccountCount"`
 }
 
 type activeHandle struct {
@@ -67,16 +68,18 @@ func GetSyncStatus(gdb *gorm.DB) (*SyncStatusView, error) {
 		latestPtr = &latest
 	}
 
-	var pendingCnt, failedCnt int64
+	var pendingCnt, failedCnt, provisionalAcctCnt int64
 	gdb.Model(&db.RawEmail{}).Where("status = 'pending'").Count(&pendingCnt)
 	gdb.Model(&db.RawEmail{}).Where("status = 'failed'").Count(&failedCnt)
+	gdb.Model(&db.Account{}).Where("status = 'provisional'").Count(&provisionalAcctCnt)
 
 	isRunning := getActive() != nil || (latestPtr != nil && latestPtr.Status == "running")
 	return &SyncStatusView{
-		LatestRun:         latestPtr,
-		IsRunning:         isRunning,
-		PendingEmailCount: pendingCnt,
-		FailedEmailCount:  failedCnt,
+		LatestRun:               latestPtr,
+		IsRunning:               isRunning,
+		PendingEmailCount:       pendingCnt,
+		FailedEmailCount:        failedCnt,
+		ProvisionalAccountCount: provisionalAcctCnt,
 	}, nil
 }
 

@@ -429,4 +429,5 @@ export interface SyncStatusView {
   isRunning: boolean
   pendingEmailCount: number
   failedEmailCount: number
+  provisionalAccountCount: number
 }

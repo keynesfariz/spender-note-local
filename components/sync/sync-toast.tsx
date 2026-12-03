@@ -189,12 +189,14 @@ export function SyncToast() {
       )}
 
       {run.status !== "running" &&
-        (run.provisional_accounts_created ?? 0) > 0 && (
+        (statusQuery.data?.provisionalAccountCount ?? 0) > 0 && (
           <Alert>
             <AlertDescription>
-              {run.provisional_accounts_created} provisional{" "}
-              {run.provisional_accounts_created === 1 ? "account" : "accounts"}{" "}
-              created.{" "}
+              {statusQuery.data?.provisionalAccountCount} provisional{" "}
+              {statusQuery.data?.provisionalAccountCount === 1
+                ? "account needs"
+                : "accounts need"}{" "}
+              review.{" "}
               <Link href="/accounts" className="underline">
                 Review accounts
               </Link>

@@ -40,6 +40,40 @@ const TRANSACTION_TYPE_OPTIONS = [
   { value: "income", label: "Income" },
 ] as const
 
+type AddTransactionFormState = {
+  kind: "expense" | "income"
+  amount: string
+  remark: string
+  category: string
+  selectedTagIds: string[]
+  tagCreatePending: boolean
+  accountId: string
+  date: string
+  time: string
+  tab: string
+  note: string
+  formError: string | null
+}
+
+function createInitialFormState(
+  timezone?: string | null
+): AddTransactionFormState {
+  return {
+    kind: "expense",
+    amount: "",
+    remark: "",
+    category: DEFAULT_CATEGORY,
+    selectedTagIds: [],
+    tagCreatePending: false,
+    accountId: UNASSIGNED_ACCOUNT,
+    date: timezone !== undefined ? getTodayDateString(timezone) : "",
+    time: "00:00",
+    tab: "details",
+    note: "",
+    formError: null,
+  }
+}
+
 export function AddTransactionDialog({
   open,
   onOpenChange,
@@ -58,39 +92,26 @@ export function AddTransactionDialog({
   const catListQuery = useQuery({ ...categoriesQuery(), enabled: open })
   const tagListQuery = useQuery({ ...tagsQuery(), enabled: open })
 
-  const [kind, setKind] = useState<"expense" | "income">("expense")
+  const [form, setForm] = useState<AddTransactionFormState>(() =>
+    createInitialFormState()
+  )
+  const patchForm = (patch: Partial<AddTransactionFormState>) =>
+    setForm((prev) => ({ ...prev, ...patch }))
+  const resetForm = (nextTimezone: string | null | undefined) =>
+    setForm(createInitialFormState(nextTimezone))
+
   const accountQuery = useQuery({
     ...accountsQuery(),
-    enabled: open && kind === "income",
+    enabled: open && form.kind === "income",
   })
-  const [amount, setAmount] = useState("")
-  const [remark, setRemark] = useState("")
-  const [category, setCategory] = useState<string>(DEFAULT_CATEGORY)
-  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
-  const [tagCreatePending, setTagCreatePending] = useState(false)
-  const [accountId, setAccountId] = useState(UNASSIGNED_ACCOUNT)
-  const [date, setDate] = useState("")
-  const [time, setTime] = useState("00:00")
-  const [tab, setTab] = useState("details")
-  const [note, setNote] = useState("")
-  const [formError, setFormError] = useState<string | null>(null)
 
   const [previous, setPrevious] = useState({ open: false, timezone })
   if (previous.open !== open || previous.timezone !== timezone) {
     setPrevious({ open, timezone })
-    setTagCreatePending(false)
     if (open) {
-      setKind("expense")
-      setAmount("")
-      setRemark("")
-      setCategory(DEFAULT_CATEGORY)
-      setSelectedTagIds([])
-      setAccountId(UNASSIGNED_ACCOUNT)
-      setDate(getTodayDateString(timezone))
-      setTime("00:00")
-      setTab("details")
-      setNote("")
-      setFormError(null)
+      resetForm(timezone)
+    } else {
+      patchForm({ tagCreatePending: false })
     }
   }
 
@@ -101,46 +122,50 @@ export function AddTransactionDialog({
       onOpenChange(false)
     },
     onError: (err) => {
-      setFormError(
-        err instanceof Error ? err.message : "Failed to add transaction."
-      )
+      patchForm({
+        formError:
+          err instanceof Error ? err.message : "Failed to add transaction.",
+      })
     },
   })
 
   const receivingAccount = accountQuery.data?.find(
-    (account) => account.id === accountId
+    (account) => account.id === form.accountId
   )
   const entryCurrency =
-    kind === "income" ? (receivingAccount?.currency ?? currency) : currency
+    form.kind === "income" ? (receivingAccount?.currency ?? currency) : currency
   const submitDisabled =
     addMutation.isPending ||
-    tagCreatePending ||
-    (kind === "income" && !receivingAccount)
+    form.tagCreatePending ||
+    (form.kind === "income" && !receivingAccount)
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!open || submitDisabled) return
-    setFormError(null)
+    patchForm({ formError: null })
     try {
-      const amountMinor = parseDecimalToMinorClient(amount, entryCurrency)
-      const occurredAtUtc = dateTimeInputToUtcIso(date, time, timezone)
-      const trimmedRemark = remark.trim()
-      if (kind !== "income" && !trimmedRemark) {
+      const amountMinor = parseDecimalToMinorClient(form.amount, entryCurrency)
+      const occurredAtUtc = dateTimeInputToUtcIso(form.date, form.time, timezone)
+      const trimmedRemark = form.remark.trim()
+      if (form.kind !== "income" && !trimmedRemark) {
         throw new Error("Remark is required.")
       }
       addMutation.mutate({
-        kind,
+        kind: form.kind,
         amount_minor: amountMinor,
         occurred_at_utc: occurredAtUtc,
         remark: trimmedRemark || "Income",
-        category,
-        tag_ids: selectedTagIds,
-        account_id: accountId !== UNASSIGNED_ACCOUNT ? accountId : null,
-        note: note.trim() || null,
+        category: form.category,
+        tag_ids: form.selectedTagIds,
+        account_id:
+          form.accountId !== UNASSIGNED_ACCOUNT ? form.accountId : null,
+        note: form.note.trim() || null,
       })
     } catch (err) {
-      setTab("details")
-      setFormError(err instanceof Error ? err.message : "Invalid input.")
+      patchForm({
+        tab: "details",
+        formError: err instanceof Error ? err.message : "Invalid input.",
+      })
     }
   }
 
@@ -153,24 +178,27 @@ export function AddTransactionDialog({
       formId={formId}
       onSubmit={handleSubmit}
       onInvalid={() => {
-        if (tab !== "details") {
+        if (form.tab !== "details") {
           // Reveal the invalid input before the browser tries to focus it.
-          flushSync(() => setTab("details"))
+          flushSync(() => patchForm({ tab: "details" }))
         }
       }}
       submitLabel={addMutation.isPending ? "Adding..." : "Add transaction"}
       submitDisabled={submitDisabled}
     >
-      {formError && (
+      {form.formError && (
         <Alert variant="destructive">
-          <AlertDescription>{formError}</AlertDescription>
+          <AlertDescription>{form.formError}</AlertDescription>
         </Alert>
       )}
 
       <TransactionForm
-        value={tab}
-        onValueChange={setTab}
-        note={{ value: note, onChange: setNote }}
+        value={form.tab}
+        onValueChange={(tab) => patchForm({ tab })}
+        note={{
+          value: form.note,
+          onChange: (note) => patchForm({ note }),
+        }}
         details={
           <div className="space-y-4">
             <Field>
@@ -179,9 +207,9 @@ export function AddTransactionDialog({
               </FieldLabel>
               <Select
                 items={TRANSACTION_TYPE_OPTIONS}
-                value={kind}
+                value={form.kind}
                 onValueChange={(value) => {
-                  if (value) setKind(value)
+                  if (value) patchForm({ kind: value })
                 }}
               >
                 <SelectTrigger id={`${formId}-kind`}>
@@ -196,7 +224,7 @@ export function AddTransactionDialog({
                 </SelectContent>
               </Select>
             </Field>
-            {kind === "income" && accountQuery.isError && (
+            {form.kind === "income" && accountQuery.isError && (
               <Alert variant="destructive">
                 <AlertDescription>
                   {accountQuery.error.message}
@@ -204,43 +232,58 @@ export function AddTransactionDialog({
               </Alert>
             )}
             <TransactionFormFields
-              description={{
-                required: kind === "expense",
-                value: remark,
-                onChange: setRemark,
-                placeholder: kind === "income" ? "Optional" : "Coffee Shop",
+              values={{
+                remark: form.remark,
+                amount: form.amount,
+                category: form.category,
+                accountId: form.accountId,
+                date: form.date,
+                time: form.time,
               }}
-              currency={entryCurrency}
-              amount={amount}
-              onAmountChange={setAmount}
-              amountInputProps={{
-                onBlur: () => setAmount(groupAmountInput(amount)),
-                className: "tabular-nums",
-                placeholder: "0.00",
-              }}
-              categories={catListQuery.data}
-              category={category}
-              onCategoryChange={setCategory}
-              tagPicker={
-                open
+              options={{
+                categories: catListQuery.data,
+                accounts,
+                tagPicker: open
                   ? {
                       tags: tagListQuery.data ?? [],
-                      selectedTagIds,
-                      onChange: setSelectedTagIds,
-                      onCreatePendingChange: setTagCreatePending,
+                      selectedTagIds: form.selectedTagIds,
+                      onChange: (next) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          selectedTagIds:
+                            typeof next === "function"
+                              ? next(prev.selectedTagIds)
+                              : next,
+                        })),
+                      onCreatePendingChange: (tagCreatePending) =>
+                        patchForm({ tagCreatePending }),
                       disabled: addMutation.isPending,
                     }
-                  : undefined
-              }
-              tagPickerKey={String(timezone)}
-              accounts={accounts}
-              accountId={accountId}
-              receivingAccount={kind === "income"}
-              onAccountChange={setAccountId}
-              date={date}
-              onDateChange={setDate}
-              dateLabel="Occurred date and time"
-              time={{ value: time, onChange: setTime }}
+                  : undefined,
+                tagPickerKey: String(timezone),
+              }}
+              handlers={{
+                onRemarkChange: (remark) => patchForm({ remark }),
+                onAmountChange: (amount) => patchForm({ amount }),
+                onCategoryChange: (category) => patchForm({ category }),
+                onAccountChange: (accountId) => patchForm({ accountId }),
+                onDateChange: (date) => patchForm({ date }),
+                onTimeChange: (time) => patchForm({ time }),
+              }}
+              meta={{
+                remarkRequired: form.kind === "expense",
+                remarkPlaceholder:
+                  form.kind === "income" ? "Optional" : "Coffee Shop",
+                currency: entryCurrency,
+                amountInputProps: {
+                  onBlur: () =>
+                    patchForm({ amount: groupAmountInput(form.amount) }),
+                  className: "tabular-nums",
+                  placeholder: "0.00",
+                },
+                receivingAccount: form.kind === "income",
+                dateLabel: "Occurred date and time",
+              }}
             />
           </div>
         }

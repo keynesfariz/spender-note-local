@@ -253,55 +253,56 @@ export function ManualMergeDialog({
       }}
       details={
         <TransactionFormFields
-          description={{
-            required: true,
-            value: remark,
-            error: !remark.trim() ? "Remark is required." : null,
-            onChange: (value) =>
+          values={{
+            remark,
+            category,
+            accountId,
+            date,
+            time,
+          }}
+          options={{
+            categories: catListQuery.data,
+            accounts,
+            tagPicker: {
+              tags: tagListQuery.data ?? [],
+              selectedTagIds,
+              onChange: onSelectedTagIdsChange,
+              draftTagNames,
+              onDraftTagNamesChange,
+              onCreatePendingChange: setTagCreatePending,
+              disabled: isEnriching || isPending,
+            },
+            tagPickerKey: selectionKey ?? undefined,
+          }}
+          handlers={{
+            onRemarkChange: (value) =>
               editDraft("remark", {
                 remark: value,
                 remarkUserEdited:
                   Boolean(primaryTransaction?.remark_user_edited) ||
                   value.trim() !== (primaryTransaction?.remark ?? "").trim(),
               }),
+            onCategoryChange: (value) =>
+              editDraft("category", { category: value }),
+            onAccountChange: (value) =>
+              editDraft("account", {
+                accountId: normalizeAccountId(value),
+              }),
+            onDateChange: (value) => editDraft("date", { date: value }),
+            onTimeChange: (value) => editDraft("date", { time: value }),
           }}
-          inert={isEnriching}
-          categories={catListQuery.data}
-          category={category}
-          onCategoryChange={(value) =>
-            editDraft("category", { category: value })
-          }
-          tagPicker={{
-            tags: tagListQuery.data ?? [],
-            selectedTagIds,
-            onChange: onSelectedTagIdsChange,
-            draftTagNames,
-            onDraftTagNamesChange,
-            onCreatePendingChange: setTagCreatePending,
-            disabled: isEnriching || isPending,
+          meta={{
+            remarkRequired: true,
+            remarkError: !remark.trim() ? "Remark is required." : null,
+            missingAccountLabel:
+              primaryTransaction?.account_id === accountId
+                ? primaryTransaction.account_name
+                : null,
+            dateLabel: "Occurred date and time",
+            dateAriaLabel: "Combined transaction date and time",
+            inert: isEnriching,
+            validFields: magicChangedFields,
           }}
-          tagPickerKey={selectionKey ?? undefined}
-          accounts={accounts}
-          accountId={accountId}
-          onAccountChange={(value) =>
-            editDraft("account", {
-              accountId: normalizeAccountId(value),
-            })
-          }
-          missingAccountLabel={
-            primaryTransaction?.account_id === accountId
-              ? primaryTransaction.account_name
-              : null
-          }
-          date={date}
-          onDateChange={(value) => editDraft("date", { date: value })}
-          dateLabel="Occurred date and time"
-          dateAriaLabel="Combined transaction date and time"
-          time={{
-            value: time,
-            onChange: (value) => editDraft("date", { time: value }),
-          }}
-          validFields={magicChangedFields}
         />
       }
     />

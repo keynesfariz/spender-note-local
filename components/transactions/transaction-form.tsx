@@ -27,66 +27,87 @@ import type { AccountOption, CategorySummary } from "@/lib/api/types.generated"
 
 export { UNASSIGNED_ACCOUNT }
 
-type TransactionFormFieldsProps = {
-  description: {
-    required?: boolean
-    value: string
-    onChange: (value: string) => void
-    placeholder?: string
-    error?: string | null
-  }
-  currency?: string
+export type TransactionFormValues = {
+  remark: string
   amount?: string
+  category: string
+  accountId: string
+  date: string
+  time?: string
+}
+
+export type TransactionFormOptions = {
+  categories?: CategorySummary[]
+  accounts: AccountOption[]
+  tagPicker?: ComponentProps<typeof TagMultiSelect>
+  tagPickerKey?: string
+}
+
+export type TransactionFormHandlers = {
+  onRemarkChange: (value: string) => void
   onAmountChange?: (value: string) => void
+  onCategoryChange: (value: string) => void
+  onAccountChange: (value: string) => void
+  onDateChange: (value: string) => void
+  onTimeChange?: (value: string) => void
+}
+
+export type TransactionFormMeta = {
+  remarkRequired?: boolean
+  remarkPlaceholder?: string
+  remarkError?: string | null
+  currency?: string
   amountInputProps?: Pick<
     ComponentProps<typeof Input>,
     "className" | "onBlur" | "placeholder"
   >
-  categories?: CategorySummary[]
-  category: string
-  onCategoryChange: (value: string) => void
-  tagPicker?: ComponentProps<typeof TagMultiSelect>
-  tagPickerKey?: string
-  accounts: AccountOption[]
-  accountId: string
-  onAccountChange: (value: string) => void
   receivingAccount?: boolean
   missingAccountLabel?: string | null
   paymentMethod?: string | null
-  date: string
-  onDateChange: (value: string) => void
   dateLabel: string
   dateAriaLabel?: string
-  time?: ComponentProps<typeof DatePicker>["time"]
   inert?: boolean
   validFields?: ReadonlySet<MagicField>
 }
 
+type TransactionFormFieldsProps = {
+  values: TransactionFormValues
+  options: TransactionFormOptions
+  handlers: TransactionFormHandlers
+  meta: TransactionFormMeta
+}
+
 export function TransactionFormFields({
-  description,
-  currency,
-  amount,
-  onAmountChange,
-  amountInputProps,
-  categories,
-  category,
-  onCategoryChange,
-  tagPicker,
-  tagPickerKey,
-  accounts,
-  accountId,
-  onAccountChange,
-  receivingAccount,
-  missingAccountLabel,
-  paymentMethod,
-  date,
-  onDateChange,
-  dateLabel,
-  dateAriaLabel = dateLabel,
-  time,
-  inert,
-  validFields,
+  values,
+  options,
+  handlers,
+  meta,
 }: TransactionFormFieldsProps) {
+  const { remark, amount, category, accountId, date, time } = values
+  const { categories, accounts, tagPicker, tagPickerKey } = options
+  const {
+    onRemarkChange,
+    onAmountChange,
+    onCategoryChange,
+    onAccountChange,
+    onDateChange,
+    onTimeChange,
+  } = handlers
+  const {
+    remarkRequired,
+    remarkPlaceholder,
+    remarkError,
+    currency,
+    amountInputProps,
+    receivingAccount,
+    missingAccountLabel,
+    paymentMethod,
+    dateLabel,
+    dateAriaLabel = dateLabel,
+    inert,
+    validFields,
+  } = meta
+
   const amountId = useId()
   const descriptionId = useId()
   const dateId = useId()
@@ -115,21 +136,19 @@ export function TransactionFormFields({
       <Field
         className="sm:col-span-2"
         data-valid={validFields?.has("Remark") || undefined}
-        data-invalid={Boolean(description.error) || undefined}
+        data-invalid={Boolean(remarkError) || undefined}
       >
         <FieldLabel htmlFor={descriptionId}>Remark</FieldLabel>
         <Input
           id={descriptionId}
           type="text"
-          required={description.required}
-          aria-invalid={Boolean(description.error) || undefined}
-          value={description.value}
-          placeholder={description.placeholder}
-          onChange={(event) => description.onChange(event.target.value)}
+          required={remarkRequired}
+          aria-invalid={Boolean(remarkError) || undefined}
+          value={remark}
+          placeholder={remarkPlaceholder}
+          onChange={(event) => onRemarkChange(event.target.value)}
         />
-        {description.error ? (
-          <FieldError>{description.error}</FieldError>
-        ) : null}
+        {remarkError ? <FieldError>{remarkError}</FieldError> : null}
       </Field>
       {amount !== undefined && onAmountChange ? (
         <Field>
@@ -188,7 +207,11 @@ export function TransactionFormFields({
           value={date}
           onChange={onDateChange}
           ariaLabel={dateAriaLabel}
-          time={time}
+          time={
+            time !== undefined && onTimeChange
+              ? { value: time, onChange: onTimeChange }
+              : undefined
+          }
           disabled={inert}
         />
       </Field>

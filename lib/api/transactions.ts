@@ -40,11 +40,8 @@ export const DEFAULT_LEDGER_PARAMS = {
   pageSize: TRANSACTIONS_PAGE_SIZE,
 } as const
 
-export const transactionsQuery = (params?: {
+export type TransactionFilterParams = {
   month?: string
-  ledgerRange?: "all" | "dates"
-  startDate?: string
-  endDate?: string
   category?: string
   tag?: string
   accountId?: string
@@ -53,6 +50,30 @@ export const transactionsQuery = (params?: {
   sourceType?: TransactionListItem["source_type"]
   search?: string
   unreviewedOnly?: boolean
+}
+
+export function appendTransactionFilterParams(
+  sp: URLSearchParams,
+  params?: TransactionFilterParams
+) {
+  if (!params) return
+  if (params.month) sp.set("month", params.month)
+  if (params.category) sp.set("category", params.category)
+  if (params.tag) sp.set("tag", params.tag)
+  if (params.accountId) sp.set("accountId", params.accountId)
+  if (params.kind) sp.set("kind", params.kind)
+  if (params.destinationAccountType) {
+    sp.set("destination_account_type", params.destinationAccountType)
+  }
+  if (params.sourceType) sp.set("sourceType", params.sourceType)
+  if (params.search) sp.set("search", params.search)
+  if (params.unreviewedOnly) sp.set("unreviewedOnly", "true")
+}
+
+export const transactionsQuery = (params?: TransactionFilterParams & {
+  ledgerRange?: "all" | "dates"
+  startDate?: string
+  endDate?: string
   page?: number
   pageSize?: number
 }) =>
@@ -61,19 +82,9 @@ export const transactionsQuery = (params?: {
     queryFn: ({ signal }) => {
       const sp = new URLSearchParams()
       if (params?.ledgerRange) sp.set("ledgerRange", params.ledgerRange)
-      if (params?.month) sp.set("month", params.month)
       if (params?.startDate) sp.set("startDate", params.startDate)
       if (params?.endDate) sp.set("endDate", params.endDate)
-      if (params?.category) sp.set("category", params.category)
-      if (params?.tag) sp.set("tag", params.tag)
-      if (params?.accountId) sp.set("accountId", params.accountId)
-      if (params?.kind) sp.set("kind", params.kind)
-      if (params?.destinationAccountType) {
-        sp.set("destination_account_type", params.destinationAccountType)
-      }
-      if (params?.sourceType) sp.set("sourceType", params.sourceType)
-      if (params?.search) sp.set("search", params.search)
-      if (params?.unreviewedOnly) sp.set("unreviewedOnly", "true")
+      appendTransactionFilterParams(sp, params)
       if (params?.page) sp.set("page", String(params.page))
       if (params?.pageSize) sp.set("pageSize", String(params.pageSize))
       const qs = sp.toString()

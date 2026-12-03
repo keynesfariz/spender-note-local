@@ -17,52 +17,77 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-const TRANSACTION_SOURCE_OPTIONS = [
+import type { TransactionSourceFilter } from "@/lib/transaction-ledger"
+
+export type { TransactionSourceFilter }
+
+const TRANSACTION_SOURCE_OPTIONS: readonly {
+  value: TransactionSourceFilter
+  label: string
+}[] = [
   { value: "all", label: "All sources" },
   { value: "gmail", label: "Gmail" },
   { value: "manual", label: "Manual" },
-] as const
+]
 
-export type TransactionSourceFilter =
-  (typeof TRANSACTION_SOURCE_OPTIONS)[number]["value"]
-
-export function TransactionListFilters({
-  search,
-  searchResetKey,
-  onSearchChange,
-  category,
-  onCategoryChange,
-  tag,
-  onTagChange,
-  accountId,
-  onAccountIdChange,
-  source,
-  onSourceChange,
-  unreviewedOnly,
-  onResetFilters,
-  categoryFilterItems,
-  tagFilterItems,
-  accountFilterItems,
-  categoryIconMap,
-}: {
+export type TransactionListFilterValues = {
   search: string
   searchResetKey: number
-  onSearchChange: (value: string) => void
   category: string
-  onCategoryChange: (value: string) => void
   tag: string
-  onTagChange: (value: string) => void
   accountId: string
-  onAccountIdChange: (value: string) => void
   source: TransactionSourceFilter
-  onSourceChange: (value: TransactionSourceFilter) => void
   unreviewedOnly: boolean
-  onResetFilters: () => void
+}
+
+export type TransactionListFilterOptions = {
   categoryFilterItems: { value: string; label: string }[]
   tagFilterItems: { value: string; label: string }[]
   accountFilterItems: { value: string; label: string }[]
   categoryIconMap: ReadonlyMap<string, string>
+}
+
+export type TransactionListFilterActions = {
+  onSearchChange: (value: string) => void
+  onCategoryChange: (value: string) => void
+  onTagChange: (value: string) => void
+  onAccountIdChange: (value: string) => void
+  onSourceChange: (value: TransactionSourceFilter) => void
+  onResetFilters: () => void
+}
+
+export function TransactionListFilters({
+  values,
+  options,
+  actions,
+}: {
+  values: TransactionListFilterValues
+  options: TransactionListFilterOptions
+  actions: TransactionListFilterActions
 }) {
+  const {
+    search,
+    searchResetKey,
+    category,
+    tag,
+    accountId,
+    source,
+    unreviewedOnly,
+  } = values
+  const {
+    categoryFilterItems,
+    tagFilterItems,
+    accountFilterItems,
+    categoryIconMap,
+  } = options
+  const {
+    onSearchChange,
+    onCategoryChange,
+    onTagChange,
+    onAccountIdChange,
+    onSourceChange,
+    onResetFilters,
+  } = actions
   const searchWrapRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {

@@ -3,13 +3,16 @@
 import { useQueryClient } from "@tanstack/react-query"
 import {
   useCallback,
+  useEffect,
   useReducer,
+  useRef,
+  useState,
   type Dispatch,
   type SetStateAction,
 } from "react"
 
-import { useMagicEnrich } from "@/components/transactions/magic-enrich"
 import { patchTagsQueryCache, tagsQuery } from "@/lib/api/tags"
+import { enrichTransactionsApi } from "@/lib/api/transactions"
 import type { TagSummary, TransactionListItem } from "@/lib/api/types.generated"
 import {
   canStartMagicEnrich,
@@ -20,6 +23,10 @@ import {
   type TransactionDraftState,
 } from "@/lib/transaction-draft"
 
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError"
+}
+
 export function useTransactionDraft(
   initialStateFactory?: () => TransactionDraftState
 ) {
@@ -29,7 +36,25 @@ export function useTransactionDraft(
     undefined,
     initialStateFactory ?? createEmptyDraft
   )
-  const { isEnriching, abortEnrichment, runEnrichment } = useMagicEnrich()
+
+  const [isEnriching, setIsEnriching] = useState(false)
+  const abortRef = useRef<AbortController | null>(null)
+  const seqRef = useRef(0)
+
+  const abortEnrichment = useCallback(() => {
+    seqRef.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
+    setIsEnriching(false)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      seqRef.current += 1
+      abortRef.current?.abort()
+      abortRef.current = null
+    }
+  }, [])
 
   const edit = useCallback(
     (
@@ -99,7 +124,7 @@ export function useTransactionDraft(
   const { tagCreatePending } = draft
 
   const runMagicEnrich = useCallback(
-    ({
+    async ({
       transactionIds,
       timezone,
       extraDisabled = false,
@@ -120,41 +145,66 @@ export function useTransactionDraft(
       ) {
         return
       }
-      runEnrichment({
-        transactionIds,
-        onStart: () => {
-          dispatch({ type: "magic_start" })
-          onStart?.()
-        },
-        onSuccess: (preview) => {
-          const knownTags =
-            queryClient.getQueryData<TagSummary[]>(tagsQuery().queryKey) ?? []
-          if (preview.existing_tags?.length) {
-            const addedToCache = patchTagsQueryCache(
-              queryClient,
-              preview.existing_tags,
-              new Date().toISOString()
-            )
-            if (addedToCache) {
-              void queryClient.invalidateQueries({
-                queryKey: tagsQuery().queryKey,
-              })
-            }
+
+      abortRef.current?.abort()
+      const controller = new AbortController()
+      abortRef.current = controller
+      const reqSeq = ++seqRef.current
+
+      dispatch({ type: "magic_start" })
+      onStart?.()
+      setIsEnriching(true)
+
+      try {
+        const preview = await enrichTransactionsApi(
+          { transactionIds },
+          { signal: controller.signal }
+        )
+        if (reqSeq !== seqRef.current || controller.signal.aborted) {
+          return
+        }
+        const knownTags =
+          queryClient.getQueryData<TagSummary[]>(tagsQuery().queryKey) ?? []
+        if (preview.existing_tags?.length) {
+          const addedToCache = patchTagsQueryCache(
+            queryClient,
+            preview.existing_tags,
+            new Date().toISOString()
+          )
+          if (addedToCache) {
+            void queryClient.invalidateQueries({
+              queryKey: tagsQuery().queryKey,
+            })
           }
-          dispatch({
-            type: "magic_apply",
-            preview,
-            knownTags,
-            timezone,
-          })
-        },
-        onError: (msg) => {
-          dispatch({ type: "magic_clear" })
-          onError?.(msg)
-        },
-      })
+        }
+        dispatch({
+          type: "magic_apply",
+          preview,
+          knownTags,
+          timezone,
+        })
+      } catch (err) {
+        if (
+          reqSeq !== seqRef.current ||
+          controller.signal.aborted ||
+          isAbortError(err)
+        ) {
+          return
+        }
+        dispatch({ type: "magic_clear" })
+        onError?.(
+          err instanceof Error && err.message
+            ? err.message
+            : "Failed to enrich transaction with Magic LLM."
+        )
+      } finally {
+        if (reqSeq === seqRef.current) {
+          abortRef.current = null
+          setIsEnriching(false)
+        }
+      }
     },
-    [tagCreatePending, isEnriching, queryClient, runEnrichment]
+    [tagCreatePending, isEnriching, queryClient]
   )
 
   return {

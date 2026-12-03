@@ -22,7 +22,7 @@ import {
   type Review,
   InspectorBody,
 } from "./transaction-inspector-form"
-import { type ReviewDirection } from "@/lib/transaction-review"
+import { type ReviewDirection } from "@/hooks/use-transaction-review"
 
 export function TransactionInspectorDrawer({
   review,

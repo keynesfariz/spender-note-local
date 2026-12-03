@@ -67,7 +67,9 @@ type InspectorProps = {
 }
 
 export function InspectorBody(props: InspectorProps) {
-  const detailQuery = useQuery(transactionInspectorQuery(props.transactionId))
+  const detailQuery = useQuery(
+    transactionInspectorQuery(props.transactionId, props.review.neighborScope)
+  )
   const { data: categories } = useQuery(categoriesQuery())
   const { data: tags } = useQuery(tagsQuery())
   if (detailQuery.isPending) {
@@ -315,52 +317,53 @@ function InspectorForm({
           ) : (
             <form id={detailFormId} onSubmit={handleSave} className="space-y-4">
               <TransactionFormFields
-                description={{
-                  required: !isIncome,
-                  value: remark,
-                  placeholder: isIncome ? "Income" : "Enter remark",
-                  onChange: changeRemark,
+                values={{
+                  remark,
+                  amount,
+                  category,
+                  accountId,
+                  date,
+                  time,
                 }}
-                inert={isEnriching || review.pending}
-                currency={amountCurrency}
-                amount={amount}
-                onAmountChange={(value) =>
-                  editDraft("amount", { amount: value })
-                }
-                amountInputProps={{
-                  onBlur: formatAmount,
-                  className: "tabular-nums",
+                options={{
+                  categories,
+                  accounts,
+                  tagPicker: {
+                    tags: tags ?? [],
+                    selectedTagIds,
+                    onChange: onSelectedTagIdsChange,
+                    draftTagNames,
+                    onDraftTagNamesChange,
+                    onCreatePendingChange: setTagCreatePending,
+                    disabled: isEnriching || review.pending,
+                  },
                 }}
-                categories={categories}
-                category={category}
-                onCategoryChange={(value) =>
-                  editDraft("category", { category: value })
-                }
-                tagPicker={{
-                  tags: tags ?? [],
-                  selectedTagIds,
-                  onChange: onSelectedTagIdsChange,
-                  draftTagNames,
-                  onDraftTagNamesChange,
-                  onCreatePendingChange: setTagCreatePending,
-                  disabled: isEnriching || review.pending,
+                handlers={{
+                  onRemarkChange: changeRemark,
+                  onAmountChange: (value) =>
+                    editDraft("amount", { amount: value }),
+                  onCategoryChange: (value) =>
+                    editDraft("category", { category: value }),
+                  onAccountChange: changeAccount,
+                  onDateChange: (value) => editDraft("date", { date: value }),
+                  onTimeChange: (value) => editDraft("date", { time: value }),
                 }}
-                accounts={accounts}
-                receivingAccount={isIncome}
-                accountId={accountId}
-                onAccountChange={changeAccount}
-                missingAccountLabel={
-                  tx.account_id === accountId ? tx.account_name : null
-                }
-                paymentMethod={tx.payment_method_raw}
-                date={date}
-                onDateChange={(value) => editDraft("date", { date: value })}
-                dateLabel="Occurred date and time"
-                time={{
-                  value: time,
-                  onChange: (value) => editDraft("date", { time: value }),
+                meta={{
+                  remarkRequired: !isIncome,
+                  remarkPlaceholder: isIncome ? "Income" : "Enter remark",
+                  currency: amountCurrency,
+                  amountInputProps: {
+                    onBlur: formatAmount,
+                    className: "tabular-nums",
+                  },
+                  receivingAccount: isIncome,
+                  missingAccountLabel:
+                    tx.account_id === accountId ? tx.account_name : null,
+                  paymentMethod: tx.payment_method_raw,
+                  dateLabel: "Occurred date and time",
+                  inert: isEnriching || review.pending,
+                  validFields: magicChangedFields,
                 }}
-                validFields={magicChangedFields}
               />
 
               {tx.isForeignCurrency && !isIncome && (

@@ -1,14 +1,4 @@
 import { DetailDrawerContent } from "@/components/detail-drawer-content"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -34,6 +24,12 @@ import {
 } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import {
+  preloadAccountFormDialog,
+  preloadMergeAccountDialog,
+  preloadReconcileAccountDialog,
+  useAccountsUIStore,
+} from "@/stores/accounts-ui-store"
+import {
   ArrowUpRightIcon,
   CreditCardIcon,
   GitMergeIcon,
@@ -46,7 +42,7 @@ import {
   WalletIcon,
 } from "lucide-react"
 import Link from "next/link"
-import { useRef, useState } from "react"
+import { useRef } from "react"
 import {
   AccountBillingDrawer,
   AccountReconciliationHistory,
@@ -58,33 +54,18 @@ export function AccountCard({
   timezone,
   confirming,
   onConfirm,
-  preloadAccountFormDialog,
-  preloadReconcileAccountDialog,
-  preloadMergeAccountDialog,
-  openAccountForm,
-  setReconcilingAccount,
-  setMergingAccount,
-  deleting,
-  deleteError,
-  onClearDeleteError,
-  onDelete,
 }: {
   account: AccountSummary
   timezone: string | null | undefined
   confirming: boolean
   onConfirm: (id: string) => void
-  preloadAccountFormDialog: () => void
-  preloadReconcileAccountDialog: () => void
-  preloadMergeAccountDialog: () => void
-  openAccountForm: (account: AccountSummary, trigger: HTMLButtonElement) => void
-  setReconcilingAccount: (account: AccountSummary) => void
-  setMergingAccount: (account: AccountSummary) => void
-  deleting: boolean
-  deleteError?: string | null
-  onClearDeleteError?: () => void
-  onDelete: (id: string) => void
 }) {
-  const [deleteOpen, setDeleteOpen] = useState(false)
+  const openEditAccount = useAccountsUIStore((s) => s.openEditAccount)
+  const setReconcilingAccount = useAccountsUIStore(
+    (s) => s.setReconcilingAccount
+  )
+  const setMergingAccount = useAccountsUIStore((s) => s.setMergingAccount)
+  const setDeletingAccount = useAccountsUIStore((s) => s.setDeletingAccount)
   const moreButtonRef = useRef<HTMLButtonElement | null>(null)
   const AccountIcon =
     account.type === "digital_wallet"
@@ -307,7 +288,7 @@ export function AccountCard({
             <DropdownMenuItem
               onPointerEnter={preloadAccountFormDialog}
               onClick={(event) =>
-                openAccountForm(
+                openEditAccount(
                   account,
                   moreButtonRef.current ??
                     (event.currentTarget as unknown as HTMLButtonElement)
@@ -329,51 +310,13 @@ export function AccountCard({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
-              onClick={() => {
-                onClearDeleteError?.()
-                setDeleteOpen(true)
-              }}
+              onClick={() => setDeletingAccount(account)}
             >
               <Trash2Icon className="size-4" />
               Delete account
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-
-        <AlertDialog
-          open={deleteOpen}
-          onOpenChange={(nextOpen) => {
-            setDeleteOpen(nextOpen)
-            if (!nextOpen) onClearDeleteError?.()
-          }}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Delete {account.name}?</AlertDialogTitle>
-              <AlertDialogDescription>
-                This permanently deletes {account.name} and removes its
-                identifiers and reconciliation history. Existing transactions
-                stay in your ledger as unassigned. This action cannot be undone.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            {deleteError && (
-              <Alert variant="destructive">
-                <AlertDescription>{deleteError}</AlertDescription>
-              </Alert>
-            )}
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={deleting}
-                onClick={() => onDelete(account.id)}
-              >
-                {deleting ? "Deleting..." : "Delete account permanently"}
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
       </CardFooter>
     </Card>
   )

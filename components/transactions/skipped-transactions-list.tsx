@@ -16,45 +16,55 @@ import {
 import { buildCategoryIconMap } from "@/lib/categories"
 import { formatMinorCurrency, formatUtcInTimezone } from "@/lib/format"
 
-export function SkippedTransactionsList({
-  rows,
-  withoutDraft,
-  onWithoutDraftChange,
-  onCardPayment,
-  timezone,
-  isLoading,
-  errorMessage,
-  triageError,
-  pendingTriageVerdict,
-  isUndoing,
-  onTriageVerdict,
-  page,
-  totalPages,
-  onPageChange,
-  onRetry,
-}: {
+export type SkippedTransactionsData = {
   rows: GhostRowItem[]
-  withoutDraft: boolean
-  onWithoutDraftChange: (value: boolean) => void
-  onCardPayment: (row: GhostRowItem) => void
   timezone?: string | null
   isLoading: boolean
   errorMessage: string | null
+}
+
+export type SkippedTransactionsTriageState = {
+  withoutDraft: boolean
   triageError: string | null
   pendingTriageVerdict: Pick<
     ApplyTriageVerdictInput,
     "emailId" | "action"
   > | null
   isUndoing: boolean
+}
+
+export type SkippedTransactionsPagination = {
+  page: number
+  totalPages: number
+  onPageChange: (page: number) => void
+}
+
+export type SkippedTransactionsActions = {
+  onWithoutDraftChange: (value: boolean) => void
+  onCardPayment: (row: GhostRowItem) => void
   onTriageVerdict: (
     emailId: string,
     action: ApplyTriageVerdictInput["action"]
   ) => void
-  page: number
-  totalPages: number
-  onPageChange: (page: number) => void
   onRetry?: () => void
+}
+
+export function SkippedTransactionsList({
+  data,
+  triage,
+  pagination,
+  actions,
+}: {
+  data: SkippedTransactionsData
+  triage: SkippedTransactionsTriageState
+  pagination: SkippedTransactionsPagination
+  actions: SkippedTransactionsActions
 }) {
+  const { rows, timezone, isLoading, errorMessage } = data
+  const { withoutDraft, triageError, pendingTriageVerdict, isUndoing } = triage
+  const { page, totalPages, onPageChange } = pagination
+  const { onWithoutDraftChange, onCardPayment, onTriageVerdict, onRetry } =
+    actions
   const categories = useQuery(categoriesQuery())
   const categoryIconMap = useMemo(
     () => buildCategoryIconMap(categories.data),

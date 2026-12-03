@@ -54,6 +54,20 @@ const SENDER_ROLE_OPTIONS = [
   { value: "receipt", label: "Merchant receipt" },
 ] as const
 
+type NewSenderDraft = {
+  email: string
+  role: "auto" | "card_charge" | "receipt"
+  accountId: string
+  backfill: string
+}
+
+const INITIAL_NEW_SENDER: NewSenderDraft = {
+  email: "",
+  role: "auto",
+  accountId: NO_DEFAULT_ACCOUNT,
+  backfill: "",
+}
+
 export function GmailSendersTab({
   settings,
 }: {
@@ -65,18 +79,16 @@ export function GmailSendersTab({
   const accounts = useQuery(accountsQuery())
 
   const [batchLimitDraft, setBatchLimitDraft] = useState<number | null>(null)
-  const [syncSettingsMessage, setSyncSettingsMessage] = useState<string | null>(
-    null
-  )
-  const [newSenderEmail, setNewSenderEmail] = useState("")
-  const [newSenderRole, setNewSenderRole] = useState<
-    "auto" | "card_charge" | "receipt"
-  >("auto")
-  const [newSenderAccountId, setNewSenderAccountId] =
-    useState(NO_DEFAULT_ACCOUNT)
-  const [newSenderBackfill, setNewSenderBackfill] = useState("")
-  const [senderMessage, setSenderMessage] = useState<string | null>(null)
-  const [gmailError, setGmailError] = useState<string | null>(null)
+  const [newSender, setNewSender] = useState<NewSenderDraft>(INITIAL_NEW_SENDER)
+  const [feedback, setFeedback] = useState<{
+    syncSettingsMessage: string | null
+    senderMessage: string | null
+    gmailError: string | null
+  }>({
+    syncSettingsMessage: null,
+    senderMessage: null,
+    gmailError: null,
+  })
 
   const batchLimit = batchLimitDraft ?? settings?.sync_batch_limit ?? 50
 
@@ -94,91 +106,103 @@ export function GmailSendersTab({
   const syncSettingsMutation = useMutation({
     mutationFn: updateSyncSettingsApi,
     onSuccess: () => {
-      setSyncSettingsMessage("Sync settings saved.")
+      setFeedback((prev) => ({
+        ...prev,
+        syncSettingsMessage: "Sync settings saved.",
+      }))
       void queryClient.invalidateQueries({ queryKey: ["settings"] })
     },
     onError: (err) => {
-      setSyncSettingsMessage(
-        err instanceof Error ? err.message : "Failed to save sync settings."
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        syncSettingsMessage:
+          err instanceof Error ? err.message : "Failed to save sync settings.",
+      }))
     },
   })
 
   const createSenderMutation = useMutation({
     mutationFn: createSenderApi,
     onSuccess: () => {
-      setNewSenderEmail("")
-      setNewSenderRole("auto")
-      setNewSenderAccountId(NO_DEFAULT_ACCOUNT)
-      setNewSenderBackfill("")
-      setSenderMessage("Sender added.")
+      setNewSender(INITIAL_NEW_SENDER)
+      setFeedback((prev) => ({ ...prev, senderMessage: "Sender added." }))
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
     },
     onError: (err) => {
-      setSenderMessage(
-        err instanceof Error ? err.message : "Could not add sender."
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        senderMessage:
+          err instanceof Error ? err.message : "Could not add sender.",
+      }))
     },
   })
 
   const updateSenderMutation = useMutation({
     mutationFn: updateSenderApi,
     onSuccess: () => {
-      setSenderMessage("Sender updated.")
+      setFeedback((prev) => ({ ...prev, senderMessage: "Sender updated." }))
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
     },
     onError: (err) => {
-      setSenderMessage(
-        err instanceof Error ? err.message : "Could not update sender."
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        senderMessage:
+          err instanceof Error ? err.message : "Could not update sender.",
+      }))
     },
   })
 
   const deleteSenderMutation = useMutation({
     mutationFn: deleteSenderApi,
     onSuccess: () => {
-      setSenderMessage("Sender removed.")
+      setFeedback((prev) => ({ ...prev, senderMessage: "Sender removed." }))
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
     },
     onError: (err) => {
-      setSenderMessage(
-        err instanceof Error ? err.message : "Could not remove sender."
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        senderMessage:
+          err instanceof Error ? err.message : "Could not remove sender.",
+      }))
     },
   })
 
   const disconnectGmailMutation = useMutation({
     mutationFn: disconnectGmailApi,
     onSuccess: () => {
-      setGmailError(null)
+      setFeedback((prev) => ({ ...prev, gmailError: null }))
       void queryClient.invalidateQueries({ queryKey: ["gmail-status"] })
     },
     onError: (err) => {
-      setGmailError(
-        err instanceof Error ? err.message : "Could not disconnect Gmail."
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        gmailError:
+          err instanceof Error ? err.message : "Could not disconnect Gmail.",
+      }))
     },
   })
 
   function handleAddSender(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
-    setSenderMessage(null)
+    setFeedback((prev) => ({ ...prev, senderMessage: null }))
     let backfillUtc: string | undefined
-    if (newSenderBackfill.trim()) {
+    if (newSender.backfill.trim()) {
       try {
-        backfillUtc = dateInputToUtcIso(newSenderBackfill, settings?.timezone)
+        backfillUtc = dateInputToUtcIso(newSender.backfill, settings?.timezone)
       } catch (err) {
-        setSenderMessage(
-          err instanceof Error ? err.message : "Invalid backfill date."
-        )
+        setFeedback((prev) => ({
+          ...prev,
+          senderMessage:
+            err instanceof Error ? err.message : "Invalid backfill date.",
+        }))
         return
       }
     }
     createSenderMutation.mutate({
-      email: newSenderEmail,
-      role_hint: newSenderRole,
+      email: newSender.email,
+      role_hint: newSender.role,
       default_account_id:
-        newSenderAccountId !== NO_DEFAULT_ACCOUNT ? newSenderAccountId : null,
+        newSender.accountId !== NO_DEFAULT_ACCOUNT ? newSender.accountId : null,
       backfill_from_utc: backfillUtc,
     })
   }
@@ -187,18 +211,18 @@ export function GmailSendersTab({
     <>
       <GmailConnectionCard
         gmail={gmail.data}
-        gmailError={gmailError}
+        gmailError={feedback.gmailError}
         disconnectPending={disconnectGmailMutation.isPending}
         onDisconnect={() => disconnectGmailMutation.mutate()}
         batchLimit={batchLimit}
         setBatchLimitDraft={setBatchLimitDraft}
         onSaveBatchLimit={(event) => {
           event.preventDefault()
-          setSyncSettingsMessage(null)
+          setFeedback((prev) => ({ ...prev, syncSettingsMessage: null }))
           syncSettingsMutation.mutate({ sync_batch_limit: batchLimit })
         }}
         batchLimitPending={syncSettingsMutation.isPending}
-        syncSettingsMessage={syncSettingsMessage}
+        syncSettingsMessage={feedback.syncSettingsMessage}
       />
 
       <Card>
@@ -221,8 +245,10 @@ export function GmailSendersTab({
                 type="email"
                 required
                 placeholder="alerts@bank.com"
-                value={newSenderEmail}
-                onChange={(e) => setNewSenderEmail(e.target.value)}
+                value={newSender.email}
+                onChange={(e) =>
+                  setNewSender((prev) => ({ ...prev, email: e.target.value }))
+                }
               />
             </Field>
 
@@ -230,10 +256,10 @@ export function GmailSendersTab({
               <FieldLabel>Sender role</FieldLabel>
               <Select
                 items={SENDER_ROLE_OPTIONS}
-                value={newSenderRole}
+                value={newSender.role}
                 onValueChange={(v) => {
                   if (v === "auto" || v === "card_charge" || v === "receipt") {
-                    setNewSenderRole(v)
+                    setNewSender((prev) => ({ ...prev, role: v }))
                   }
                 }}
               >
@@ -254,9 +280,12 @@ export function GmailSendersTab({
               <FieldLabel>Default account</FieldLabel>
               <Select
                 items={defaultAccountItems}
-                value={newSenderAccountId}
+                value={newSender.accountId}
                 onValueChange={(v) =>
-                  setNewSenderAccountId(v ?? NO_DEFAULT_ACCOUNT)
+                  setNewSender((prev) => ({
+                    ...prev,
+                    accountId: v ?? NO_DEFAULT_ACCOUNT,
+                  }))
                 }
               >
                 <SelectTrigger className="w-full" aria-label="Default account">
@@ -276,8 +305,10 @@ export function GmailSendersTab({
               <Field className="min-w-0 flex-1">
                 <FieldLabel>Backfill start date</FieldLabel>
                 <DatePicker
-                  value={newSenderBackfill}
-                  onChange={setNewSenderBackfill}
+                  value={newSender.backfill}
+                  onChange={(backfill) =>
+                    setNewSender((prev) => ({ ...prev, backfill }))
+                  }
                   placeholder="Optional"
                   clearable
                   ariaLabel="Backfill start date"
@@ -293,7 +324,9 @@ export function GmailSendersTab({
             </div>
           </form>
 
-          {senderMessage && <p className="text-sm">{senderMessage}</p>}
+          {feedback.senderMessage && (
+            <p className="text-sm">{feedback.senderMessage}</p>
+          )}
 
           {(senders.data ?? []).length === 0 ? (
             <p className="text-sm text-muted-foreground">

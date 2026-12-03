@@ -8,7 +8,14 @@ import {
   FileUpIcon,
   XIcon,
 } from "lucide-react"
-import { useRef, useState, type ChangeEvent, type DragEvent } from "react"
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -22,43 +29,103 @@ import {
 } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  useManualImportStore,
+  type ManualImportParseContext,
+} from "@/stores/manual-import-store"
 
 export function ImportJsonInput({
-  handleFileUpload,
-  handleFileDrop,
-  rawJson,
-  updateRawJson,
-  onClear,
-  isReadingFile,
-  uploadedFileName,
-  fileError,
-  parseError,
-  invalidRows = [],
-  canValidate,
-  openPreview,
-  previewCount,
   selectedAccount,
-  onBack,
+  validationContext,
+  hasReceipt = false,
+  onResetImport,
 }: {
-  handleFileUpload: (event: ChangeEvent<HTMLInputElement>) => void
-  handleFileDrop: (file: File) => void
-  rawJson: string
-  updateRawJson: (nextJson: string) => void
-  onClear: () => void
-  isReadingFile: boolean
-  uploadedFileName?: string
-  fileError: string
-  parseError: string | undefined
-  invalidRows?: ReadonlyArray<{ index: number; remark: string; error?: string }>
-  canValidate: boolean
-  openPreview: () => void
-  previewCount: number | undefined
   selectedAccount?: { name: string; type: string; currency: string }
-  onBack: () => void
+  validationContext: ManualImportParseContext | null
+  hasReceipt?: boolean
+  onResetImport: () => void
 }) {
+  const rawJson = useManualImportStore((s) => s.rawJson)
+  const uploadedFileName = useManualImportStore((s) => s.uploadedFileName)
+  const isReadingFile = useManualImportStore((s) => s.isReadingFile)
+  const fileError = useManualImportStore((s) => s.fileError)
+  const validation = useManualImportStore((s) => s.validation)
+  const updateRawJson = useManualImportStore((s) => s.updateRawJson)
+  const clearJson = useManualImportStore((s) => s.clearJson)
+  const setStep = useManualImportStore((s) => s.setStep)
+  const validateAndPreview = useManualImportStore((s) => s.validateAndPreview)
+  const startFileRead = useManualImportStore((s) => s.startFileRead)
+  const failFileRead = useManualImportStore((s) => s.failFileRead)
+  const finishFileRead = useManualImportStore((s) => s.finishFileRead)
+
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const currentContext = useRef(validationContext)
+  useLayoutEffect(() => {
+    currentContext.current = validationContext
+  }, [validationContext])
+
   const [isDragging, setIsDragging] = useState(false)
   const [pasteError, setPasteError] = useState("")
+
+  const currentResult =
+    validation?.context === validationContext ? validation.result : null
+  const canPreview = Boolean(
+    !isReadingFile &&
+    currentResult &&
+    !currentResult.error &&
+    currentResult.rows.length > 0
+  )
+  const canValidate = Boolean(
+    !isReadingFile && validationContext && rawJson.trim()
+  )
+  const invalidRows = useMemo(
+    () => (currentResult?.rows ?? []).filter((r) => !r.valid),
+    [currentResult]
+  )
+  const parseError = currentResult?.error
+  const previewCount = canPreview ? currentResult?.rows.length : undefined
+
+  function handleRawJsonChange(nextJson: string) {
+    updateRawJson(nextJson)
+    onResetImport()
+  }
+
+  function handleClear() {
+    clearJson()
+    onResetImport()
+  }
+
+  function handleOpenPreview() {
+    if (hasReceipt || canPreview) {
+      setStep(3)
+    } else if (!currentResult) {
+      validateAndPreview(rawJson, validationContext)
+    }
+  }
+
+  async function readJsonFile(file: File) {
+    const revision = startFileRead(file.name)
+    let content: string
+    try {
+      content = await file.text()
+    } catch {
+      failFileRead(
+        revision,
+        "Could not read the JSON file. Select it again to retry."
+      )
+      return
+    }
+    if (finishFileRead(revision, content, currentContext.current)) {
+      onResetImport()
+    }
+  }
+
+  async function handleFileUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (!file) return
+    await readJsonFile(file)
+  }
 
   async function handlePasteFromClipboard() {
     setPasteError("")
@@ -68,7 +135,7 @@ export function ImportJsonInput({
         setPasteError("Your clipboard is empty.")
         return
       }
-      updateRawJson(text)
+      handleRawJsonChange(text)
     } catch {
       setPasteError(
         "Could not read from clipboard. Paste directly into the box below."
@@ -91,7 +158,7 @@ export function ImportJsonInput({
     setIsDragging(false)
     const file = event.dataTransfer.files?.[0]
     if (file) {
-      handleFileDrop(file)
+      void readJsonFile(file)
     }
   }
 
@@ -203,7 +270,7 @@ export function ImportJsonInput({
                   type="button"
                   variant="ghost"
                   size="xs"
-                  onClick={onClear}
+                  onClick={handleClear}
                   className="text-muted-foreground hover:text-foreground"
                 >
                   <XIcon className="mr-1 size-3.5" aria-hidden="true" />
@@ -249,7 +316,7 @@ export function ImportJsonInput({
             className="font-mono text-xs"
             placeholder='{"transactions": [...]}'
             value={rawJson}
-            onChange={(e) => updateRawJson(e.target.value)}
+            onChange={(e) => handleRawJsonChange(e.target.value)}
           />
         </div>
 
@@ -275,11 +342,15 @@ export function ImportJsonInput({
         )}
       </CardContent>
       <CardFooter className="flex items-center justify-between border-t pt-4">
-        <Button type="button" variant="outline" onClick={onBack}>
+        <Button type="button" variant="outline" onClick={() => setStep(1)}>
           <ArrowLeftIcon className="mr-1.5 size-4" />
           Back
         </Button>
-        <Button type="button" disabled={!canValidate} onClick={openPreview}>
+        <Button
+          type="button"
+          disabled={!canValidate}
+          onClick={handleOpenPreview}
+        >
           Next: Preview {previewCount === undefined ? "" : `(${previewCount})`}
           <ArrowRightIcon className="ml-1.5 size-4" />
         </Button>

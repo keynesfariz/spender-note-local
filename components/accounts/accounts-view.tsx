@@ -17,6 +17,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { PageLayout } from "@/components/PageLayout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { DrawerTrigger } from "@/components/ui/drawer"
@@ -27,8 +36,12 @@ import {
   deleteAccountApi,
 } from "@/lib/api/accounts"
 import { localeQuery } from "@/lib/api/settings"
-import { type AccountSummary } from "@/lib/api/types.generated"
 import { formatMinorCurrency } from "@/lib/format"
+import {
+  accountsFormTriggerRef,
+  preloadAccountFormDialog,
+  useAccountsUIStore,
+} from "@/stores/accounts-ui-store"
 
 const AccountFormDialog = dynamic(() =>
   import("@/components/accounts/account-form-dialog").then(
@@ -46,33 +59,30 @@ const MergeAccountDialog = dynamic(() =>
   )
 )
 
-function preloadAccountFormDialog() {
-  void import("@/components/accounts/account-form-dialog").catch(() => {})
-}
-
-function preloadReconcileAccountDialog() {
-  void import("@/components/accounts/reconcile-account-dialog").catch(() => {})
-}
-
-function preloadMergeAccountDialog() {
-  void import("@/components/accounts/merge-account-dialog").catch(() => {})
-}
-
 export function AccountsView() {
   const queryClient = useQueryClient()
   const accounts = useQuery(accountsQuery())
   const settings = useQuery(localeQuery())
 
-  const formTrigger = useRef<HTMLButtonElement>(null)
-  const [formOpen, setFormOpen] = useState(false)
-  const [editingAccount, setEditingAccount] = useState<AccountSummary | null>(
-    null
+  const formOpen = useAccountsUIStore((s) => s.formOpen)
+  const editingAccount = useAccountsUIStore((s) => s.editingAccount)
+  const reconcilingAccount = useAccountsUIStore((s) => s.reconcilingAccount)
+  const mergingAccount = useAccountsUIStore((s) => s.mergingAccount)
+  const deletingAccount = useAccountsUIStore((s) => s.deletingAccount)
+  const openCreateAccount = useAccountsUIStore((s) => s.openCreateAccount)
+  const setFormOpen = useAccountsUIStore((s) => s.setFormOpen)
+  const setReconcilingAccount = useAccountsUIStore(
+    (s) => s.setReconcilingAccount
   )
-  const [reconcilingAccount, setReconcilingAccount] =
-    useState<AccountSummary | null>(null)
-  const [mergingAccount, setMergingAccount] = useState<AccountSummary | null>(
-    null
-  )
+  const setMergingAccount = useAccountsUIStore((s) => s.setMergingAccount)
+  const setDeletingAccount = useAccountsUIStore((s) => s.setDeletingAccount)
+
+  useEffect(() => {
+    return () => {
+      useAccountsUIStore.getState().resetAccountsUI()
+    }
+  }, [])
+
   const hasOpenedForm = useHasOpened(formOpen)
   const hasOpenedReconcile = useHasOpened(reconcilingAccount !== null)
   const hasOpenedMerge = useHasOpened(mergingAccount !== null)
@@ -106,15 +116,6 @@ export function AccountsView() {
       }
     }
   }, [])
-
-  function openAccountForm(
-    account: AccountSummary | null,
-    trigger: HTMLButtonElement
-  ) {
-    formTrigger.current = trigger
-    setEditingAccount(account)
-    setFormOpen(true)
-  }
 
   const primaryCurrency = settings.data?.currency ?? ""
   const hasCurrency = Boolean(primaryCurrency)
@@ -182,6 +183,7 @@ export function AccountsView() {
     mutationFn: deleteAccountApi,
     onSuccess: (_data, accountId) => {
       const name = accounts.data?.find((a) => a.id === accountId)?.name
+      setDeletingAccount(null)
       showToast("success", name ? `Deleted ${name}.` : "Account deleted.")
       void queryClient.invalidateQueries({ queryKey: ["accounts"] })
       void queryClient.invalidateQueries({ queryKey: ["senders"] })
@@ -231,7 +233,7 @@ export function AccountsView() {
             disabled={!hasCurrency}
             onPointerEnter={preloadAccountFormDialog}
             onFocus={preloadAccountFormDialog}
-            onClick={(event) => openAccountForm(null, event.currentTarget)}
+            onClick={(event) => openCreateAccount(event.currentTarget)}
           >
             Add account
           </Button>
@@ -332,7 +334,7 @@ export function AccountsView() {
               disabled={!hasCurrency}
               onPointerEnter={preloadAccountFormDialog}
               onFocus={preloadAccountFormDialog}
-              onClick={(event) => openAccountForm(null, event.currentTarget)}
+              onClick={(event) => openCreateAccount(event.currentTarget)}
             >
               Add account
             </Button>
@@ -363,28 +365,6 @@ export function AccountsView() {
                       confirmMutation.variables === account.id
                     }
                     onConfirm={confirmMutation.mutate}
-                    preloadAccountFormDialog={preloadAccountFormDialog}
-                    preloadReconcileAccountDialog={
-                      preloadReconcileAccountDialog
-                    }
-                    preloadMergeAccountDialog={preloadMergeAccountDialog}
-                    openAccountForm={openAccountForm}
-                    setReconcilingAccount={setReconcilingAccount}
-                    setMergingAccount={setMergingAccount}
-                    deleting={
-                      deleteMutation.isPending &&
-                      deleteMutation.variables === account.id
-                    }
-                    deleteError={
-                      deleteMutation.isError &&
-                      deleteMutation.variables === account.id
-                        ? deleteMutation.error instanceof Error
-                          ? deleteMutation.error.message
-                          : "Could not delete account."
-                        : null
-                    }
-                    onClearDeleteError={() => deleteMutation.reset()}
-                    onDelete={deleteMutation.mutate}
                   />
                 ))}
             </div>
@@ -409,28 +389,6 @@ export function AccountsView() {
                         confirmMutation.variables === account.id
                       }
                       onConfirm={confirmMutation.mutate}
-                      preloadAccountFormDialog={preloadAccountFormDialog}
-                      preloadReconcileAccountDialog={
-                        preloadReconcileAccountDialog
-                      }
-                      preloadMergeAccountDialog={preloadMergeAccountDialog}
-                      openAccountForm={openAccountForm}
-                      setReconcilingAccount={setReconcilingAccount}
-                      setMergingAccount={setMergingAccount}
-                      deleting={
-                        deleteMutation.isPending &&
-                        deleteMutation.variables === account.id
-                      }
-                      deleteError={
-                        deleteMutation.isError &&
-                        deleteMutation.variables === account.id
-                          ? deleteMutation.error instanceof Error
-                            ? deleteMutation.error.message
-                            : "Could not delete account."
-                          : null
-                      }
-                      onClearDeleteError={() => deleteMutation.reset()}
-                      onDelete={deleteMutation.mutate}
                     />
                   ))}
               </div>
@@ -449,26 +407,6 @@ export function AccountsView() {
                 confirmMutation.variables === account.id
               }
               onConfirm={confirmMutation.mutate}
-              preloadAccountFormDialog={preloadAccountFormDialog}
-              preloadReconcileAccountDialog={preloadReconcileAccountDialog}
-              preloadMergeAccountDialog={preloadMergeAccountDialog}
-              openAccountForm={openAccountForm}
-              setReconcilingAccount={setReconcilingAccount}
-              setMergingAccount={setMergingAccount}
-              deleting={
-                deleteMutation.isPending &&
-                deleteMutation.variables === account.id
-              }
-              deleteError={
-                deleteMutation.isError &&
-                deleteMutation.variables === account.id
-                  ? deleteMutation.error instanceof Error
-                    ? deleteMutation.error.message
-                    : "Could not delete account."
-                  : null
-              }
-              onClearDeleteError={() => deleteMutation.reset()}
-              onDelete={deleteMutation.mutate}
             />
           ))}
         </div>
@@ -481,7 +419,7 @@ export function AccountsView() {
           account={editingAccount}
           currency={settings.data?.currency ?? "USD"}
           timezone={settings.data?.timezone}
-          formTrigger={formTrigger}
+          formTrigger={accountsFormTriggerRef}
           onSaved={(message) => showToast("success", message)}
         />
       )}
@@ -509,6 +447,54 @@ export function AccountsView() {
           onMerged={(message) => showToast("success", message)}
         />
       )}
+
+      <AlertDialog
+        open={deletingAccount !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setDeletingAccount(null)
+            deleteMutation.reset()
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {deletingAccount?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes {deletingAccount?.name} and removes its
+              identifiers and reconciliation history. Existing transactions stay
+              in your ledger as unassigned. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteMutation.isError &&
+            deleteMutation.variables === deletingAccount?.id && (
+              <Alert variant="destructive">
+                <AlertDescription>
+                  {deleteMutation.error instanceof Error
+                    ? deleteMutation.error.message
+                    : "Could not delete account."}
+                </AlertDescription>
+              </Alert>
+            )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (deletingAccount) deleteMutation.mutate(deletingAccount.id)
+              }}
+            >
+              {deleteMutation.isPending
+                ? "Deleting..."
+                : "Delete account permanently"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {toast && (
         <div

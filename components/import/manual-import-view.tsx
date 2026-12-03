@@ -19,15 +19,7 @@ import {
   SparklesIcon,
 } from "lucide-react"
 import Link from "next/link"
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ChangeEvent,
-} from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { PageLayout } from "@/components/PageLayout"
@@ -56,15 +48,16 @@ import {
 } from "@/lib/api/transactions"
 import { formatMinorCurrency } from "@/lib/format"
 import { AccountSelect } from "./import-account-select"
+import { buildManualImportPrompt } from "@/lib/manual-import"
 import {
-  buildManualImportPrompt,
-  parseManualImportJson,
-  type ParseManualImportResult,
-} from "@/lib/manual-import"
+  useManualImportStore,
+  type ManualImportWizardStep,
+} from "@/stores/manual-import-store"
 
-type WizardStep = 1 | 2 | 3
-
-const WIZARD_STEPS: ReadonlyArray<{ step: WizardStep; label: string }> = [
+const WIZARD_STEPS: ReadonlyArray<{
+  step: ManualImportWizardStep
+  label: string
+}> = [
   { step: 1, label: "Prepare prompt" },
   { step: 2, label: "Upload or paste" },
   { step: 3, label: "Preview & import" },
@@ -94,20 +87,46 @@ export function ManualImportView() {
     [tagsDataQuery.data]
   )
 
-  const [requestedStep, setStep] = useState<WizardStep>(1)
-  const [selectedAccountId, setSelectedAccountId] = useState<string>("")
-  const [customInstructions, setCustomInstructions] = useState("")
-  const [copied, setCopied] = useState(false)
-  const [hasCopiedPrompt, setHasCopiedPrompt] = useState(false)
-  const [copyError, setCopyError] = useState("")
-  const [promptExpanded, setPromptExpanded] = useState(false)
-  const [rawJson, setRawJson] = useState("")
-  const [uploadedFileName, setUploadedFileName] = useState("")
-  const [previewFilter, setPreviewFilter] = useState<"all" | "attention">("all")
-  const [confirmCurrencyMismatch, setConfirmCurrencyMismatch] = useState(false)
-  const [deselectedIndices, setDeselectedIndices] = useState<Set<number>>(
-    () => new Set()
+  const requestedStep = useManualImportStore((s) => s.requestedStep)
+  const setStep = useManualImportStore((s) => s.setStep)
+  const selectedAccountId = useManualImportStore((s) => s.selectedAccountId)
+  const setSelectedAccountId = useManualImportStore(
+    (s) => s.setSelectedAccountId
   )
+  const customInstructions = useManualImportStore((s) => s.customInstructions)
+  const setCustomInstructions = useManualImportStore(
+    (s) => s.setCustomInstructions
+  )
+  const hasCopiedPrompt = useManualImportStore((s) => s.hasCopiedPrompt)
+  const setHasCopiedPrompt = useManualImportStore((s) => s.setHasCopiedPrompt)
+  const copyError = useManualImportStore((s) => s.copyError)
+  const setCopyError = useManualImportStore((s) => s.setCopyError)
+  const promptExpanded = useManualImportStore((s) => s.promptExpanded)
+  const togglePromptExpanded = useManualImportStore(
+    (s) => s.togglePromptExpanded
+  )
+  const rawJson = useManualImportStore((s) => s.rawJson)
+  const isReadingFile = useManualImportStore((s) => s.isReadingFile)
+  const validation = useManualImportStore((s) => s.validation)
+  const previewFilter = useManualImportStore((s) => s.previewFilter)
+  const setPreviewFilter = useManualImportStore((s) => s.setPreviewFilter)
+  const confirmCurrencyMismatch = useManualImportStore(
+    (s) => s.confirmCurrencyMismatch
+  )
+  const setConfirmCurrencyMismatch = useManualImportStore(
+    (s) => s.setConfirmCurrencyMismatch
+  )
+  const deselectedIndices = useManualImportStore((s) => s.deselectedIndices)
+  const toggleRowSelection = useManualImportStore((s) => s.toggleRowSelection)
+  const toggleAllVisibleValidInStore = useManualImportStore(
+    (s) => s.toggleAllVisibleValid
+  )
+  const validateAndPreview = useManualImportStore((s) => s.validateAndPreview)
+  const bumpInputRevision = useManualImportStore((s) => s.bumpInputRevision)
+  const onImportSuccess = useManualImportStore((s) => s.onImportSuccess)
+  const startOver = useManualImportStore((s) => s.startOver)
+
+  const [copied, setCopied] = useState(false)
   const copyTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -163,18 +182,6 @@ export function ManualImportView() {
   )
 
   const validationContext = isConfigured ? parseOptions : null
-  const currentContext = useRef(validationContext)
-  useLayoutEffect(() => {
-    currentContext.current = validationContext
-  }, [validationContext])
-
-  const [validation, setValidation] = useState<{
-    context: typeof parseOptions
-    result: ParseManualImportResult
-  } | null>(null)
-  const [isReadingFile, setIsReadingFile] = useState(false)
-  const [fileError, setFileError] = useState("")
-  const inputRevision = useRef(0)
   const submitting = useRef(false)
   const currentResult =
     validation?.context === validationContext ? validation.result : null
@@ -197,11 +204,7 @@ export function ManualImportView() {
       accountType: string
     }) => importManualTransactionsApi(request),
     onSuccess: () => {
-      setRawJson("")
-      setUploadedFileName("")
-      setValidation(null)
-      setPreviewFilter("all")
-      setDeselectedIndices(new Set())
+      onImportSuccess()
       invalidateTransactionRelatedQueries(queryClient)
     },
     onSettled: () => {
@@ -327,32 +330,11 @@ export function ManualImportView() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload)
   }, [hasUnsavedRawJson])
 
-  function updateRawJson(nextJson: string) {
-    inputRevision.current += 1
-    setIsReadingFile(false)
-    setRawJson(nextJson)
-    setFileError("")
-    setValidation(null)
-    setPreviewFilter("all")
-    setConfirmCurrencyMismatch(false)
-    setDeselectedIndices(new Set())
-    importMutation.reset()
-  }
-
-  function preview(raw: string, context: typeof validationContext) {
-    if (!context || !raw.trim()) return
-    const result = parseManualImportJson(raw, context)
-    setValidation({ context, result })
-    setPreviewFilter("all")
-    setDeselectedIndices(new Set())
-    if (!result.error && result.rows.length > 0) setStep(3)
-  }
-
   function openPreview() {
     if (receipt || canPreview) {
       setStep(3)
     } else if (!currentResult) {
-      preview(rawJson, validationContext)
+      validateAndPreview(rawJson, validationContext)
     }
   }
 
@@ -363,7 +345,7 @@ export function ManualImportView() {
     )
     if (transactions.length === 0) return
     submitting.current = true
-    inputRevision.current += 1
+    bumpInputRevision()
     importMutation.mutate({
       request: { account_id: selectedAccount.id, transactions },
       accountName: selectedAccount.name,
@@ -392,63 +374,10 @@ export function ManualImportView() {
     }
   }
 
-  async function readJsonFile(file: File) {
-    const revision = ++inputRevision.current
-    setUploadedFileName(file.name)
-    setIsReadingFile(true)
-    setFileError("")
-    let content: string
-    try {
-      content = await file.text()
-    } catch {
-      if (revision === inputRevision.current) {
-        setIsReadingFile(false)
-        setFileError("Could not read the JSON file. Select it again to retry.")
-      }
-      return
-    }
-    if (revision !== inputRevision.current) return
-
-    updateRawJson(content)
-    if (!content.trim()) {
-      setFileError("The JSON file is empty.")
-      return
-    }
-    preview(content, currentContext.current)
-  }
-
-  async function handleFileUpload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ""
-    if (!file) return
-    await readJsonFile(file)
-  }
-
-  function handleClearJson() {
-    setUploadedFileName("")
-    updateRawJson("")
-  }
-
   function handleStartOver() {
-    setUploadedFileName("")
-    setCustomInstructions("")
-    setHasCopiedPrompt(false)
-    setConfirmCurrencyMismatch(false)
-    updateRawJson("")
-    setStep(1)
+    startOver()
+    importMutation.reset()
   }
-
-  const toggleRowSelection = useCallback((index: number, checked: boolean) => {
-    setDeselectedIndices((prev) => {
-      const next = new Set(prev)
-      if (checked) {
-        next.delete(index)
-      } else {
-        next.add(index)
-      }
-      return next
-    })
-  }, [])
 
   const visibleValidRows = useMemo(
     () => displayedRows.filter((r) => r.valid),
@@ -461,17 +390,10 @@ export function ManualImportView() {
   )
 
   function toggleAllVisibleValid(checked: boolean) {
-    setDeselectedIndices((prev) => {
-      const next = new Set(prev)
-      for (const row of visibleValidRows) {
-        if (checked) {
-          next.delete(row.index)
-        } else {
-          next.add(row.index)
-        }
-      }
-      return next
-    })
+    toggleAllVisibleValidInStore(
+      visibleValidRows.map((row) => row.index),
+      checked
+    )
   }
 
   const allVisibleValidSelected =
@@ -617,7 +539,7 @@ export function ManualImportView() {
                         type="button"
                         variant="ghost"
                         size="xs"
-                        onClick={() => setPromptExpanded((prev) => !prev)}
+                        onClick={togglePromptExpanded}
                         aria-expanded={promptExpanded}
                         className="text-xs text-muted-foreground hover:text-foreground"
                       >
@@ -724,21 +646,10 @@ export function ManualImportView() {
 
       {step === 2 && (
         <ImportJsonInput
-          handleFileUpload={handleFileUpload}
-          handleFileDrop={readJsonFile}
-          rawJson={rawJson}
-          updateRawJson={updateRawJson}
-          onClear={handleClearJson}
-          isReadingFile={isReadingFile}
-          uploadedFileName={uploadedFileName}
-          fileError={fileError}
-          parseError={parsedResult?.error}
-          invalidRows={invalidRows}
-          canValidate={canValidate}
-          openPreview={openPreview}
-          previewCount={canPreview ? parsedResult?.rows.length : undefined}
           selectedAccount={selectedAccount}
-          onBack={() => setStep(1)}
+          validationContext={validationContext}
+          hasReceipt={Boolean(receipt)}
+          onResetImport={importMutation.reset}
         />
       )}
 
@@ -826,10 +737,7 @@ export function ManualImportView() {
                   className="w-48"
                   items={accountSelectItems}
                   value={effectiveAccountId}
-                  onValueChange={(value) => {
-                    setSelectedAccountId(value)
-                    setConfirmCurrencyMismatch(false)
-                  }}
+                  onValueChange={setSelectedAccountId}
                 />
               </div>
             )}

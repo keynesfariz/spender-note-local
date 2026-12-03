@@ -40,63 +40,27 @@ import {
   buildCategorySelectOptions,
 } from "@/lib/categories"
 import { getMergeEligibility } from "@/lib/transaction-merge"
+import {
+  selectSelectedTransactions,
+  useTransactionLedgerStore,
+} from "@/stores/transaction-ledger-store"
 import { TransactionRow } from "./transaction-row"
 import { type TransactionSourceFilter } from "./transaction-list-filters"
 
-export function TransactionList({
-  transactions,
-  accounts,
-  timezone,
-  isLoading,
-  errorMessage,
-  onRetry,
-  search,
-  searchResetKey,
-  onSearchChange,
-  category,
-  onCategoryChange,
-  tag,
-  onTagChange,
-  accountId,
-  onAccountIdChange,
-  source,
-  onSourceChange,
-  unreviewedOnly,
-  onUnreviewedOnlyChange,
-  onResetFilters,
-  onViewThisMonth,
-  onShowAllDates,
-  isAllDates,
-  allInRangeReviewed,
-  unreviewedInRangeCount,
-  selectedTransactions,
-  onToggleRow,
-  onToggleSelectAllPage,
-  onSelectTransaction,
-  onOpenDuplicateMerge,
-  onOpenCombine,
-  onMarkAsTransfer,
-  onMarkReviewed,
-  isMarkingReviewed,
-  reviewErrorMessage,
-  onDeleteSelected,
-  deleteDialogOpen,
-  onDeleteDialogOpenChange,
-  isDeleting,
-  deleteErrorMessage,
-  page,
-  pageSize,
-  totalCount,
-  onPageChange,
-}: {
+export type TransactionListData = {
   transactions: TransactionListItem[]
   accounts: AccountOption[]
   timezone: string | null | undefined
   isLoading: boolean
   errorMessage: string | null
   onRetry?: () => void
+  isAllDates?: boolean
+  allInRangeReviewed?: boolean
+  unreviewedInRangeCount?: number
+}
+
+export type TransactionListFilterProps = {
   search: string
-  searchResetKey: number
   onSearchChange: (value: string) => void
   category: string
   onCategoryChange: (value: string) => void
@@ -111,29 +75,132 @@ export function TransactionList({
   onResetFilters: () => void
   onViewThisMonth?: () => void
   onShowAllDates?: () => void
-  isAllDates?: boolean
-  allInRangeReviewed?: boolean
-  unreviewedInRangeCount?: number
-  selectedTransactions: TransactionListItem[]
-  onToggleRow: (id: string, checked: boolean) => void
-  onToggleSelectAllPage: (checked: boolean) => void
-  onSelectTransaction: (id: string) => void
-  onOpenDuplicateMerge: () => void
-  onOpenCombine: () => void
-  onMarkAsTransfer: () => void
-  onMarkReviewed: (ids: string[]) => void
-  isMarkingReviewed: boolean
-  reviewErrorMessage: string | null
-  onDeleteSelected: (ids: string[]) => void
-  deleteDialogOpen: boolean
-  onDeleteDialogOpenChange: (open: boolean) => void
-  isDeleting: boolean
-  deleteErrorMessage: string | null
+}
+
+export type TransactionListPaginationProps = {
   page: number
   pageSize: number
   totalCount: number
   onPageChange: (nextPage: number) => void
+}
+
+export type TransactionListActionProps = {
+  onSelectTransaction: (id: string) => void
+  onMarkAsTransfer: (selected: TransactionListItem[]) => void
+  onMarkReviewed: (ids: string[]) => void
+  isMarkingReviewed: boolean
+  reviewErrorMessage: string | null
+  onDeleteSelected: (ids: string[]) => void
+  isDeleting: boolean
+  deleteErrorMessage: string | null
+  onResetDeleteError: () => void
+}
+
+export function TransactionList({
+  data,
+  filters,
+  pagination,
+  actions,
+}: {
+  data: TransactionListData
+  filters: TransactionListFilterProps
+  pagination: TransactionListPaginationProps
+  actions: TransactionListActionProps
 }) {
+  const {
+    transactions,
+    accounts,
+    timezone,
+    isLoading,
+    errorMessage,
+    onRetry,
+    isAllDates,
+    allInRangeReviewed,
+    unreviewedInRangeCount,
+  } = data
+  const {
+    search,
+    onSearchChange,
+    category,
+    onCategoryChange,
+    tag,
+    onTagChange,
+    accountId,
+    onAccountIdChange,
+    source,
+    onSourceChange,
+    unreviewedOnly,
+    onUnreviewedOnlyChange,
+    onResetFilters,
+    onViewThisMonth,
+    onShowAllDates,
+  } = filters
+  const { page, pageSize, totalCount, onPageChange } = pagination
+  const {
+    onSelectTransaction,
+    onMarkAsTransfer: onMarkAsTransferWithSelection,
+    onMarkReviewed,
+    isMarkingReviewed,
+    reviewErrorMessage,
+    onDeleteSelected,
+    isDeleting,
+    deleteErrorMessage,
+    onResetDeleteError,
+  } = actions
+
+  const selectedIds = useTransactionLedgerStore((s) => s.selectedIds)
+  const searchResetKey = useTransactionLedgerStore((s) => s.searchResetKey)
+  const deleteDialogOpen = useTransactionLedgerStore((s) => s.deleteDialogOpen)
+  const setDeleteDialogOpen = useTransactionLedgerStore(
+    (s) => s.setDeleteDialogOpen
+  )
+  const setMergeMode = useTransactionLedgerStore((s) => s.setMergeMode)
+  const toggleRow = useTransactionLedgerStore((s) => s.toggleRow)
+  const toggleSelectAll = useTransactionLedgerStore((s) => s.toggleSelectAll)
+
+  const selectedTransactions = useMemo(
+    () => selectSelectedTransactions(transactions, selectedIds),
+    [selectedIds, transactions]
+  )
+
+  const onToggleRow = useCallback(
+    (id: string, checked: boolean) => {
+      onResetDeleteError()
+      toggleRow(id, checked)
+    },
+    [onResetDeleteError, toggleRow]
+  )
+
+  const onToggleSelectAllPage = useCallback(
+    (checked: boolean) => {
+      onResetDeleteError()
+      toggleSelectAll(
+        transactions.map((tx) => tx.id),
+        checked
+      )
+    },
+    [onResetDeleteError, toggleSelectAll, transactions]
+  )
+
+  const onOpenDuplicateMerge = useCallback(
+    () => setMergeMode("duplicate"),
+    [setMergeMode]
+  )
+  const onOpenCombine = useCallback(
+    () => setMergeMode("combine"),
+    [setMergeMode]
+  )
+  const onMarkAsTransfer = useCallback(
+    () => onMarkAsTransferWithSelection(selectedTransactions),
+    [onMarkAsTransferWithSelection, selectedTransactions]
+  )
+  const onDeleteDialogOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open && isDeleting) return
+      setDeleteDialogOpen(open)
+    },
+    [isDeleting, setDeleteDialogOpen]
+  )
   const catListQuery = useQuery(categoriesQuery())
   const tagListQuery = useQuery(tagsQuery())
   const lastClickedIdRef = useRef<string | null>(null)
@@ -257,23 +324,29 @@ export function TransactionList({
 
   const filterBar = (
     <TransactionListFilters
-      search={search}
-      searchResetKey={searchResetKey}
-      onSearchChange={onSearchChange}
-      category={category}
-      onCategoryChange={onCategoryChange}
-      tag={tag}
-      onTagChange={onTagChange}
-      accountId={accountId}
-      onAccountIdChange={onAccountIdChange}
-      source={source}
-      onSourceChange={onSourceChange}
-      unreviewedOnly={unreviewedOnly}
-      onResetFilters={onResetFilters}
-      categoryFilterItems={categoryFilterItems}
-      tagFilterItems={tagFilterItems}
-      accountFilterItems={accountFilterItems}
-      categoryIconMap={categoryIconMap}
+      values={{
+        search,
+        searchResetKey,
+        category,
+        tag,
+        accountId,
+        source,
+        unreviewedOnly,
+      }}
+      options={{
+        categoryFilterItems,
+        tagFilterItems,
+        accountFilterItems,
+        categoryIconMap,
+      }}
+      actions={{
+        onSearchChange,
+        onCategoryChange,
+        onTagChange,
+        onAccountIdChange,
+        onSourceChange,
+        onResetFilters,
+      }}
     />
   )
 

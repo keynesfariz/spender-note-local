@@ -53,6 +53,22 @@ import { formatMinorCurrency, formatUtcInTimezone } from "@/lib/format"
 const ALL_SENDERS = "__all__"
 const IGNORED_PAGE_SIZE = 25
 
+type TriageActionState = {
+  pendingPolicyId: string | null
+  promotingEmailId: string | null
+  policyError: string | null
+  promoteError: string | null
+  recoveryMessage: string | null
+}
+
+const INITIAL_ACTION_STATE: TriageActionState = {
+  pendingPolicyId: null,
+  promotingEmailId: null,
+  policyError: null,
+  promoteError: null,
+  recoveryMessage: null,
+}
+
 function policyActionBadgeLabel(action: SenderTriagePolicyView["action"]) {
   return action === "admit" ? "Always import" : "Always ignore"
 }
@@ -63,14 +79,22 @@ export function TriageRulesTab({
   settings: SavedSettingsView | undefined
 }) {
   const queryClient = useQueryClient()
-  const [senderFilter, setSenderFilter] = useState(ALL_SENDERS)
-  const [search, setSearch] = useState("")
-  const [page, setPage] = useState(1)
-  const [pendingPolicyId, setPendingPolicyId] = useState<string | null>(null)
-  const [promotingEmailId, setPromotingEmailId] = useState<string | null>(null)
-  const [policyError, setPolicyError] = useState<string | null>(null)
-  const [promoteError, setPromoteError] = useState<string | null>(null)
-  const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null)
+  const [filters, setFilters] = useState({
+    sender: ALL_SENDERS,
+    search: "",
+    page: 1,
+  })
+  const [actionState, setActionState] =
+    useState<TriageActionState>(INITIAL_ACTION_STATE)
+
+  const { sender: senderFilter, search, page } = filters
+  const {
+    pendingPolicyId,
+    promotingEmailId,
+    policyError,
+    promoteError,
+    recoveryMessage,
+  } = actionState
 
   const policiesQuery = useQuery(triagePoliciesQuery())
   const ignoredQuery = useQuery(
@@ -104,73 +128,92 @@ export function TriageRulesTab({
     mutationFn: (vars: { id: string; action: "admit" | "ignore" }) =>
       updateTriagePolicyApi(vars.id, { action: vars.action }),
     onMutate: (vars) => {
-      setPendingPolicyId(vars.id)
-      setPolicyError(null)
-      setRecoveryMessage(null)
+      setActionState((prev) => ({
+        ...prev,
+        pendingPolicyId: vars.id,
+        policyError: null,
+        recoveryMessage: null,
+      }))
     },
     onSuccess: (updated) => {
       invalidateTriageRelatedQueries(queryClient)
       const restoredCount = updated.restoredGhostCount ?? 0
       if (restoredCount > 0) {
-        setRecoveryMessage(
-          `Updated rule for ${updated.sender_email}. ${restoredCount} previously ignored ${restoredCount === 1 ? "email is" : "emails are"} now visible in Skipped.`
-        )
+        setActionState((prev) => ({
+          ...prev,
+          recoveryMessage: `Updated rule for ${updated.sender_email}. ${restoredCount} previously ignored ${restoredCount === 1 ? "email is" : "emails are"} now visible in Skipped.`,
+        }))
       }
     },
     onError: (err) => {
-      setPolicyError(
-        err instanceof Error ? err.message : "Failed to update triage rule."
-      )
+      setActionState((prev) => ({
+        ...prev,
+        policyError:
+          err instanceof Error ? err.message : "Failed to update triage rule.",
+      }))
     },
     onSettled: () => {
-      setPendingPolicyId(null)
+      setActionState((prev) => ({ ...prev, pendingPolicyId: null }))
     },
   })
 
   const deletePolicyMutation = useMutation({
     mutationFn: deleteTriagePolicyApi,
     onMutate: (id) => {
-      setPendingPolicyId(id)
-      setPolicyError(null)
-      setRecoveryMessage(null)
+      setActionState((prev) => ({
+        ...prev,
+        pendingPolicyId: id,
+        policyError: null,
+        recoveryMessage: null,
+      }))
     },
     onSuccess: (res) => {
       invalidateTriageRelatedQueries(queryClient)
       if (res.restoredGhostCount > 0) {
-        setRecoveryMessage(
-          `Rule deleted. ${res.restoredGhostCount} previously ignored ${res.restoredGhostCount === 1 ? "email" : "emails"} returned to Skipped for review.`
-        )
+        setActionState((prev) => ({
+          ...prev,
+          recoveryMessage: `Rule deleted. ${res.restoredGhostCount} previously ignored ${res.restoredGhostCount === 1 ? "email" : "emails"} returned to Skipped for review.`,
+        }))
       }
     },
     onError: (err) => {
-      setPolicyError(
-        err instanceof Error ? err.message : "Failed to delete triage rule."
-      )
+      setActionState((prev) => ({
+        ...prev,
+        policyError:
+          err instanceof Error ? err.message : "Failed to delete triage rule.",
+      }))
     },
     onSettled: () => {
-      setPendingPolicyId(null)
+      setActionState((prev) => ({ ...prev, pendingPolicyId: null }))
     },
   })
 
   const promoteIgnoredMutation = useMutation({
     mutationFn: promoteIgnoredEmailApi,
     onMutate: (emailId) => {
-      setPromotingEmailId(emailId)
-      setPromoteError(null)
+      setActionState((prev) => ({
+        ...prev,
+        promotingEmailId: emailId,
+        promoteError: null,
+      }))
     },
     onSuccess: () => {
       if ((ignoredQuery.data?.items.length ?? 0) <= 1 && page > 1) {
-        setPage((p) => Math.max(1, p - 1))
+        setFilters((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }))
       }
       invalidateTriageRelatedQueries(queryClient)
     },
     onError: (err) => {
-      setPromoteError(
-        err instanceof Error ? err.message : "Failed to promote ignored email."
-      )
+      setActionState((prev) => ({
+        ...prev,
+        promoteError:
+          err instanceof Error
+            ? err.message
+            : "Failed to promote ignored email.",
+      }))
     },
     onSettled: () => {
-      setPromotingEmailId(null)
+      setActionState((prev) => ({ ...prev, promotingEmailId: null }))
     },
   })
 
@@ -201,7 +244,9 @@ export function TriageRulesTab({
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setRecoveryMessage(null)}
+                onClick={() =>
+                  setActionState((prev) => ({ ...prev, recoveryMessage: null }))
+                }
               >
                 Dismiss
               </Button>
@@ -378,8 +423,7 @@ export function TriageRulesTab({
               placeholder="Search sender, subject, merchant, or cue..."
               value={search}
               onSearch={(value) => {
-                setSearch(value)
-                setPage(1)
+                setFilters((prev) => ({ ...prev, search: value, page: 1 }))
               }}
             />
 
@@ -387,8 +431,11 @@ export function TriageRulesTab({
               items={senderSelectItems}
               value={senderFilter}
               onValueChange={(value) => {
-                setSenderFilter(value ?? ALL_SENDERS)
-                setPage(1)
+                setFilters((prev) => ({
+                  ...prev,
+                  sender: value ?? ALL_SENDERS,
+                  page: 1,
+                }))
               }}
             >
               <SelectTrigger
@@ -521,7 +568,12 @@ export function TriageRulesTab({
                       variant="outline"
                       size="sm"
                       disabled={clampedPage <= 1 || ignoredQuery.isFetching}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      onClick={() =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          page: Math.max(1, prev.page - 1),
+                        }))
+                      }
                     >
                       Previous page
                     </Button>
@@ -536,7 +588,9 @@ export function TriageRulesTab({
                         clampedPage >= ignoredTotalPages ||
                         ignoredQuery.isFetching
                       }
-                      onClick={() => setPage((p) => p + 1)}
+                      onClick={() =>
+                        setFilters((prev) => ({ ...prev, page: prev.page + 1 }))
+                      }
                     >
                       Next page
                     </Button>

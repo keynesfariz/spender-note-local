@@ -39,6 +39,27 @@ import { type SavedSettingsView } from "@/lib/api/types.generated"
 const DEFAULT_LLM_BASE_URL = "http://localhost:9931/v1"
 const EMPTY_MODELS: readonly string[] = []
 
+type LlmDraftState = {
+  baseUrl: string | null
+  model: string | null
+  customModelMode: boolean
+  timeoutMs: number | null
+  probed: {
+    baseUrl: string
+    availableModels: string[]
+    serverReachable: boolean
+    serverError: string | null
+  } | null
+}
+
+const INITIAL_DRAFT: LlmDraftState = {
+  baseUrl: null,
+  model: null,
+  customModelMode: false,
+  timeoutMs: null,
+  probed: null,
+}
+
 export function LlmSettingsTab({
   settings,
 }: {
@@ -48,28 +69,27 @@ export function LlmSettingsTab({
   const syncStatus = useQuery(syncStatusQuery())
   const models = useQuery(llmModelsQuery())
 
-  const [baseUrlDraft, setBaseUrlDraft] = useState<string | null>(null)
-  const [modelDraft, setModelDraft] = useState<string | null>(null)
-  const [customModelMode, setCustomModelMode] = useState(false)
-  const [timeoutMsDraft, setTimeoutMsDraft] = useState<number | null>(null)
-  const [probedState, setProbedState] = useState<{
-    baseUrl: string
-    availableModels: string[]
-    serverReachable: boolean
-    serverError: string | null
-  } | null>(null)
-  const [llmMessage, setLlmMessage] = useState<string | null>(null)
-  const [modelTestResult, setModelTestResult] = useState<string | null>(null)
-  const [queueMessage, setQueueMessage] = useState<string | null>(null)
+  const [draft, setDraft] = useState<LlmDraftState>(INITIAL_DRAFT)
+  const [feedback, setFeedback] = useState<{
+    llmMessage: string | null
+    modelTestResult: string | null
+    queueMessage: string | null
+  }>({
+    llmMessage: null,
+    modelTestResult: null,
+    queueMessage: null,
+  })
 
-  const baseUrl = baseUrlDraft ?? settings?.llm_base_url ?? DEFAULT_LLM_BASE_URL
-  const llmModel = modelDraft ?? settings?.llm_model ?? ""
-  const timeoutMs = timeoutMsDraft ?? settings?.llm_timeout_ms ?? 60000
+  const baseUrl = draft.baseUrl ?? settings?.llm_base_url ?? DEFAULT_LLM_BASE_URL
+  const llmModel = draft.model ?? settings?.llm_model ?? ""
+  const timeoutMs = draft.timeoutMs ?? settings?.llm_timeout_ms ?? 60000
 
   const activeProbe =
-    probedState && probedState.baseUrl === baseUrl.trim() ? probedState : null
+    draft.probed && draft.probed.baseUrl === baseUrl.trim()
+      ? draft.probed
+      : null
   const savedProbe =
-    !baseUrlDraft || baseUrlDraft.trim() === settings?.llm_base_url
+    !draft.baseUrl || draft.baseUrl.trim() === settings?.llm_base_url
       ? models.data
       : undefined
   const probe = activeProbe ?? savedProbe
@@ -91,71 +111,88 @@ export function LlmSettingsTab({
   const llmMutation = useMutation({
     mutationFn: updateLlmSettingsApi,
     onSuccess: () => {
-      setBaseUrlDraft(null)
-      setModelDraft(null)
-      setTimeoutMsDraft(null)
-      setProbedState(null)
-      setLlmMessage("LLM server settings saved.")
+      setDraft((prev) => ({
+        ...INITIAL_DRAFT,
+        customModelMode: prev.customModelMode,
+      }))
+      setFeedback((prev) => ({
+        ...prev,
+        llmMessage: "LLM server settings saved.",
+      }))
       void queryClient.invalidateQueries({ queryKey: ["settings"] })
     },
     onError: (err) => {
-      setLlmMessage(
-        err instanceof Error
-          ? err.message
-          : "Failed to save LLM server settings."
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        llmMessage:
+          err instanceof Error
+            ? err.message
+            : "Failed to save LLM server settings.",
+      }))
     },
   })
 
   const probeModelsMutation = useMutation({
     mutationFn: (url: string) => probeLlmModelsApi(url),
     onSuccess: (res, queriedUrl) => {
-      setProbedState({
-        baseUrl: queriedUrl.trim(),
-        availableModels: res.availableModels,
-        serverReachable: res.serverReachable,
-        serverError: res.serverError,
-      })
+      setDraft((prev) => ({
+        ...prev,
+        probed: {
+          baseUrl: queriedUrl.trim(),
+          availableModels: res.availableModels,
+          serverReachable: res.serverReachable,
+          serverError: res.serverError,
+        },
+      }))
     },
   })
 
   const testModelMutation = useMutation({
     mutationFn: testLlmModelApi,
     onSuccess: (res) => {
-      setModelTestResult(
-        `Connected to ${res.baseUrl} and verified model "${res.model}".`
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        modelTestResult: `Connected to ${res.baseUrl} and verified model "${res.model}".`,
+      }))
     },
     onError: (err) => {
-      setModelTestResult(
-        err instanceof Error ? err.message : "Connection test failed."
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        modelTestResult:
+          err instanceof Error ? err.message : "Connection test failed.",
+      }))
     },
   })
 
   const retryMutation = useMutation({
     mutationFn: retryFailedExtractionsApi,
     onSuccess: () => {
-      setQueueMessage(null)
+      setFeedback((prev) => ({ ...prev, queueMessage: null }))
       void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
     },
     onError: (err) => {
-      setQueueMessage(
-        err instanceof Error ? err.message : "Could not start retry."
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        queueMessage:
+          err instanceof Error ? err.message : "Could not start retry.",
+      }))
     },
   })
 
   const dismissQueueMutation = useMutation({
     mutationFn: dismissPendingQueueApi,
     onSuccess: () => {
-      setQueueMessage(null)
+      setFeedback((prev) => ({ ...prev, queueMessage: null }))
       void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
     },
     onError: (err) => {
-      setQueueMessage(
-        err instanceof Error ? err.message : "Could not dismiss pending queue."
-      )
+      setFeedback((prev) => ({
+        ...prev,
+        queueMessage:
+          err instanceof Error
+            ? err.message
+            : "Could not dismiss pending queue.",
+      }))
     },
   })
 
@@ -184,7 +221,7 @@ export function LlmSettingsTab({
           className="grid gap-4 sm:grid-cols-3"
           onSubmit={(e) => {
             e.preventDefault()
-            setLlmMessage(null)
+            setFeedback((prev) => ({ ...prev, llmMessage: null }))
             llmMutation.mutate({
               llm_base_url: baseUrl,
               llm_model: llmModel.trim() || null,
@@ -198,7 +235,9 @@ export function LlmSettingsTab({
               type="url"
               placeholder={DEFAULT_LLM_BASE_URL}
               value={baseUrl}
-              onChange={(e) => setBaseUrlDraft(e.target.value)}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, baseUrl: e.target.value }))
+              }
             />
             {!serverReachable && serverError && (
               <FieldDescription>
@@ -214,19 +253,26 @@ export function LlmSettingsTab({
                 <button
                   type="button"
                   className="text-xs text-muted-foreground underline hover:text-foreground"
-                  onClick={() => setCustomModelMode((prev) => !prev)}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      customModelMode: !prev.customModelMode,
+                    }))
+                  }
                 >
-                  {customModelMode
+                  {draft.customModelMode
                     ? "Choose from server list"
                     : "Enter model ID manually"}
                 </button>
               )}
             </div>
-            {availableModels.length > 0 && !customModelMode ? (
+            {availableModels.length > 0 && !draft.customModelMode ? (
               <Select
                 items={modelItems}
                 value={llmModel || null}
-                onValueChange={(v) => setModelDraft(v ?? "")}
+                onValueChange={(v) =>
+                  setDraft((prev) => ({ ...prev, model: v ?? "" }))
+                }
               >
                 <SelectTrigger className="w-full" aria-label="Selected model">
                   <SelectValue placeholder="Select a model from your local server..." />
@@ -244,7 +290,9 @@ export function LlmSettingsTab({
                 type="text"
                 placeholder="Enter model ID (e.g. qwen2.5-3b-instruct)"
                 value={llmModel}
-                onChange={(e) => setModelDraft(e.target.value)}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, model: e.target.value }))
+                }
               />
             )}
             {!llmModel && (
@@ -263,7 +311,12 @@ export function LlmSettingsTab({
               max={600000}
               step={1000}
               value={timeoutMs}
-              onChange={(e) => setTimeoutMsDraft(Number(e.target.value))}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  timeoutMs: Number(e.target.value),
+                }))
+              }
             />
           </Field>
 
@@ -281,7 +334,7 @@ export function LlmSettingsTab({
                 !llmModel.trim()
               }
               onClick={() => {
-                setModelTestResult(null)
+                setFeedback((prev) => ({ ...prev, modelTestResult: null }))
                 testModelMutation.mutate({
                   llm_base_url: baseUrl,
                   llm_model: llmModel.trim(),
@@ -294,10 +347,10 @@ export function LlmSettingsTab({
           </div>
         </form>
 
-        {llmMessage && <p className="text-sm">{llmMessage}</p>}
-        {modelTestResult && (
+        {feedback.llmMessage && <p className="text-sm">{feedback.llmMessage}</p>}
+        {feedback.modelTestResult && (
           <Alert>
-            <AlertDescription>{modelTestResult}</AlertDescription>
+            <AlertDescription>{feedback.modelTestResult}</AlertDescription>
           </Alert>
         )}
 
@@ -342,9 +395,9 @@ export function LlmSettingsTab({
           </div>
         </div>
 
-        {queueMessage && (
+        {feedback.queueMessage && (
           <Alert variant="destructive">
-            <AlertDescription>{queueMessage}</AlertDescription>
+            <AlertDescription>{feedback.queueMessage}</AlertDescription>
           </Alert>
         )}
       </CardContent>

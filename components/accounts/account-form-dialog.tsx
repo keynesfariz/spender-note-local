@@ -53,6 +53,64 @@ interface IdentifierDraft {
 
 type AccountTab = "details" | "identifiers"
 
+interface AccountFormState {
+  activeTab: AccountTab
+  name: string
+  type: AccountType
+  initialBalance: string
+  initialBalanceAsOf: string
+  statementDay: string
+  identifiers: IdentifierDraft[]
+  formError: {
+    message: string
+    fieldId?: string
+  } | null
+}
+
+function buildAccountFormState(
+  account: AccountSummary | null | undefined,
+  currency: string,
+  timezone: string | null | undefined
+): AccountFormState {
+  if (account) {
+    return {
+      activeTab: "details",
+      name: account.name,
+      type: account.type,
+      initialBalance:
+        account.initial_balance_minor === null
+          ? ""
+          : minorToDecimalInput(
+              account.initial_balance_minor,
+              account.currency || currency
+            ),
+      initialBalanceAsOf: utcToDateInputValue(
+        account.initial_balance_as_of_utc,
+        timezone
+      ),
+      statementDay:
+        account.statement_day !== null && account.statement_day !== undefined
+          ? String(account.statement_day)
+          : "",
+      identifiers: (account.identifiers ?? []).map((id) => ({
+        key: id.id,
+        value: id.value,
+      })),
+      formError: null,
+    }
+  }
+  return {
+    activeTab: "details",
+    name: "",
+    type: "debit_card",
+    initialBalance: "0",
+    initialBalanceAsOf: getTodayDateString(timezone),
+    statementDay: "",
+    identifiers: [],
+    formError: null,
+  }
+}
+
 const ACCOUNT_TYPES: readonly AccountType[] = [
   "credit_card",
   "debit_card",
@@ -88,17 +146,31 @@ export function AccountFormDialog({
   const balanceDateId = `${formId}-balance-date`
   const statementDayId = `${formId}-statement-day`
 
-  const [activeTab, setActiveTab] = useState<AccountTab>("details")
-  const [name, setName] = useState("")
-  const [type, setType] = useState<AccountType>("debit_card")
-  const [initialBalance, setInitialBalance] = useState("0")
-  const [initialBalanceAsOf, setInitialBalanceAsOf] = useState("")
-  const [statementDay, setStatementDay] = useState("")
-  const [identifiers, setIdentifiers] = useState<IdentifierDraft[]>([])
-  const [formError, setFormError] = useState<{
-    message: string
-    fieldId?: string
-  } | null>(null)
+  const [form, setForm] = useState<AccountFormState>(() =>
+    buildAccountFormState(account, currency, timezone)
+  )
+  const {
+    activeTab,
+    name,
+    type,
+    initialBalance,
+    initialBalanceAsOf,
+    statementDay,
+    identifiers,
+    formError,
+  } = form
+
+  function patchForm(patch: Partial<AccountFormState>) {
+    setForm((prev) => ({ ...prev, ...patch }))
+  }
+
+  function resetForm(
+    nextAccount: AccountSummary | null | undefined,
+    nextCurrency: string,
+    nextTimezone: string | null | undefined
+  ) {
+    setForm(buildAccountFormState(nextAccount, nextCurrency, nextTimezone))
+  }
 
   const [previous, setPrevious] = useState({
     open: false,
@@ -115,41 +187,7 @@ export function AccountFormDialog({
     setPrevious({ open, account, currency, timezone })
   }
   if (inputsChanged && open) {
-    setFormError(null)
-    setActiveTab("details")
-    if (account) {
-      setName(account.name)
-      setType(account.type)
-      setInitialBalance(
-        account.initial_balance_minor === null
-          ? ""
-          : minorToDecimalInput(
-              account.initial_balance_minor,
-              account.currency || currency
-            )
-      )
-      setInitialBalanceAsOf(
-        utcToDateInputValue(account.initial_balance_as_of_utc, timezone)
-      )
-      setStatementDay(
-        account.statement_day !== null && account.statement_day !== undefined
-          ? String(account.statement_day)
-          : ""
-      )
-      setIdentifiers(
-        (account.identifiers ?? []).map((id) => ({
-          key: id.id,
-          value: id.value,
-        }))
-      )
-    } else {
-      setName("")
-      setType("debit_card")
-      setInitialBalance("0")
-      setInitialBalanceAsOf(getTodayDateString(timezone))
-      setStatementDay("")
-      setIdentifiers([])
-    }
+    resetForm(account, currency, timezone)
   }
 
   const saveMutation = useMutation({
@@ -184,8 +222,11 @@ export function AccountFormDialog({
       onOpenChange(false)
     },
     onError: (err) => {
-      setFormError({
-        message: err instanceof Error ? err.message : "Could not save account.",
+      patchForm({
+        formError: {
+          message:
+            err instanceof Error ? err.message : "Could not save account.",
+        },
       })
     },
   })
@@ -197,8 +238,7 @@ export function AccountFormDialog({
   }, [formError, open])
 
   function showFieldError(tab: AccountTab, fieldId: string, message: string) {
-    setActiveTab(tab)
-    setFormError({ message, fieldId })
+    patchForm({ activeTab: tab, formError: { message, fieldId } })
   }
 
   function handleDetailsInvalid(event: InvalidEvent<HTMLFormElement>) {
@@ -214,7 +254,7 @@ export function AccountFormDialog({
     if (detailsTabIsHidden) {
       showFieldError("details", field.id, field.validationMessage)
     } else {
-      setFormError(null)
+      patchForm({ formError: null })
     }
   }
 
@@ -233,15 +273,18 @@ export function AccountFormDialog({
   const identifierValueId = (key: string) => `${formId}-identifier-${key}`
 
   function updateIdentifier(key: string, value: string) {
-    setIdentifiers((rows) =>
-      rows.map((row) => (row.key === key ? { ...row, value } : row))
-    )
+    setForm((prev) => ({
+      ...prev,
+      identifiers: prev.identifiers.map((row) =>
+        row.key === key ? { ...row, value } : row
+      ),
+    }))
   }
 
   function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
     if (saveMutation.isPending) return
-    setFormError(null)
+    patchForm({ formError: null })
 
     const trimmedName = name.trim()
     if (!trimmedName) {
@@ -328,7 +371,7 @@ export function AccountFormDialog({
           type="text"
           required
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => patchForm({ name: e.target.value })}
           placeholder="e.g. BCA Debit or Jenius Visa"
           {...invalidFieldProps(nameId)}
         />
@@ -342,7 +385,7 @@ export function AccountFormDialog({
           value={type}
           disabled={Boolean(account?.type_locked)}
           onValueChange={(v) => {
-            if (v) setType(v as AccountType)
+            if (v) patchForm({ type: v as AccountType })
           }}
         >
           <SelectTrigger className="w-full" aria-label="Account type">
@@ -377,7 +420,7 @@ export function AccountFormDialog({
             inputMode="decimal"
             required={!account}
             value={initialBalance}
-            onChange={(e) => setInitialBalance(e.target.value)}
+            onChange={(e) => patchForm({ initialBalance: e.target.value })}
             placeholder={minorToDecimalInput(0, account?.currency || currency)}
             {...invalidFieldProps(balanceId)}
           />
@@ -401,7 +444,7 @@ export function AccountFormDialog({
           <DatePicker
             id={balanceDateId}
             value={initialBalanceAsOf}
-            onChange={setInitialBalanceAsOf}
+            onChange={(value) => patchForm({ initialBalanceAsOf: value })}
             ariaLabel="As of date"
           />
           {renderFieldError(balanceDateId)}
@@ -421,7 +464,7 @@ export function AccountFormDialog({
             max={31}
             step={1}
             value={statementDay}
-            onChange={(e) => setStatementDay(e.target.value)}
+            onChange={(e) => patchForm({ statementDay: e.target.value })}
             placeholder="e.g. 22"
             {...invalidFieldProps(statementDayId)}
           />
@@ -446,13 +489,16 @@ export function AccountFormDialog({
           variant="outline"
           size="sm"
           onClick={() =>
-            setIdentifiers((prev) => [
+            setForm((prev) => ({
               ...prev,
-              {
-                key: crypto.randomUUID(),
-                value: "",
-              },
-            ])
+              identifiers: [
+                ...prev.identifiers,
+                {
+                  key: crypto.randomUUID(),
+                  value: "",
+                },
+              ],
+            }))
           }
         >
           Add identifier
@@ -486,9 +532,12 @@ export function AccountFormDialog({
                 size="sm"
                 className="self-start sm:self-auto"
                 onClick={() =>
-                  setIdentifiers((prev) =>
-                    prev.filter((r) => r.key !== row.key)
-                  )
+                  setForm((prev) => ({
+                    ...prev,
+                    identifiers: prev.identifiers.filter(
+                      (r) => r.key !== row.key
+                    ),
+                  }))
                 }
               >
                 Remove
@@ -533,7 +582,7 @@ export function AccountFormDialog({
         value={activeTab}
         onValueChange={(value) => {
           if (value === "details" || value === "identifiers") {
-            setActiveTab(value)
+            patchForm({ activeTab: value })
           }
         }}
         className="gap-4"

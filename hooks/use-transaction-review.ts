@@ -1,54 +1,34 @@
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
 
-import { transactionInspectorQuery } from "@/lib/api/transaction-inspector"
-import { transactionsQuery } from "@/lib/api/transactions"
-import type { PaginatedTransactionsResponse } from "@/lib/api/types.generated"
 import {
-  executeReviewAction,
-  getReviewPosition,
-  locateTransactionInLedger,
-  resolveEffectiveReviewPosition,
-  type ReviewActionInput,
-  type ReviewDirection,
-  type ReviewPosition,
-} from "@/lib/transaction-review"
+  transactionInspectorQuery,
+  type TransactionInspectorScope,
+} from "@/lib/api/transaction-inspector"
+import type { transactionsQuery } from "@/lib/api/transactions"
+
+export type ReviewDirection = "previous" | "next"
 
 type LedgerParams = NonNullable<Parameters<typeof transactionsQuery>[0]>
 
-type Selection = {
+type ReviewSession = {
   id: string
   scope: string
-  position: ReviewPosition | null
-  dayBoundary: string | undefined
-}
-
-type ReviewSession = {
-  selection: Selection
   pending: boolean
   error?: string
-  savedPosition?: ReviewPosition
-  resolvedPosition?: ReviewPosition
 }
 
 export function useTransactionReview({
   params,
-  page,
   scope,
-  isRelativeRange,
-  onPageChange,
 }: {
   params: LedgerParams
-  page: PaginatedTransactionsResponse | undefined
   scope: string
-  isRelativeRange: boolean
-  onPageChange: (page: number) => void
 }) {
   const queryClient = useQueryClient()
   const [session, setSession] = useState<ReviewSession | null>(null)
-  const selection = session?.selection ?? null
-  const openSelection = useRef<Selection | null>(null)
-  const pendingSelection = useRef<Selection | null>(null)
+  const openId = useRef<string | null>(null)
+  const pendingId = useRef<string | null>(null)
   const activeScope = useRef(scope)
 
   useLayoutEffect(() => {
@@ -58,178 +38,130 @@ export function useTransactionReview({
     }
   }, [scope])
 
-  const isDateFiltered = params.ledgerRange !== "all"
-  const reviewParams = useMemo<LedgerParams>(
-    () =>
-      isDateFiltered
-        ? {
-            ...params,
-            ledgerRange: "all",
-            startDate: undefined,
-            endDate: undefined,
-          }
-        : params,
-    [isDateFiltered, params]
+  const neighborScope = useMemo<TransactionInspectorScope>(
+    () => ({
+      month: params.month,
+      category: params.category,
+      tag: params.tag,
+      accountId: params.accountId,
+      kind: params.kind,
+      sourceType: params.sourceType,
+      destinationAccountType: params.destinationAccountType,
+      search: params.search,
+      unreviewedOnly: params.unreviewedOnly,
+    }),
+    [
+      params.accountId,
+      params.category,
+      params.destinationAccountType,
+      params.kind,
+      params.month,
+      params.search,
+      params.sourceType,
+      params.tag,
+      params.unreviewedOnly,
+    ]
   )
 
-  const select = useCallback((next: Selection | null) => {
-    openSelection.current = next
-    setSession(next ? { selection: next, pending: false } : null)
-  }, [])
+  const neighborsQuery = useQuery({
+    ...transactionInspectorQuery(session?.id ?? "", neighborScope),
+    enabled: Boolean(session?.id && session.scope === scope),
+  })
+
+  const previousId = neighborsQuery.data?.neighbors?.previous_id ?? null
+  const nextId = neighborsQuery.data?.neighbors?.next_id ?? null
 
   const open = useCallback(
     (id: string) => {
-      void queryClient.prefetchQuery(transactionInspectorQuery(id))
-      const nextSelection: Selection = {
-        id,
-        scope,
-        position: !isDateFiltered && page ? getReviewPosition(page, id) : null,
-        dayBoundary: page?.ledger?.nextDayUtc,
-      }
-      select(nextSelection)
-
-      if (!isDateFiltered) return
-
-      const targetRow = page?.items.find((row) => row.id === id)
-      void locateTransactionInLedger(
-        id,
-        targetRow,
-        (pageNumber) =>
-          queryClient.fetchQuery(
-            transactionsQuery({ ...reviewParams, page: pageNumber })
-          ),
-        () => openSelection.current !== nextSelection
-      ).then((found) => {
-        if (!found) return
-        setSession((previous) =>
-          previous?.selection === nextSelection
-            ? { ...previous, resolvedPosition: found }
-            : previous
-        )
-      })
+      openId.current = id
+      void queryClient.prefetchQuery(
+        transactionInspectorQuery(id, neighborScope)
+      )
+      setSession({ id, scope, pending: false })
     },
-    [isDateFiltered, page, queryClient, reviewParams, scope, select]
+    [neighborScope, queryClient, scope]
   )
 
-  const heldPosition = session?.savedPosition ?? null
-  const livePosition =
-    !isDateFiltered && page && selection
-      ? getReviewPosition(page, selection.id)
-      : null
-  const position = resolveEffectiveReviewPosition({
-    scopeMatches: selection?.scope === scope,
-    heldPosition,
-    livePosition,
-    resolvedPosition: session?.resolvedPosition ?? null,
-    initialPosition: selection?.position ?? null,
-  })
+  const close = useCallback(() => {
+    openId.current = null
+    setSession(null)
+  }, [])
 
-  async function run(action: ReviewActionInput) {
-    if (
-      !selection ||
-      openSelection.current !== selection ||
-      pendingSelection.current === selection
-    ) {
-      return
-    }
-    const current = selection
-    const isCurrent = () =>
-      openSelection.current === current && activeScope.current === scope
+  const navigate = useCallback(
+    async (direction: ReviewDirection) => {
+      if (!session || openId.current !== session.id) return
+      const targetId = direction === "previous" ? previousId : nextId
+      if (!targetId) return
+      open(targetId)
+    },
+    [nextId, open, previousId, session]
+  )
 
-    function updateSession(changes: Partial<Omit<ReviewSession, "selection">>) {
-      setSession((previous) =>
-        previous?.selection === current ? { ...previous, ...changes } : previous
-      )
-    }
-
-    pendingSelection.current = current
-    updateSession({ pending: true, error: undefined })
-
-    const loadPage = async (pageNumber: number) => {
-      const result = await queryClient.fetchQuery({
-        ...transactionsQuery({ ...reviewParams, page: pageNumber }),
-        staleTime: 0,
-      })
+  const write = useCallback(
+    async (runWrite: () => Promise<unknown>, advance: boolean) => {
       if (
-        !isDateFiltered &&
-        isRelativeRange &&
-        current.dayBoundary &&
-        result.ledger?.nextDayUtc !== current.dayBoundary
+        !session ||
+        openId.current !== session.id ||
+        pendingId.current === session.id
       ) {
-        throw new Error(
-          "The date range changed. Reopen the transaction from the list."
+        return
+      }
+      const currentId = session.id
+      const capturedNextId = nextId
+      pendingId.current = currentId
+      setSession((prev) =>
+        prev?.id === currentId ? { ...prev, pending: true, error: undefined } : prev
+      )
+
+      try {
+        await runWrite()
+        if (openId.current !== currentId || activeScope.current !== scope) {
+          return
+        }
+        if (advance && capturedNextId) {
+          open(capturedNextId)
+          return
+        }
+        void queryClient.invalidateQueries({
+          queryKey: ["transactions", "inspector", currentId],
+        })
+      } catch (err) {
+        if (openId.current !== currentId || activeScope.current !== scope) {
+          return
+        }
+        setSession((prev) =>
+          prev?.id === currentId
+            ? {
+                ...prev,
+                error:
+                  err instanceof Error
+                    ? err.message
+                    : "Failed to save transaction.",
+              }
+            : prev
         )
+      } finally {
+        if (pendingId.current === currentId) {
+          pendingId.current = null
+          setSession((prev) =>
+            prev?.id === currentId ? { ...prev, pending: false } : prev
+          )
+        }
       }
-      return result
-    }
-
-    function move(destination: ReviewPosition) {
-      if (!isCurrent()) return
-      if (!isDateFiltered && page?.page !== destination.page) {
-        onPageChange(destination.page)
-      }
-      select({
-        id: destination.row.id,
-        scope,
-        position: destination,
-        dayBoundary: current.dayBoundary,
-      })
-    }
-
-    try {
-      const result = await executeReviewAction({
-        action,
-        position,
-        heldPosition,
-        livePosition,
-        currentPage: page,
-        loadPage,
-        isCurrent,
-      })
-      if (!isCurrent()) return
-      switch (result.kind) {
-        case "noop":
-          return
-        case "move":
-          move(result.destination)
-          return
-        case "saved":
-          updateSession({ savedPosition: result.savedPosition })
-          return
-        case "saved_and_move":
-          updateSession({ savedPosition: result.savedPosition })
-          move(result.destination)
-          return
-        case "saved_with_error":
-          updateSession({
-            savedPosition: result.savedPosition,
-            error: result.error,
-          })
-          return
-        case "error":
-          updateSession({ error: result.error })
-          return
-      }
-    } finally {
-      if (pendingSelection.current === current) {
-        pendingSelection.current = null
-        updateSession({ pending: false })
-      }
-    }
-  }
+    },
+    [nextId, open, queryClient, scope, session]
+  )
 
   return {
-    transactionId: selection?.id ?? null,
-    previous: Boolean(position?.previous),
-    next: Boolean(position?.next),
+    transactionId: session?.id ?? null,
+    neighborScope,
+    previous: Boolean(previousId),
+    next: Boolean(nextId),
     pending: session?.pending ?? false,
     error: session?.error,
     open,
-    close: () => {
-      if (selection) select(null)
-    },
-    navigate: (direction: ReviewDirection) => run({ direction }),
-    write: (write: () => Promise<unknown>, advance: boolean) =>
-      run({ write, direction: advance ? "next" : undefined }),
+    close,
+    navigate,
+    write,
   }
 }

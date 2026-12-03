@@ -15,35 +15,36 @@ import (
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	query := r.URL.Query()
 	probeBaseURL := query.Get("llm_base_url")
-	var settings any
+	var (
+		settings any
+		err      error
+	)
 	switch query.Get("view") {
 	case "locale":
-		settings, err = domain.GetAppLocale(gdb.WithContext(r.Context()))
+		settings, err = domain.GetAppLocale(gdb)
 	case "saved":
-		settings, err = domain.GetSavedSettings(gdb.WithContext(r.Context()))
+		settings, err = domain.GetSavedSettings(gdb)
 	case "models":
-		settings, err = domain.GetModelDiscovery(r.Context(), gdb.WithContext(r.Context()), probeBaseURL)
+		settings, err = domain.GetModelDiscovery(r.Context(), gdb, probeBaseURL)
 	default:
 		settings, err = domain.GetAppSettings(r.Context(), gdb, probeBaseURL)
 	}
 	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteDomainError(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, settings)
 }
 
 func PATCH(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 
@@ -70,7 +71,7 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 			Currency:    body.Currency,
 		})
 		if err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, res)
@@ -81,14 +82,14 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 			LlmTimeoutMs: body.LlmTimeoutMs,
 		})
 		if err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, res)
 	case "sync":
 		res, err := domain.UpdateSyncSettings(gdb, body.SyncBatchLimit)
 		if err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, res)
@@ -98,9 +99,8 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 }
 
 func POST(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	status, err := syncrunner.GetSyncStatus(gdb)

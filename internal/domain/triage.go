@@ -6,7 +6,6 @@ import (
 	"database/sql/driver"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/glebarez/go-sqlite"
 	"github.com/google/uuid"
@@ -15,24 +14,6 @@ import (
 	"portspendernote/internal/db"
 	"portspendernote/internal/llm"
 )
-
-type ConflictError struct {
-	Message string
-}
-
-func (e *ConflictError) Error() string { return e.Message }
-
-type NotFoundError struct {
-	Message string
-}
-
-func (e *NotFoundError) Error() string { return e.Message }
-
-type UnprocessableError struct {
-	Message string
-}
-
-func (e *UnprocessableError) Error() string { return e.Message }
 
 type GhostRowItem struct {
 	EmailID              string  `json:"email_id"`
@@ -1115,7 +1096,7 @@ func GetIgnoredEmailBody(gdb *gorm.DB, emailID string) (string, error) {
 	return body, err
 }
 
-func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*PromoteIgnoredEmailResult, error) {
+func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string, adapter LLMAdapter) (*PromoteIgnoredEmailResult, error) {
 	emailID = strings.TrimSpace(emailID)
 	if emailID == "" {
 		return nil, &ValidationError{Message: "emailId is required."}
@@ -1150,27 +1131,13 @@ func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*Pr
 	llmModelName := target.ExtractionModel
 
 	if !hasCompleteDraft {
-		var settings db.AppSetting
-		if err := gdb.First(&settings, 1).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, &ValidationError{Message: "Application settings row is missing."}
-			}
+		rt, err := LoadLLMRuntime(gdb, "Select a model from your local LLM server in Settings before recovering skipped emails.", adapter)
+		if err != nil {
 			return nil, err
 		}
-		if settings.LlmModel == nil || strings.TrimSpace(*settings.LlmModel) == "" {
-			return nil, &ValidationError{Message: "Select a model from your local LLM server in Settings before recovering skipped emails."}
-		}
-		llmModelName = strings.TrimSpace(*settings.LlmModel)
-		client, err := llm.NewClient(settings.LlmBaseURL, time.Duration(settings.LlmTimeoutMs)*time.Millisecond)
-		if err != nil {
-			return nil, &ValidationError{Message: err.Error()}
-		}
+		llmModelName = rt.Model
 
-		userTimezone := "UTC"
-		if settings.Timezone != nil && strings.TrimSpace(*settings.Timezone) != "" && !strings.EqualFold(strings.TrimSpace(*settings.Timezone), "Local") {
-			userTimezone = strings.TrimSpace(*settings.Timezone)
-		}
-		prompt, err := LoadExtractionInput(gdb, settings.CountryCode, settings.Currency, userTimezone)
+		prompt, err := LoadExtractionInput(gdb, rt.CountryCode, rt.Currency, rt.Timezone)
 		if err != nil {
 			return nil, err
 		}
@@ -1178,7 +1145,7 @@ func PromoteIgnoredEmail(gdb *gorm.DB, ctx context.Context, emailID string) (*Pr
 			EmailID: target.EmailID, FromAddress: target.FromAddress, Subject: target.Subject,
 			CleanedText: target.CleanedText, ReceivedAtUtc: target.ReceivedAtUtc, SenderID: target.SenderID,
 		})
-		extracted, err = client.ExtractTransaction(ctx, llmModelName, input)
+		extracted, err = rt.ExtractTransaction(ctx, input)
 		if err != nil {
 			return nil, err
 		}

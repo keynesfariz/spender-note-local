@@ -16,7 +16,7 @@ func GET(w http.ResponseWriter, r *http.Request) {
 	}
 	status, err := syncrunner.GetSyncStatus(gdb)
 	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteDomainError(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, status)
@@ -40,14 +40,14 @@ func POST(w http.ResponseWriter, r *http.Request) {
 	case "trigger":
 		runID, err := syncrunner.TriggerSync(gdb)
 		if err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 			return
 		}
 		httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"runId": runID})
 	case "retry":
 		runID, err := syncrunner.RetryPendingAndFailedExtractions(gdb)
 		if err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 			return
 		}
 		httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"runId": runID})
@@ -57,7 +57,7 @@ func POST(w http.ResponseWriter, r *http.Request) {
 	case "dismiss":
 		count, err := syncrunner.DismissPendingQueue(gdb)
 		if err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]int64{"dismissedCount": count})

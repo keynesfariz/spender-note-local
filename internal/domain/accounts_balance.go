@@ -67,172 +67,32 @@ func computeNetFlowAndBalance(accountType string, anchorBalance *int64, netOutfl
 }
 
 func computeAccountBalanceAsOf(gdb *gorm.DB, account db.Account, asOfUtc, nowUtc string) (accountBalanceInfo, error) {
-	var latestRec db.AccountReconciliation
-	var latestRecPtr *db.AccountReconciliation
-	err := gdb.Where("account_id = ? AND recorded_at_utc <= ?", account.ID, asOfUtc).
-		Order("recorded_at_utc DESC, rowid DESC").
-		First(&latestRec).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	now, err := time.Parse(time.RFC3339, nowUtc)
+	if err != nil {
+		now = time.Now().UTC()
+	}
+	summaries, err := projectAccountSummaries(gdb, []db.Account{account}, nil, "UTC", asOfUtc, nowUtc, now)
+	if err != nil {
 		return accountBalanceInfo{}, err
 	}
-	if err == nil {
-		latestRecPtr = &latestRec
-	}
-
-	var anchorBalance *int64
-	query := `
-		SELECT
-			COALESCE(SUM(CASE WHEN currency = ? THEN signed_outflow_minor ELSE 0 END), 0) AS local_net_outflow,
-			COALESCE(SUM(CASE WHEN currency != ? THEN 1 ELSE 0 END), 0) AS foreign_cnt
-		FROM (` + accountMovementsSQL + `)
-		WHERE account_id = ? AND posted_at_utc <= ?`
-	args := []any{account.Currency, account.Currency, account.ID, asOfUtc}
-	if latestRecPtr != nil {
-		b := latestRecPtr.ActualBalanceMinor
-		anchorBalance = &b
-		query += " AND posted_at_utc > ?"
-		args = append(args, latestRecPtr.RecordedAtUtc)
-	} else if account.InitialBalanceMinor != nil && account.InitialBalanceAsOfUtc <= asOfUtc {
-		anchorBalance = account.InitialBalanceMinor
-		query += " AND posted_at_utc >= ?"
-		args = append(args, account.InitialBalanceAsOfUtc)
-	}
-
-	var agg struct {
-		LocalNetOutflow int64 `gorm:"column:local_net_outflow"`
-		ForeignCnt      int64 `gorm:"column:foreign_cnt"`
-	}
-	if err := gdb.Raw(query, args...).Scan(&agg).Error; err != nil {
-		return accountBalanceInfo{}, err
-	}
-
-	var futureCnt int64
-	if err := gdb.Raw(`SELECT COUNT(*) FROM (`+accountMovementsSQL+`)
-		WHERE account_id = ? AND posted_at_utc > ?`, account.ID, nowUtc).
-		Scan(&futureCnt).Error; err != nil {
-		return accountBalanceInfo{}, err
-	}
-
-	netFlow, computed := computeNetFlowAndBalance(account.Type, anchorBalance, agg.LocalNetOutflow)
-
+	s := summaries[0]
 	return accountBalanceInfo{
-		ComputedBalanceMinor:   computed,
-		NetFlowMinor:           netFlow,
-		UncountedForeignCount:  agg.ForeignCnt,
-		FutureTransactionCount: futureCnt,
-		LatestReconciliation:   latestRecPtr,
+		ComputedBalanceMinor:   s.ComputedBalanceMinor,
+		NetFlowMinor:           s.NetFlowMinor,
+		UncountedForeignCount:  s.UncountedForeignCount,
+		FutureTransactionCount: s.FutureTransactionCount,
+		LatestReconciliation:   s.LatestReconciliation,
 	}, nil
-}
-
-func computeAccountBalance(gdb *gorm.DB, account db.Account) (accountBalanceInfo, error) {
-	nowUtc := NowUtcIsoSeconds()
-	return computeAccountBalanceAsOf(gdb, account, nowUtc, nowUtc)
-}
-
-func computeBillingCycleSummary(gdb *gorm.DB, account db.Account, tz string, now time.Time) (*CreditCardBillingCycleSummary, error) {
-	if account.Type != "credit_card" || account.StatementDay == nil {
-		return nil, nil
-	}
-	resolvedTz, err := resolveAccountTimezone(gdb, tz)
-	if err != nil {
-		return nil, err
-	}
-
-	bounds, err := ComputeCreditCardCycleBounds(*account.StatementDay, resolvedTz, now)
-	if err != nil {
-		return nil, nil
-	}
-
-	type cycleAgg struct {
-		SpentMinor int64 `gorm:"column:spent_minor"`
-		TxCount    int64 `gorm:"column:tx_count"`
-	}
-
-	nowUtc := ToUtcIsoSeconds(now)
-
-	var curAgg cycleAgg
-	if err := gdb.Raw(`
-		SELECT
-			COALESCE(SUM(amount_minor), 0) AS spent_minor,
-			COUNT(*) AS tx_count
-		FROM transactions
-		WHERE kind = 'expense' AND account_id = ? AND currency = ? AND occurred_at_utc >= ? AND occurred_at_utc < ? AND occurred_at_utc <= ?`,
-		account.ID, account.Currency, bounds.CurrentCycle.StartUtc, bounds.CurrentCycle.EndExclusiveUtc, nowUtc,
-	).Scan(&curAgg).Error; err != nil {
-		return nil, err
-	}
-
-	var lastAgg cycleAgg
-	if err := gdb.Raw(`
-		SELECT
-			COALESCE(SUM(amount_minor), 0) AS spent_minor,
-			COUNT(*) AS tx_count
-		FROM transactions
-		WHERE kind = 'expense' AND account_id = ? AND currency = ? AND occurred_at_utc >= ? AND occurred_at_utc < ?`,
-		account.ID, account.Currency, bounds.LastCycle.StartUtc, bounds.LastCycle.EndExclusiveUtc,
-	).Scan(&lastAgg).Error; err != nil {
-		return nil, err
-	}
-
-	return &CreditCardBillingCycleSummary{
-		StatementDay:      *account.StatementDay,
-		LastStatementDate: bounds.LastStatementDate,
-		CurrentCycle: BillingCycleSpendSummary{
-			StartDate:        bounds.CurrentCycle.StartDate,
-			EndDate:          bounds.CurrentCycle.EndDate,
-			SpentMinor:       curAgg.SpentMinor,
-			TransactionCount: curAgg.TxCount,
-		},
-		LastCycle: BillingCycleSpendSummary{
-			StartDate:        bounds.LastCycle.StartDate,
-			EndDate:          bounds.LastCycle.EndDate,
-			SpentMinor:       lastAgg.SpentMinor,
-			TransactionCount: lastAgg.TxCount,
-		},
-	}, nil
-}
-
-func isAccountTypeLocked(gdb *gorm.DB, account db.Account, hasRec bool) (bool, error) {
-	if hasRec {
-		return true, nil
-	}
-	if account.Status == "provisional" {
-		return hasTypedAccountMovements(gdb, account.ID)
-	}
-	return hasAccountLedgerRows(gdb, account.ID)
 }
 
 func buildAccountSummaryAt(gdb *gorm.DB, account db.Account, targetTimezone string, identifiers []db.AccountIdentifier, now time.Time) (AccountSummary, error) {
 	nowUtc := ToUtcIsoSeconds(now)
-	bal, err := computeAccountBalanceAsOf(gdb, account, nowUtc, nowUtc)
+	identsByAcct := map[string][]db.AccountIdentifier{account.ID: identifiers}
+	summaries, err := projectAccountSummaries(gdb, []db.Account{account}, identsByAcct, targetTimezone, nowUtc, nowUtc, now)
 	if err != nil {
 		return AccountSummary{}, err
 	}
-	if identifiers == nil {
-		identifiers, err = listIdentifiersForAccount(gdb, account.ID)
-		if err != nil {
-			return AccountSummary{}, err
-		}
-	}
-	billingCycle, err := computeBillingCycleSummary(gdb, account, targetTimezone, now)
-	if err != nil {
-		return AccountSummary{}, err
-	}
-	typeLocked, err := isAccountTypeLocked(gdb, account, bal.LatestReconciliation != nil)
-	if err != nil {
-		return AccountSummary{}, err
-	}
-	return AccountSummary{
-		Account:                account,
-		Identifiers:            identifiers,
-		ComputedBalanceMinor:   bal.ComputedBalanceMinor,
-		NetFlowMinor:           bal.NetFlowMinor,
-		UncountedForeignCount:  bal.UncountedForeignCount,
-		FutureTransactionCount: bal.FutureTransactionCount,
-		LatestReconciliation:   bal.LatestReconciliation,
-		BillingCycle:           billingCycle,
-		TypeLocked:             typeLocked,
-	}, nil
+	return summaries[0], nil
 }
 
 func buildAccountSummary(gdb *gorm.DB, account db.Account, identifiers []db.AccountIdentifier) (AccountSummary, error) {
@@ -247,6 +107,31 @@ func buildAccountSummariesAt(
 	now time.Time,
 ) ([]AccountSummary, error) {
 	nowUtc := ToUtcIsoSeconds(now)
+	return projectAccountSummaries(gdb, accounts, identsByAcct, targetTimezone, nowUtc, nowUtc, now)
+}
+
+func projectAccountSummaries(
+	gdb *gorm.DB,
+	accounts []db.Account,
+	identsByAcct map[string][]db.AccountIdentifier,
+	targetTimezone string,
+	asOfUtc string,
+	nowUtc string,
+	now time.Time,
+) ([]AccountSummary, error) {
+	if len(accounts) == 0 {
+		return []AccountSummary{}, nil
+	}
+
+	tz, err := resolveAccountTimezone(gdb, targetTimezone)
+	if err != nil {
+		return nil, err
+	}
+
+	accountIDs := make([]string, len(accounts))
+	for i, acct := range accounts {
+		accountIDs[i] = acct.ID
+	}
 
 	var latestRecRows []db.AccountReconciliation
 	if err := gdb.Raw(`
@@ -255,9 +140,9 @@ func buildAccountSummariesAt(
 			SELECT *,
 				ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY recorded_at_utc DESC, rowid DESC) AS rn
 			FROM account_reconciliations
-			WHERE recorded_at_utc <= ?
+			WHERE account_id IN ? AND recorded_at_utc <= ?
 		)
-		WHERE rn = 1`, nowUtc).Scan(&latestRecRows).Error; err != nil {
+		WHERE rn = 1`, accountIDs, asOfUtc).Scan(&latestRecRows).Error; err != nil {
 		return nil, err
 	}
 	latestRecByAcct := make(map[string]*db.AccountReconciliation, len(latestRecRows))
@@ -294,12 +179,12 @@ func buildAccountSummariesAt(
 			b := st.latestRec.ActualBalanceMinor
 			st.anchorBalance = &b
 			st.anchorTime = st.latestRec.RecordedAtUtc
-		} else if acct.InitialBalanceMinor != nil && acct.InitialBalanceAsOfUtc <= nowUtc {
+		} else if acct.InitialBalanceMinor != nil && acct.InitialBalanceAsOfUtc <= asOfUtc {
 			st.anchorBalance = acct.InitialBalanceMinor
 			st.anchorTime = acct.InitialBalanceAsOfUtc
 		}
 		if acct.Type == "credit_card" && acct.StatementDay != nil {
-			if bounds, err := ComputeCreditCardCycleBounds(*acct.StatementDay, targetTimezone, now); err == nil {
+			if bounds, err := ComputeCreditCardCycleBounds(*acct.StatementDay, tz, now); err == nil {
 				st.cycleBounds = &bounds
 			}
 		}
@@ -307,11 +192,21 @@ func buildAccountSummariesAt(
 		stateByID[acct.ID] = st
 	}
 
-	rows, err := gdb.Raw(accountMovementsSQL).Rows()
+	rows, err := gdb.Raw(`SELECT account_id, currency, kind, signed_outflow_minor, posted_at_utc FROM (`+accountMovementsSQL+`) WHERE account_id IN ?`, accountIDs).Rows()
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+
+	isInAnchorWindow := func(st *acctState, postedAtUtc string) bool {
+		if st.anchorBalance == nil {
+			return true
+		}
+		if st.latestRec != nil {
+			return postedAtUtc > st.anchorTime
+		}
+		return postedAtUtc >= st.anchorTime
+	}
 
 	for rows.Next() {
 		var accountID, currency, kind, postedAtUtc string
@@ -327,21 +222,12 @@ func buildAccountSummariesAt(
 		st.hasTypedTx = st.hasTypedTx || kind != "expense"
 		if postedAtUtc > nowUtc {
 			st.futureCnt++
-		} else {
-			inAnchorWindow := false
-			if st.anchorBalance == nil {
-				inAnchorWindow = true
-			} else if st.latestRec != nil {
-				inAnchorWindow = postedAtUtc > st.anchorTime
+		}
+		if postedAtUtc <= asOfUtc && isInAnchorWindow(st, postedAtUtc) {
+			if currency == st.account.Currency {
+				st.localNetOutflow += signedOutflowMinor
 			} else {
-				inAnchorWindow = postedAtUtc >= st.anchorTime
-			}
-			if inAnchorWindow {
-				if currency == st.account.Currency {
-					st.localNetOutflow += signedOutflowMinor
-				} else {
-					st.foreignCnt++
-				}
+				st.foreignCnt++
 			}
 		}
 

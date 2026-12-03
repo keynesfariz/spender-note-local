@@ -184,27 +184,25 @@ func TestFetchWriteFailureLeavesEmailAndCursorRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	originalToken, originalFetch := getValidAccessTokenFn, fetchSenderMessagesFn
-	t.Cleanup(func() {
-		getValidAccessTokenFn, fetchSenderMessagesFn = originalToken, originalFetch
-	})
-	getValidAccessTokenFn = func(context.Context, *gorm.DB, bool) (string, error) {
-		return "test-token", nil
-	}
 	msg := gmail.FetchedMessage{
 		GmailMessageID: "gmail-test", FromAddress: sender.Email, Subject: "Receipt",
 		InternalDateMs: 1795251063000, ReceivedAtUtc: "2026-11-21T08:51:03Z",
 	}
-	fetchSenderMessagesFn = func(_ context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
-		if _, exists := params.KnownMessageIDs[msg.GmailMessageID]; exists {
-			t.Fatal("rolled-back Gmail message was marked as known")
-		}
-		params.OnMessage(msg)
-		return &gmail.FetchSenderMessagesResult{Messages: []gmail.FetchedMessage{msg}}, nil
-	}
+	runner := NewRunner(&fakeGmailAdapter{
+		getToken: func(context.Context, *gorm.DB, bool) (string, error) {
+			return "test-token", nil
+		},
+		fetch: func(_ context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
+			if _, exists := params.KnownMessageIDs[msg.GmailMessageID]; exists {
+				t.Fatal("rolled-back Gmail message was marked as known")
+			}
+			params.OnMessage(msg)
+			return &gmail.FetchSenderMessagesResult{Messages: []gmail.FetchedMessage{msg}}, nil
+		},
+	}, nil)
 
 	config := &validatedConfig{SyncBatchLimit: 1}
-	err := runFetchWorker(context.Background(), gdb, run.ID, config, nil)
+	err := runner.runFetchWorker(context.Background(), gdb, run.ID, config, nil)
 	if err == nil || !strings.Contains(err.Error(), "test counter write rejected") {
 		t.Fatalf("expected persistence error, got %v", err)
 	}
@@ -218,7 +216,7 @@ func TestFetchWriteFailureLeavesEmailAndCursorRetryable(t *testing.T) {
 	if err := gdb.Exec("DROP TRIGGER reject_fetch_counter").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := runFetchWorker(context.Background(), gdb, run.ID, config, nil); err != nil {
+	if err := runner.runFetchWorker(context.Background(), gdb, run.ID, config, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := gdb.First(&got, "id = ?", sender.ID).Error; err != nil {
@@ -292,11 +290,11 @@ func TestLoadValidatedSettings_RejectsUnsupportedSavedCountryOnFullSync(t *testi
 		t.Fatalf("seed app_settings: %v", err)
 	}
 
-	if _, err := loadValidatedSettings(gdb, true); err == nil || !strings.Contains(err.Error(), `Saved country "US"`) {
+	if _, err := defaultRunner.loadValidatedSettings(gdb, true); err == nil || !strings.Contains(err.Error(), `Saved country "US"`) {
 		t.Fatalf("expected unsupported country error on full sync, got: %v", err)
 	}
 
-	cfg, err := loadValidatedSettings(gdb, false)
+	cfg, err := defaultRunner.loadValidatedSettings(gdb, false)
 	if err != nil {
 		t.Fatalf("expected retry validation to allow unsupported saved country, got: %v", err)
 	}
@@ -307,7 +305,7 @@ func TestLoadValidatedSettings_RejectsUnsupportedSavedCountryOnFullSync(t *testi
 	if err := gdb.Exec(`UPDATE app_settings SET country_code = NULL WHERE id = 1`).Error; err != nil {
 		t.Fatalf("clear country_code: %v", err)
 	}
-	cfgNil, err := loadValidatedSettings(gdb, false)
+	cfgNil, err := defaultRunner.loadValidatedSettings(gdb, false)
 	if err != nil {
 		t.Fatalf("expected retry validation to allow NULL country_code, got: %v", err)
 	}
@@ -385,22 +383,20 @@ func TestRunExtractionWorker_ForwardsCountryPromptRulesByActiveCountry(t *testin
 				t.Fatalf("create run: %v", err)
 			}
 
-			cfg := &validatedConfig{
-				CountryCode:  tc.countryCode,
-				Timezone:     "Asia/Jakarta",
-				Currency:     "IDR",
-				LlmProvider:  "openai_compatible",
-				LlmBaseURL:   srv.URL + "/v1",
-				LlmModel:     "qwen2.5",
-				LlmTimeoutMs: 5000,
-			}
-			client, err := llm.NewClient(cfg.LlmBaseURL, 5*time.Second)
+			client, err := llm.NewClient(srv.URL+"/v1", 5*time.Second)
 			if err != nil {
 				t.Fatalf("new llm client: %v", err)
 			}
+			cfg := &validatedConfig{
+				CountryCode: tc.countryCode,
+				Timezone:    "Asia/Jakarta",
+				Currency:    "IDR",
+				LlmProvider: "openai_compatible",
+				LLM:         &domain.LLMRuntime{Adapter: client, Model: "qwen2.5"},
+			}
 			closedDone := make(chan struct{})
 			close(closedDone)
-			if err := runExtractionWorker(context.Background(), gdb, run.ID, cfg, client, nil, closedDone, nil); err != nil {
+			if err := runExtractionWorker(context.Background(), gdb, run.ID, cfg, nil, closedDone, nil); err != nil {
 				t.Fatalf("extraction worker error: %v", err)
 			}
 
@@ -443,18 +439,16 @@ func TestRunExtractionWorker_SkipsBillingStatementWithoutCallingLLM(t *testing.T
 		t.Fatalf("create sync_run: %v", err)
 	}
 
+	client, _ := llm.NewClient("http://127.0.0.1:1/v1", time.Second)
 	cfg := &validatedConfig{
-		Timezone:     "Asia/Jakarta",
-		Currency:     "IDR",
-		LlmProvider:  "openai_compatible",
-		LlmBaseURL:   "http://127.0.0.1:1/v1",
-		LlmModel:     "qwen2.5",
-		LlmTimeoutMs: 1000,
+		Timezone:    "Asia/Jakarta",
+		Currency:    "IDR",
+		LlmProvider: "openai_compatible",
+		LLM:         &domain.LLMRuntime{Adapter: client, Model: "qwen2.5"},
 	}
-	client, _ := llm.NewClient(cfg.LlmBaseURL, time.Second)
 	closedDone := make(chan struct{})
 	close(closedDone)
-	if err := runExtractionWorker(context.Background(), gdb, run.ID, cfg, client, nil, closedDone, nil); err != nil {
+	if err := runExtractionWorker(context.Background(), gdb, run.ID, cfg, nil, closedDone, nil); err != nil {
 		t.Fatalf("unexpected runtime error: %v", err)
 	}
 	finalizeCompleted(gdb, run.ID)
@@ -497,26 +491,22 @@ func TestFullSync_PreflightFailsFastBeforeFetchingGmail(t *testing.T) {
 	gdb.Exec(`UPDATE gmail_oauth SET status = 'connected' WHERE id = 1`)
 
 	var gmailCalls atomic.Int32
-	origToken := getValidAccessTokenFn
-	origFetch := fetchSenderMessagesFn
-	t.Cleanup(func() {
-		getValidAccessTokenFn = origToken
-		fetchSenderMessagesFn = origFetch
-	})
-	getValidAccessTokenFn = func(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
-		gmailCalls.Add(1)
-		return "tok", nil
-	}
-	fetchSenderMessagesFn = func(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
-		gmailCalls.Add(1)
-		return &gmail.FetchSenderMessagesResult{}, nil
-	}
+	runner := NewRunner(&fakeGmailAdapter{
+		getToken: func(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
+			gmailCalls.Add(1)
+			return "tok", nil
+		},
+		fetch: func(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
+			gmailCalls.Add(1)
+			return &gmail.FetchSenderMessagesResult{}, nil
+		},
+	}, nil)
 
-	runID, err := TriggerSync(gdb)
+	runID, err := runner.TriggerSync(gdb)
 	if err != nil {
 		t.Fatalf("trigger sync: %v", err)
 	}
-	waitForRunDone(t, gdb, runID)
+	waitForRunnerDone(t, runner, gdb, runID)
 
 	if gmailCalls.Load() != 0 {
 		t.Fatalf("expected 0 Gmail calls when LLM preflight fails, got %d", gmailCalls.Load())
@@ -579,47 +569,43 @@ func TestFullSync_PipelinesFetchAndExtractWithProvisionalAccountPropagation(t *t
 
 	gdb.Exec(`UPDATE app_settings SET country_code = 'ID', timezone = 'Asia/Jakarta', currency = 'IDR', llm_base_url = ?, llm_model = 'qwen2.5' WHERE id = 1`, srv.URL+"/v1")
 
-	origToken := getValidAccessTokenFn
-	origFetch := fetchSenderMessagesFn
-	t.Cleanup(func() {
-		getValidAccessTokenFn = origToken
-		fetchSenderMessagesFn = origFetch
-	})
-	getValidAccessTokenFn = func(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
-		return "tok", nil
-	}
-	fetchSenderMessagesFn = func(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
-		msg1 := gmail.FetchedMessage{
-			GmailMessageID: "g1",
-			FromAddress:    "alerts@newbank.com",
-			Subject:        "Charge 1",
-			CleanedText:    "Rp 50.000 at Cafe card 4321",
-			InternalDateMs: 1795278001000,
-			ReceivedAtUtc:  "2026-11-22T05:00:01Z",
-		}
-		params.OnMessage(msg1)
-		select {
-		case <-firstExtracted:
-		case <-time.After(3 * time.Second):
-			t.Errorf("timed out waiting for extraction to overlap with fetching")
-		}
-		msg2 := gmail.FetchedMessage{
-			GmailMessageID: "g2",
-			FromAddress:    "alerts@newbank.com",
-			Subject:        "Charge 2",
-			CleanedText:    "Rp 50.000 at Cafe card 4321",
-			InternalDateMs: 1795278002000,
-			ReceivedAtUtc:  "2026-11-22T05:00:02Z",
-		}
-		params.OnMessage(msg2)
-		return &gmail.FetchSenderMessagesResult{Messages: []gmail.FetchedMessage{msg1, msg2}, HasMore: false}, nil
-	}
+	runner := NewRunner(&fakeGmailAdapter{
+		getToken: func(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
+			return "tok", nil
+		},
+		fetch: func(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
+			msg1 := gmail.FetchedMessage{
+				GmailMessageID: "g1",
+				FromAddress:    "alerts@newbank.com",
+				Subject:        "Charge 1",
+				CleanedText:    "Rp 50.000 at Cafe card 4321",
+				InternalDateMs: 1795278001000,
+				ReceivedAtUtc:  "2026-11-22T05:00:01Z",
+			}
+			params.OnMessage(msg1)
+			select {
+			case <-firstExtracted:
+			case <-time.After(3 * time.Second):
+				t.Errorf("timed out waiting for extraction to overlap with fetching")
+			}
+			msg2 := gmail.FetchedMessage{
+				GmailMessageID: "g2",
+				FromAddress:    "alerts@newbank.com",
+				Subject:        "Charge 2",
+				CleanedText:    "Rp 50.000 at Cafe card 4321",
+				InternalDateMs: 1795278002000,
+				ReceivedAtUtc:  "2026-11-22T05:00:02Z",
+			}
+			params.OnMessage(msg2)
+			return &gmail.FetchSenderMessagesResult{Messages: []gmail.FetchedMessage{msg1, msg2}, HasMore: false}, nil
+		},
+	}, nil)
 
-	runID, err := TriggerSync(gdb)
+	runID, err := runner.TriggerSync(gdb)
 	if err != nil {
 		t.Fatalf("trigger sync: %v", err)
 	}
-	waitForRunDone(t, gdb, runID)
+	waitForRunnerDone(t, runner, gdb, runID)
 
 	if !secondSawProvisional.Load() {
 		t.Fatalf("expected email #2 to see provisional account created by email #1")
@@ -683,38 +669,34 @@ func TestFullSync_MidRunLlmDropPreservesPendingAndRetryFinishesWithoutGmail(t *t
 	gdb.Exec(`UPDATE app_settings SET country_code = 'ID', timezone = 'Asia/Jakarta', currency = 'IDR', llm_base_url = ?, llm_model = 'qwen2.5' WHERE id = 1`, srv.URL+"/v1")
 
 	var gmailFetchCount atomic.Int32
-	origToken := getValidAccessTokenFn
-	origFetch := fetchSenderMessagesFn
-	t.Cleanup(func() {
-		getValidAccessTokenFn = origToken
-		fetchSenderMessagesFn = origFetch
-	})
-	getValidAccessTokenFn = func(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
-		return "tok", nil
-	}
-	fetchSenderMessagesFn = func(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
-		gmailFetchCount.Add(1)
-		msgs := make([]gmail.FetchedMessage, 0, 4)
-		for i := 1; i <= 4; i++ {
-			m := gmail.FetchedMessage{
-				GmailMessageID: "g-" + string(rune('0'+i)),
-				FromAddress:    "alerts@bank.com",
-				Subject:        "Receipt",
-				CleanedText:    "Rp 25.000",
-				InternalDateMs: int64(1795278000000 + i*1000),
-				ReceivedAtUtc:  "2026-11-22T05:00:00Z",
+	runner := NewRunner(&fakeGmailAdapter{
+		getToken: func(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
+			return "tok", nil
+		},
+		fetch: func(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
+			gmailFetchCount.Add(1)
+			msgs := make([]gmail.FetchedMessage, 0, 4)
+			for i := 1; i <= 4; i++ {
+				m := gmail.FetchedMessage{
+					GmailMessageID: "g-" + string(rune('0'+i)),
+					FromAddress:    "alerts@bank.com",
+					Subject:        "Receipt",
+					CleanedText:    "Rp 25.000",
+					InternalDateMs: int64(1795278000000 + i*1000),
+					ReceivedAtUtc:  "2026-11-22T05:00:00Z",
+				}
+				params.OnMessage(m)
+				msgs = append(msgs, m)
 			}
-			params.OnMessage(m)
-			msgs = append(msgs, m)
-		}
-		return &gmail.FetchSenderMessagesResult{Messages: msgs, HasMore: false}, nil
-	}
+			return &gmail.FetchSenderMessagesResult{Messages: msgs, HasMore: false}, nil
+		},
+	}, nil)
 
-	runID, err := TriggerSync(gdb)
+	runID, err := runner.TriggerSync(gdb)
 	if err != nil {
 		t.Fatalf("trigger sync: %v", err)
 	}
-	waitForRunDone(t, gdb, runID)
+	waitForRunnerDone(t, runner, gdb, runID)
 
 	var run db.SyncRun
 	gdb.First(&run, "id = ?", runID)
@@ -774,29 +756,25 @@ func TestFullSync_CancelSyncStopsBothWorkersCleanly(t *testing.T) {
 
 	gdb.Exec(`UPDATE app_settings SET country_code = 'ID', timezone = 'Asia/Jakarta', currency = 'IDR', llm_base_url = ?, llm_model = 'qwen2.5' WHERE id = 1`, srv.URL+"/v1")
 
-	origToken := getValidAccessTokenFn
-	origFetch := fetchSenderMessagesFn
-	t.Cleanup(func() {
-		getValidAccessTokenFn = origToken
-		fetchSenderMessagesFn = origFetch
-	})
-	getValidAccessTokenFn = func(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
-		return "tok", nil
-	}
-	fetchSenderMessagesFn = func(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
-		params.OnMessage(gmail.FetchedMessage{
-			GmailMessageID: "g-cancel-1",
-			FromAddress:    "alerts@bank.com",
-			Subject:        "Charge",
-			CleanedText:    "Rp 10.000",
-			InternalDateMs: 1795278001000,
-			ReceivedAtUtc:  "2026-11-22T05:00:01Z",
-		})
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
+	runner := NewRunner(&fakeGmailAdapter{
+		getToken: func(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
+			return "tok", nil
+		},
+		fetch: func(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
+			params.OnMessage(gmail.FetchedMessage{
+				GmailMessageID: "g-cancel-1",
+				FromAddress:    "alerts@bank.com",
+				Subject:        "Charge",
+				CleanedText:    "Rp 10.000",
+				InternalDateMs: 1795278001000,
+				ReceivedAtUtc:  "2026-11-22T05:00:01Z",
+			})
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}, nil)
 
-	runID, err := TriggerSync(gdb)
+	runID, err := runner.TriggerSync(gdb)
 	if err != nil {
 		t.Fatalf("trigger sync: %v", err)
 	}
@@ -806,7 +784,7 @@ func TestFullSync_CancelSyncStopsBothWorkersCleanly(t *testing.T) {
 		t.Fatalf("timed out waiting for in-flight LLM request")
 	}
 
-	if !CancelSync(gdb) {
+	if !runner.CancelSync(gdb) {
 		t.Fatalf("expected CancelSync to return true")
 	}
 
@@ -819,9 +797,14 @@ func TestFullSync_CancelSyncStopsBothWorkersCleanly(t *testing.T) {
 
 func waitForRunDone(t *testing.T, gdb *gorm.DB, runID string) {
 	t.Helper()
+	waitForRunnerDone(t, defaultRunner, gdb, runID)
+}
+
+func waitForRunnerDone(t *testing.T, runner *Runner, gdb *gorm.DB, runID string) {
+	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		status, err := GetSyncStatus(gdb)
+		status, err := runner.GetSyncStatus(gdb)
 		if err == nil && !status.IsRunning && status.LatestRun != nil && status.LatestRun.ID == runID && status.LatestRun.Status != "running" {
 			return
 		}
@@ -896,21 +879,19 @@ func TestRunExtractionWorker_UsesCustomCategoriesFromDatabase(t *testing.T) {
 		t.Fatalf("create run: %v", err)
 	}
 
-	cfg := &validatedConfig{
-		Timezone:     "Asia/Jakarta",
-		Currency:     "IDR",
-		LlmProvider:  "openai_compatible",
-		LlmBaseURL:   srv.URL + "/v1",
-		LlmModel:     "qwen2.5",
-		LlmTimeoutMs: 5000,
-	}
-	client, err := llm.NewClient(cfg.LlmBaseURL, 5*time.Second)
+	client, err := llm.NewClient(srv.URL+"/v1", 5*time.Second)
 	if err != nil {
 		t.Fatalf("new llm client: %v", err)
 	}
+	cfg := &validatedConfig{
+		Timezone:    "Asia/Jakarta",
+		Currency:    "IDR",
+		LlmProvider: "openai_compatible",
+		LLM:         &domain.LLMRuntime{Adapter: client, Model: "qwen2.5"},
+	}
 	closedDone := make(chan struct{})
 	close(closedDone)
-	if err := runExtractionWorker(context.Background(), gdb, "run-pet-1", cfg, client, nil, closedDone, nil); err != nil {
+	if err := runExtractionWorker(context.Background(), gdb, "run-pet-1", cfg, nil, closedDone, nil); err != nil {
 		t.Fatalf("runExtractionWorker: %v", err)
 	}
 
@@ -1072,12 +1053,13 @@ func TestRunExtractionWorker_LearnedPoliciesPrecedenceGhostStateAndRace(t *testi
 		t.Fatal(err)
 	}
 
-	cfg := &validatedConfig{
-		Timezone: "Asia/Jakarta", Currency: "IDR", LlmProvider: "openai_compatible", LlmBaseURL: srv.URL + "/v1", LlmModel: "qwen2.5", LlmTimeoutMs: 5000,
-	}
-	client, err := llm.NewClient(cfg.LlmBaseURL, 5*time.Second)
+	client, err := llm.NewClient(srv.URL+"/v1", 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
+	}
+	cfg := &validatedConfig{
+		Timezone: "Asia/Jakarta", Currency: "IDR", LlmProvider: "openai_compatible",
+		LLM: &domain.LLMRuntime{Adapter: client, Model: "qwen2.5"},
 	}
 	closedDone := make(chan struct{})
 	close(closedDone)
@@ -1097,7 +1079,7 @@ func TestRunExtractionWorker_LearnedPoliciesPrecedenceGhostStateAndRace(t *testi
 		close(releaseMidFlight)
 	}()
 
-	if err := runExtractionWorker(context.Background(), gdb, "run-triage", cfg, client, nil, closedDone, nil); err != nil {
+	if err := runExtractionWorker(context.Background(), gdb, "run-triage", cfg, nil, closedDone, nil); err != nil {
 		t.Fatalf("worker failed: %v", err)
 	}
 
@@ -1176,5 +1158,110 @@ func TestGetSyncStatus_ProvisionalAccountCount(t *testing.T) {
 	}
 	if status.ProvisionalAccountCount != 0 {
 		t.Fatalf("expected ProvisionalAccountCount=0 after review, got %d", status.ProvisionalAccountCount)
+	}
+}
+
+type fakeGmailAdapter struct {
+	getToken    func(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error)
+	fetch       func(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error)
+	markExpired func(gdb *gorm.DB, expiredToken string) error
+}
+
+func (f *fakeGmailAdapter) GetValidAccessToken(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
+	if f.getToken != nil {
+		return f.getToken(ctx, gdb, forceRefresh)
+	}
+	return "fake-token", nil
+}
+
+func (f *fakeGmailAdapter) FetchSenderMessages(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
+	if f.fetch != nil {
+		return f.fetch(ctx, params)
+	}
+	return &gmail.FetchSenderMessagesResult{}, nil
+}
+
+func (f *fakeGmailAdapter) MarkAccessTokenExpired(gdb *gorm.DB, expiredToken string) error {
+	if f.markExpired != nil {
+		return f.markExpired(gdb, expiredToken)
+	}
+	return nil
+}
+
+type fakeLLMAdapter struct {
+	preflightErr error
+	extract      func(ctx context.Context, model string, input llm.ExtractInput) (*llm.ExtractResult, error)
+}
+
+func (f *fakeLLMAdapter) Preflight(context.Context, string) error {
+	return f.preflightErr
+}
+
+func (f *fakeLLMAdapter) ExtractTransaction(ctx context.Context, model string, input llm.ExtractInput) (*llm.ExtractResult, error) {
+	if f.extract != nil {
+		return f.extract(ctx, model, input)
+	}
+	return &llm.ExtractResult{}, nil
+}
+
+func (f *fakeLLMAdapter) EnrichTransaction(context.Context, string, llm.EnrichInput) (*llm.EnrichResult, error) {
+	return &llm.EnrichResult{}, nil
+}
+
+func TestRunner_IsolatedFakeAdaptersRunInParallel(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"run-a", "run-b"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			gdb := openTestDB(t)
+			seedSender(t, gdb, "sender-1", "alerts@bank.com", nil)
+			gdb.Exec(`UPDATE gmail_oauth SET status = 'connected' WHERE id = 1`)
+			gdb.Exec(`UPDATE app_settings SET country_code = 'ID', timezone = 'Asia/Jakarta', currency = 'IDR', llm_model = 'fake-model' WHERE id = 1`)
+
+			runner := NewRunner(
+				&fakeGmailAdapter{
+					fetch: func(_ context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
+						msg := gmail.FetchedMessage{
+							GmailMessageID: "msg-" + name,
+							FromAddress:    "alerts@bank.com",
+							Subject:        "Card Charge",
+							CleanedText:    "Rp 42.000 at Kopi",
+							InternalDateMs: 1795278001000,
+							ReceivedAtUtc:  "2026-11-22T05:00:01Z",
+						}
+						params.OnMessage(msg)
+						return &gmail.FetchSenderMessagesResult{Messages: []gmail.FetchedMessage{msg}}, nil
+					},
+				},
+				&fakeLLMAdapter{
+					extract: func(_ context.Context, _ string, _ llm.ExtractInput) (*llm.ExtractResult, error) {
+						return &llm.ExtractResult{
+							EmailKind:     "card_charge",
+							AmountMinor:   42000,
+							Currency:      "IDR",
+							MerchantRaw:   "Kopi",
+							Category:      "Food & Dining",
+							OccurredAtUtc: "2026-11-22T05:00:01Z",
+							RawJSON:       `{}`,
+						}, nil
+					},
+				},
+			)
+
+			runID, err := runner.TriggerSync(gdb)
+			if err != nil {
+				t.Fatalf("TriggerSync: %v", err)
+			}
+			waitForRunnerDone(t, runner, gdb, runID)
+
+			var run db.SyncRun
+			if err := gdb.First(&run, "id = ?", runID).Error; err != nil {
+				t.Fatalf("load run: %v", err)
+			}
+			if run.Status != "completed" || run.ImportedCount != 1 {
+				t.Fatalf("got status=%s imported=%d err=%v, want completed/1", run.Status, run.ImportedCount, run.ErrorMessage)
+			}
+		})
 	}
 }

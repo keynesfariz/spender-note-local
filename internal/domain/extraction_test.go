@@ -169,11 +169,11 @@ func TestSplitTransactionSource_DetachedTransactionStartsUnreviewedAndPreservesP
 		t.Fatalf("SplitTransactionSource: %v", err)
 	}
 
-	parentDetail, err := GetTransactionInspector(gdb, txID)
+	parentDetail, err := GetTransactionInspector(gdb, txID, nil)
 	if err != nil {
 		t.Fatalf("load parent detail: %v", err)
 	}
-	splitDetail, err := GetTransactionInspector(gdb, splitTxID)
+	splitDetail, err := GetTransactionInspector(gdb, splitTxID, nil)
 	if err != nil {
 		t.Fatalf("load split detail: %v", err)
 	}

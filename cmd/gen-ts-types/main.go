@@ -55,6 +55,7 @@ var typeSpecs = []structSpec{
 	},
 	{tsName: "AccountOption", goType: reflect.TypeOf(domain.AccountOption{})},
 	{tsName: "TransactionInspectorSource", goType: reflect.TypeOf(domain.TransactionInspectorSource{})},
+	{tsName: "TransactionInspectorNeighbors", goType: reflect.TypeOf(domain.TransactionInspectorNeighbors{})},
 	{tsName: "TransactionInspectorView", goType: reflect.TypeOf(domain.TransactionInspectorView{})},
 	{tsName: "TransactionSourceBody", goType: reflect.TypeOf(domain.TransactionSourceBody{})},
 	{tsName: "AppLocaleView", goType: reflect.TypeOf(domain.AppLocaleView{})},

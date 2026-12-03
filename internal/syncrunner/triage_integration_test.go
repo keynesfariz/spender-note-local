@@ -72,21 +72,19 @@ func runIntegrationExtractionWorker(t *testing.T, gdb *gorm.DB, tz, currency, ba
 		t.Fatalf("create sync_run: %v", err)
 	}
 
-	cfg := &validatedConfig{
-		Timezone:     tz,
-		Currency:     currency,
-		LlmProvider:  "openai_compatible",
-		LlmBaseURL:   baseURL,
-		LlmModel:     "qwen2.5",
-		LlmTimeoutMs: 5000,
-	}
-	client, err := llm.NewClient(cfg.LlmBaseURL, 5*time.Second)
+	client, err := llm.NewClient(baseURL, 5*time.Second)
 	if err != nil {
 		t.Fatalf("llm.NewClient: %v", err)
 	}
+	cfg := &validatedConfig{
+		Timezone:    tz,
+		Currency:    currency,
+		LlmProvider: "openai_compatible",
+		LLM:         &domain.LLMRuntime{Adapter: client, Model: "qwen2.5"},
+	}
 	closedDone := make(chan struct{})
 	close(closedDone)
-	if err := runExtractionWorker(context.Background(), gdb, runID, cfg, client, nil, closedDone, nil); err != nil {
+	if err := runExtractionWorker(context.Background(), gdb, runID, cfg, nil, closedDone, nil); err != nil {
 		t.Fatalf("runExtractionWorker: %v", err)
 	}
 	if err := gdb.Exec(`UPDATE sync_runs SET status = 'completed', phase = 'done' WHERE id = ?`, runID).Error; err != nil {
@@ -539,7 +537,7 @@ func TestTriageIntegration_IgnorePreLlmSkipSettingsDeleteAndRecover(t *testing.T
 		t.Fatalf("expected only pre-LLM grab-voucher-2 in ListIgnoredEmails, got %+v", ignoredList)
 	}
 
-	promoted, err := domain.PromoteIgnoredEmail(gdb, context.Background(), "grab-voucher-2")
+	promoted, err := domain.PromoteIgnoredEmail(gdb, context.Background(), "grab-voucher-2", nil)
 	if err != nil {
 		t.Fatalf("PromoteIgnoredEmail: %v", err)
 	}

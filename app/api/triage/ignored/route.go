@@ -4,22 +4,20 @@ import (
 	"net/http"
 	"strconv"
 
-	"portspendernote/internal/db"
 	"portspendernote/internal/domain"
 	"portspendernote/internal/httpx"
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 
 	q := r.URL.Query()
 	page, _ := strconv.Atoi(q.Get("page"))
 	pageSize, _ := strconv.Atoi(q.Get("pageSize"))
-	res, err := domain.ListIgnoredEmails(gdb.WithContext(r.Context()), domain.ListIgnoredEmailsParams{
+	res, err := domain.ListIgnoredEmails(gdb, domain.ListIgnoredEmailsParams{
 		SenderEmail: q.Get("senderEmail"),
 		Search:      q.Get("search"),
 		Page:        page,
@@ -27,7 +25,7 @@ func GET(w http.ResponseWriter, r *http.Request) {
 		SummaryOnly: q.Get("view") == "summary",
 	})
 	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteDomainError(w, err)
 		return
 	}
 

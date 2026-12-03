@@ -4,47 +4,31 @@ import (
 	"net/http"
 	"strconv"
 
-	"portspendernote/internal/db"
 	"portspendernote/internal/domain"
 	"portspendernote/internal/httpx"
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
-	page, _ := strconv.Atoi(q.Get("page"))
-	pageSize, _ := strconv.Atoi(q.Get("pageSize"))
-	res, err := domain.ListTransactions(gdb.WithContext(r.Context()), domain.ListTransactionsParams{
-		LedgerRange:            q.Get("ledgerRange"),
-		Month:                  q.Get("month"),
-		StartDate:              q.Get("startDate"),
-		EndDate:                q.Get("endDate"),
-		Category:               q.Get("category"),
-		Tag:                    q.Get("tag"),
-		AccountID:              q.Get("accountId"),
-		Kind:                   q.Get("kind"),
-		SourceType:             q.Get("sourceType"),
-		DestinationAccountType: q.Get("destination_account_type"),
-		Search:                 q.Get("search"),
-		UnreviewedOnly:         q.Get("unreviewedOnly") == "true" || q.Get("unreviewedOnly") == "1",
-		Page:                   page,
-		PageSize:               pageSize,
-	})
+	params := httpx.ParseListTransactionsParams(q)
+	params.LedgerRange = q.Get("ledgerRange")
+	params.Page, _ = strconv.Atoi(q.Get("page"))
+	params.PageSize, _ = strconv.Atoi(q.Get("pageSize"))
+	res, err := domain.ListTransactions(gdb, params)
 	if err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
 }
 
 func POST(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	var input domain.CreateManualTransactionInput
@@ -55,9 +39,9 @@ func POST(w http.ResponseWriter, r *http.Request) {
 	if input.Kind != "" && !httpx.AllowLocalRequest(w, r, true) {
 		return
 	}
-	tx, err := domain.CreateManualTransaction(gdb.WithContext(r.Context()), input)
+	tx, err := domain.CreateManualTransaction(gdb, input)
 	if err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, tx)

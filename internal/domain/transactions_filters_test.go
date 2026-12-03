@@ -273,7 +273,7 @@ func TestListTransactions_TransferKindMatchesEitherAccount(t *testing.T) {
 			}
 		}
 	}
-	detail, err := GetTransactionInspector(gdb, row.ID)
+	detail, err := GetTransactionInspector(gdb, row.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

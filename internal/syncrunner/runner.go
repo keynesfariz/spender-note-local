@@ -31,24 +31,61 @@ type activeHandle struct {
 	done   chan struct{}
 }
 
-var (
+// GmailAdapter is the seam between sync orchestration and Gmail OAuth/message fetching.
+type GmailAdapter interface {
+	GetValidAccessToken(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error)
+	FetchSenderMessages(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error)
+	MarkAccessTokenExpired(gdb *gorm.DB, expiredToken string) error
+}
+
+type defaultGmailAdapter struct{}
+
+func (defaultGmailAdapter) GetValidAccessToken(ctx context.Context, gdb *gorm.DB, forceRefresh bool) (string, error) {
+	return gmail.GetValidAccessToken(ctx, gdb, forceRefresh)
+}
+
+func (defaultGmailAdapter) FetchSenderMessages(ctx context.Context, params gmail.FetchSenderMessagesParams) (*gmail.FetchSenderMessagesResult, error) {
+	return gmail.FetchSenderMessages(ctx, params)
+}
+
+func (defaultGmailAdapter) MarkAccessTokenExpired(gdb *gorm.DB, expiredToken string) error {
+	return gmail.MarkAccessTokenExpired(gdb, expiredToken)
+}
+
+// Runner owns sync lifecycle state and external I/O adapters (Gmail and LLM).
+type Runner struct {
+	gmail GmailAdapter
+	llm   domain.LLMAdapter
+
 	activeMu sync.Mutex
 	active   *activeHandle
+}
 
-	fetchSenderMessagesFn = gmail.FetchSenderMessages
-	getValidAccessTokenFn = gmail.GetValidAccessToken
-)
+// NewRunner constructs a Runner with explicit Gmail and LLM adapters.
+// Nil gmailAdapter defaults to internal/gmail; nil llmAdapter defaults to
+// llm.NewClient constructed from AppSetting on each run.
+func NewRunner(gmailAdapter GmailAdapter, llmAdapter domain.LLMAdapter) *Runner {
+	if gmailAdapter == nil {
+		gmailAdapter = defaultGmailAdapter{}
+	}
+	return &Runner{
+		gmail: gmailAdapter,
+		llm:   llmAdapter,
+	}
+}
 
-func getActive() *activeHandle {
-	activeMu.Lock()
-	defer activeMu.Unlock()
-	return active
+var defaultRunner = NewRunner(nil, nil)
+
+func (r *Runner) getActive() *activeHandle {
+	r.activeMu.Lock()
+	defer r.activeMu.Unlock()
+	return r.active
 }
 
 var errAlreadySyncing = errors.New("A background sync is already running.")
 
-func assertNotSyncing(gdb *gorm.DB) error {
-	if getActive() != nil {
+func (r *Runner) assertNotSyncing(gdb *gorm.DB) error {
+	if r.getActive() != nil {
 		return errAlreadySyncing
 	}
 	var count int64
@@ -62,6 +99,10 @@ func assertNotSyncing(gdb *gorm.DB) error {
 }
 
 func GetSyncStatus(gdb *gorm.DB) (*SyncStatusView, error) {
+	return defaultRunner.GetSyncStatus(gdb)
+}
+
+func (r *Runner) GetSyncStatus(gdb *gorm.DB) (*SyncStatusView, error) {
 	var latest db.SyncRun
 	var latestPtr *db.SyncRun
 	if err := gdb.Order("started_at_utc DESC, rowid DESC").First(&latest).Error; err == nil {
@@ -73,7 +114,7 @@ func GetSyncStatus(gdb *gorm.DB) (*SyncStatusView, error) {
 	gdb.Model(&db.RawEmail{}).Where("status = 'failed'").Count(&failedCnt)
 	gdb.Model(&db.Account{}).Where("status = 'provisional'").Count(&provisionalAcctCnt)
 
-	isRunning := getActive() != nil || (latestPtr != nil && latestPtr.Status == "running")
+	isRunning := r.getActive() != nil || (latestPtr != nil && latestPtr.Status == "running")
 	return &SyncStatusView{
 		LatestRun:               latestPtr,
 		IsRunning:               isRunning,
@@ -88,13 +129,11 @@ type validatedConfig struct {
 	Timezone       string
 	Currency       string
 	LlmProvider    string
-	LlmBaseURL     string
-	LlmModel       string
-	LlmTimeoutMs   int
+	LLM            *domain.LLMRuntime
 	SyncBatchLimit int
 }
 
-func loadValidatedSettings(gdb *gorm.DB, requireCountryAndGmail bool) (*validatedConfig, error) {
+func (r *Runner) loadValidatedSettings(gdb *gorm.DB, requireCountryAndGmail bool) (*validatedConfig, error) {
 	var s db.AppSetting
 	if err := gdb.First(&s, 1).Error; err != nil {
 		return nil, errors.New("Application settings are missing.")
@@ -125,12 +164,9 @@ func loadValidatedSettings(gdb *gorm.DB, requireCountryAndGmail bool) (*validate
 		return nil, errors.New("Configure your country, timezone, and currency in Settings first.")
 	}
 
-	baseURL, err := llm.NormalizeBaseURL(s.LlmBaseURL)
+	llmRuntime, err := domain.LoadLLMRuntime(gdb, "Select a model from your local LLM server in Settings before syncing.", r.llm)
 	if err != nil {
 		return nil, err
-	}
-	if s.LlmModel == nil || strings.TrimSpace(*s.LlmModel) == "" {
-		return nil, errors.New("Select a model from your local LLM server in Settings before syncing.")
 	}
 
 	return &validatedConfig{
@@ -138,22 +174,28 @@ func loadValidatedSettings(gdb *gorm.DB, requireCountryAndGmail bool) (*validate
 		Timezone:       *s.Timezone,
 		Currency:       *s.Currency,
 		LlmProvider:    s.LlmProvider,
-		LlmBaseURL:     baseURL,
-		LlmModel:       strings.TrimSpace(*s.LlmModel),
-		LlmTimeoutMs:   s.LlmTimeoutMs,
+		LLM:            llmRuntime,
 		SyncBatchLimit: s.SyncBatchLimit,
 	}, nil
 }
 
 func TriggerSync(gdb *gorm.DB) (string, error) {
-	return startSyncJob(gdb, false)
+	return defaultRunner.TriggerSync(gdb)
+}
+
+func (r *Runner) TriggerSync(gdb *gorm.DB) (string, error) {
+	return r.startSyncJob(gdb, false)
 }
 
 func RetryPendingAndFailedExtractions(gdb *gorm.DB) (string, error) {
-	return startSyncJob(gdb, true)
+	return defaultRunner.RetryPendingAndFailedExtractions(gdb)
 }
 
-func startSyncJob(gdb *gorm.DB, retry bool) (string, error) {
+func (r *Runner) RetryPendingAndFailedExtractions(gdb *gorm.DB) (string, error) {
+	return r.startSyncJob(gdb, true)
+}
+
+func (r *Runner) startSyncJob(gdb *gorm.DB, retry bool) (string, error) {
 	release, err := db.TryLockSync(gdb)
 	if err != nil {
 		return "", err
@@ -168,10 +210,10 @@ func startSyncJob(gdb *gorm.DB, retry bool) (string, error) {
 		}
 	}()
 
-	if err := assertNotSyncing(gdb); err != nil {
+	if err := r.assertNotSyncing(gdb); err != nil {
 		return "", err
 	}
-	cfg, err := loadValidatedSettings(gdb, !retry)
+	cfg, err := r.loadValidatedSettings(gdb, !retry)
 	if err != nil {
 		return "", err
 	}
@@ -182,7 +224,7 @@ func startSyncJob(gdb *gorm.DB, retry bool) (string, error) {
 			INSERT INTO sync_runs (id, status, phase, llm_provider, llm_model, started_at_utc)
 			SELECT ?, 'running', 'preflight', ?, ?, ?
 			WHERE NOT EXISTS (SELECT 1 FROM sync_runs WHERE status = 'running')`,
-			runID, cfg.LlmProvider, cfg.LlmModel, domain.NowUtcIsoSeconds())
+			runID, cfg.LlmProvider, cfg.LLM.Model, domain.NowUtcIsoSeconds())
 		if result.Error != nil {
 			return result.Error
 		}
@@ -202,33 +244,37 @@ func startSyncJob(gdb *gorm.DB, retry bool) (string, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	activeMu.Lock()
-	active = &activeHandle{runID: runID, cancel: cancel, done: done}
-	activeMu.Unlock()
+	r.activeMu.Lock()
+	r.active = &activeHandle{runID: runID, cancel: cancel, done: done}
+	r.activeMu.Unlock()
 
 	started = true
 	go func() {
 		defer func() {
 			cancel()
-			activeMu.Lock()
-			if active != nil && active.runID == runID {
-				active = nil
+			r.activeMu.Lock()
+			if r.active != nil && r.active.runID == runID {
+				r.active = nil
 			}
-			activeMu.Unlock()
+			r.activeMu.Unlock()
 			release()
 			close(done)
 		}()
 		if retry {
 			runRetryJob(ctx, gdb, runID, cfg)
 		} else {
-			runFullSyncJob(ctx, gdb, runID, cfg)
+			r.runFullSyncJob(ctx, gdb, runID, cfg)
 		}
 	}()
 	return runID, nil
 }
 
 func CancelSync(gdb *gorm.DB) bool {
-	h := getActive()
+	return defaultRunner.CancelSync(gdb)
+}
+
+func (r *Runner) CancelSync(gdb *gorm.DB) bool {
+	h := r.getActive()
 	if h != nil {
 		h.cancel()
 		select {
@@ -251,6 +297,10 @@ func CancelSync(gdb *gorm.DB) bool {
 }
 
 func DismissPendingQueue(gdb *gorm.DB) (int64, error) {
+	return defaultRunner.DismissPendingQueue(gdb)
+}
+
+func (r *Runner) DismissPendingQueue(gdb *gorm.DB) (int64, error) {
 	release, err := db.TryLockSync(gdb)
 	if err != nil {
 		return 0, err
@@ -259,7 +309,7 @@ func DismissPendingQueue(gdb *gorm.DB) (int64, error) {
 		return 0, errAlreadySyncing
 	}
 	defer release()
-	if err := assertNotSyncing(gdb); err != nil {
+	if err := r.assertNotSyncing(gdb); err != nil {
 		return 0, err
 	}
 	res := gdb.Model(&db.RawEmail{}).
@@ -269,12 +319,7 @@ func DismissPendingQueue(gdb *gorm.DB) (int64, error) {
 }
 
 func runRetryJob(runCtx context.Context, gdb *gorm.DB, runID string, cfg *validatedConfig) {
-	llmClient, err := llm.NewClient(cfg.LlmBaseURL, time.Duration(cfg.LlmTimeoutMs)*time.Millisecond)
-	if err != nil {
-		finalizeWithError(gdb, runID, runCtx, err)
-		return
-	}
-	if err := llmClient.Preflight(runCtx, cfg.LlmModel); err != nil {
+	if err := cfg.LLM.Preflight(runCtx); err != nil {
 		finalizeWithError(gdb, runID, runCtx, err)
 		return
 	}
@@ -287,7 +332,7 @@ func runRetryJob(runCtx context.Context, gdb *gorm.DB, runID string, cfg *valida
 
 	closedDone := make(chan struct{})
 	close(closedDone)
-	runtimeErr := runExtractionWorker(runCtx, gdb, runID, cfg, llmClient, nil, closedDone, nil)
+	runtimeErr := runExtractionWorker(runCtx, gdb, runID, cfg, nil, closedDone, nil)
 	if runCtx.Err() != nil {
 		finalizeCancelled(gdb, runID)
 		return
@@ -299,13 +344,8 @@ func runRetryJob(runCtx context.Context, gdb *gorm.DB, runID string, cfg *valida
 	finalizeCompleted(gdb, runID)
 }
 
-func runFullSyncJob(runCtx context.Context, gdb *gorm.DB, runID string, cfg *validatedConfig) {
-	llmClient, err := llm.NewClient(cfg.LlmBaseURL, time.Duration(cfg.LlmTimeoutMs)*time.Millisecond)
-	if err != nil {
-		finalizeWithError(gdb, runID, runCtx, err)
-		return
-	}
-	if err := llmClient.Preflight(runCtx, cfg.LlmModel); err != nil {
+func (r *Runner) runFullSyncJob(runCtx context.Context, gdb *gorm.DB, runID string, cfg *validatedConfig) {
+	if err := cfg.LLM.Preflight(runCtx); err != nil {
 		finalizeWithError(gdb, runID, runCtx, err)
 		return
 	}
@@ -332,7 +372,7 @@ func runFullSyncJob(runCtx context.Context, gdb *gorm.DB, runID string, cfg *val
 	go func() {
 		defer wg.Done()
 		defer close(fetchDoneCh)
-		fetchErr = runFetchWorker(fetchCtx, gdb, runID, cfg, notifyCh)
+		fetchErr = r.runFetchWorker(fetchCtx, gdb, runID, cfg, notifyCh)
 		if fetchCtx.Err() == nil && fetchErr == nil {
 			gdb.Exec(`UPDATE sync_runs SET phase = 'extracting' WHERE id = ? AND status = 'running' AND phase = 'syncing'`, runID)
 		}
@@ -341,7 +381,7 @@ func runFullSyncJob(runCtx context.Context, gdb *gorm.DB, runID string, cfg *val
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		extractRuntimeErr = runExtractionWorker(runCtx, gdb, runID, cfg, llmClient, notifyCh, fetchDoneCh, cancelFetch)
+		extractRuntimeErr = runExtractionWorker(runCtx, gdb, runID, cfg, notifyCh, fetchDoneCh, cancelFetch)
 	}()
 
 	wg.Wait()
@@ -361,7 +401,7 @@ func runFullSyncJob(runCtx context.Context, gdb *gorm.DB, runID string, cfg *val
 	finalizeCompleted(gdb, runID)
 }
 
-func runFetchWorker(ctx context.Context, gdb *gorm.DB, runID string, cfg *validatedConfig, notifyCh chan<- struct{}) error {
+func (r *Runner) runFetchWorker(ctx context.Context, gdb *gorm.DB, runID string, cfg *validatedConfig, notifyCh chan<- struct{}) error {
 	var senders []db.Sender
 	if err := gdb.Where("enabled = 1").Order("email ASC").Find(&senders).Error; err != nil {
 		return err
@@ -446,7 +486,7 @@ func runFetchWorker(ctx context.Context, gdb *gorm.DB, runID string, cfg *valida
 			}
 		}
 
-		accessToken, err := getValidAccessTokenFn(ctx, gdb, false)
+		accessToken, err := r.gmail.GetValidAccessToken(ctx, gdb, false)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -462,14 +502,14 @@ func runFetchWorker(ctx context.Context, gdb *gorm.DB, runID string, cfg *valida
 			MaxMessages:     remainingBudget,
 			OnMessage:       persistMessage,
 		}
-		result, err := fetchSenderMessagesFn(ctx, fetchParams)
+		result, err := r.gmail.FetchSenderMessages(ctx, fetchParams)
 		if persistErr != nil {
 			return persistErr
 		}
 		var unauth gmail.UnauthorizedError
 		retried := errors.As(err, &unauth)
 		if retried {
-			accessToken, err = getValidAccessTokenFn(ctx, gdb, true)
+			accessToken, err = r.gmail.GetValidAccessToken(ctx, gdb, true)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil
@@ -477,7 +517,7 @@ func runFetchWorker(ctx context.Context, gdb *gorm.DB, runID string, cfg *valida
 				return err
 			}
 			fetchParams.AccessToken = accessToken
-			result, err = fetchSenderMessagesFn(ctx, fetchParams)
+			result, err = r.gmail.FetchSenderMessages(ctx, fetchParams)
 			if persistErr != nil {
 				return persistErr
 			}
@@ -487,7 +527,7 @@ func runFetchWorker(ctx context.Context, gdb *gorm.DB, runID string, cfg *valida
 				return nil
 			}
 			if retried && errors.As(err, &unauth) {
-				if err := gmail.MarkAccessTokenExpired(gdb, accessToken); err != nil {
+				if err := r.gmail.MarkAccessTokenExpired(gdb, accessToken); err != nil {
 					return err
 				}
 				return &gmail.AuthExpiredError{Message: "Gmail authorization expired or was revoked. Reconnect Gmail in Settings."}
@@ -562,7 +602,6 @@ func runExtractionWorker(
 	gdb *gorm.DB,
 	runID string,
 	cfg *validatedConfig,
-	llmClient *llm.Client,
 	notifyCh <-chan struct{},
 	fetchDoneCh <-chan struct{},
 	cancelFetch context.CancelFunc,
@@ -603,7 +642,7 @@ func runExtractionWorker(
 		}
 
 		input := screened.Screened.ExtractionInput(gdb, prompt)
-		extracted, err := llmClient.ExtractTransaction(runCtx, cfg.LlmModel, input)
+		extracted, err := cfg.LLM.ExtractTransaction(runCtx, input)
 		if runCtx.Err() != nil {
 			return nil
 		}
@@ -621,7 +660,7 @@ func runExtractionWorker(
 		var admission domain.AdmissionResult
 		txErr := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
 			var admitErr error
-			admission, admitErr = domain.AdmitLLMExtraction(tx, screened.Screened, *extracted, cfg.LlmModel)
+			admission, admitErr = domain.AdmitLLMExtraction(tx, screened.Screened, *extracted, cfg.LLM.Model)
 			if admitErr != nil {
 				return admitErr
 			}

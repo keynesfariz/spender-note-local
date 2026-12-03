@@ -3,7 +3,6 @@ package route
 import (
 	"net/http"
 
-	"portspendernote/internal/db"
 	"portspendernote/internal/domain"
 	"portspendernote/internal/httpx"
 )
@@ -17,14 +16,13 @@ func POST(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
-	result, err := domain.ApplyTransfers(gdb.WithContext(r.Context()), input)
+	result, err := domain.ApplyTransfers(gdb, input)
 	if err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, result)

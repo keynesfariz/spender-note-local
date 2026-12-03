@@ -85,9 +85,15 @@ export interface TransactionInspectorSource {
   received_at_utc: string
 }
 
+export interface TransactionInspectorNeighbors {
+  previous_id: string | null
+  next_id: string | null
+}
+
 export interface TransactionInspectorView {
   transaction: TransactionListItem
   sources: TransactionInspectorSource[]
+  neighbors?: TransactionInspectorNeighbors | null
 }
 
 export interface TransactionSourceBody {

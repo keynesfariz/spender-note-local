@@ -24,9 +24,3 @@ func NormalizeCurrencyCode(currency string) (string, error) {
 	}
 	return code, nil
 }
-
-type ValidationError struct {
-	Message string
-}
-
-func (e *ValidationError) Error() string { return e.Message }

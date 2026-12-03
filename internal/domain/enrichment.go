@@ -3,13 +3,11 @@ package domain
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
 	"portspendernote/internal/llm"
 )
 
@@ -239,31 +237,9 @@ func EnrichTransactionsFromSources(gdb *gorm.DB, ctx context.Context, transactio
 		return nil, &ValidationError{Message: "One or more selected transactions no longer exist."}
 	}
 
-	var settings db.AppSetting
-	if err := gdb.First(&settings, 1).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, &ValidationError{Message: "Application settings row is missing."}
-		}
-		return nil, err
-	}
-	if settings.LlmModel == nil || strings.TrimSpace(*settings.LlmModel) == "" {
-		return nil, &ValidationError{Message: "Select a model from your local LLM server in Settings before using Magic enrichment."}
-	}
-
-	client, err := llm.NewClient(settings.LlmBaseURL, time.Duration(settings.LlmTimeoutMs)*time.Millisecond)
+	rt, err := LoadLLMRuntime(gdb, "Select a model from your local LLM server in Settings before using Magic enrichment.", nil)
 	if err != nil {
-		return nil, &ValidationError{Message: err.Error()}
-	}
-
-	userTimezone := "UTC"
-	if settings.Timezone != nil && strings.TrimSpace(*settings.Timezone) != "" && !strings.EqualFold(strings.TrimSpace(*settings.Timezone), "Local") {
-		userTimezone = strings.TrimSpace(*settings.Timezone)
-	}
-	var countryRules []string
-	if settings.CountryCode != nil && strings.TrimSpace(*settings.CountryCode) != "" {
-		if pack := FindCountryPackByCode(*settings.CountryCode); pack != nil {
-			countryRules = pack.LlmPromptRules
-		}
+		return nil, err
 	}
 
 	var sourceRows []enrichSourceRow
@@ -349,13 +325,13 @@ func EnrichTransactionsFromSources(gdb *gorm.DB, ctx context.Context, transactio
 		return nil, err
 	}
 
-	llmResult, err := client.EnrichTransaction(ctx, strings.TrimSpace(*settings.LlmModel), llm.EnrichInput{
+	llmResult, err := rt.EnrichTransaction(ctx, llm.EnrichInput{
 		Emails:             promptEmails,
 		Transactions:       txContexts,
-		UserCountry:        settings.CountryCode,
-		CountryPromptRules: countryRules,
-		UserTimezone:       userTimezone,
-		UserCurrency:       settings.Currency,
+		UserCountry:        rt.CountryCode,
+		CountryPromptRules: rt.CountryRules,
+		UserTimezone:       rt.Timezone,
+		UserCurrency:       rt.Currency,
 		Categories:         categories,
 		Tags:               existingTagNames,
 		RemarkExamples:     examples,
@@ -364,7 +340,7 @@ func EnrichTransactionsFromSources(gdb *gorm.DB, ctx context.Context, transactio
 		return nil, err
 	}
 
-	occurredAtUtc := resolveEarliestCardChargeUtc(sourceRows, effectiveRoles, userTimezone)
+	occurredAtUtc := resolveEarliestCardChargeUtc(sourceRows, effectiveRoles, rt.Timezone)
 	if occurredAtUtc == nil {
 		occurredAtUtc = llmResult.OccurredAtUtc
 	}

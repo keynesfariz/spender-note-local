@@ -1,6 +1,10 @@
 package domain
 
-import "gorm.io/gorm"
+import (
+	"strings"
+
+	"gorm.io/gorm"
+)
 
 type TransactionInspectorSource struct {
 	ID            string `json:"id"`
@@ -12,16 +16,22 @@ type TransactionInspectorSource struct {
 	ReceivedAtUtc string `gorm:"column:received_at_utc" json:"received_at_utc"`
 }
 
+type TransactionInspectorNeighbors struct {
+	PreviousID *string `json:"previous_id"`
+	NextID     *string `json:"next_id"`
+}
+
 type TransactionInspectorView struct {
-	Transaction TransactionListItem          `json:"transaction"`
-	Sources     []TransactionInspectorSource `json:"sources"`
+	Transaction TransactionListItem            `json:"transaction"`
+	Sources     []TransactionInspectorSource   `json:"sources"`
+	Neighbors   *TransactionInspectorNeighbors `json:"neighbors,omitempty"`
 }
 
 type TransactionSourceBody struct {
 	CleanedText string `json:"cleaned_text"`
 }
 
-func GetTransactionInspector(gdb *gorm.DB, id string) (*TransactionInspectorView, error) {
+func GetTransactionInspector(gdb *gorm.DB, id string, scope *ListTransactionsParams) (*TransactionInspectorView, error) {
 	sources := []TransactionInspectorSource{}
 	if err := gdb.Raw(`
 		SELECT ts.id, ts.email_id, ts.role, ts.match_state, re.from_address, re.subject, re.received_at_utc
@@ -39,7 +49,72 @@ func GetTransactionInspector(gdb *gorm.DB, id string) (*TransactionInspectorView
 	if err != nil {
 		return nil, err
 	}
-	return &TransactionInspectorView{Transaction: *item, Sources: sources}, nil
+
+	var neighbors *TransactionInspectorNeighbors
+	if scope != nil {
+		neighbors, err = resolveTransactionNeighbors(gdb, *item, *scope)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &TransactionInspectorView{
+		Transaction: *item,
+		Sources:     sources,
+		Neighbors:   neighbors,
+	}, nil
+}
+
+func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scope ListTransactionsParams) (*TransactionInspectorNeighbors, error) {
+	tz := "UTC"
+	if tzPtr, _, err := getLocaleConfig(gdb); err != nil {
+		return nil, err
+	} else if tzPtr != nil && strings.TrimSpace(*tzPtr) != "" {
+		tz = strings.TrimSpace(*tzPtr)
+	}
+
+	_, _, conds, args, err := buildTransactionFilterClause(scope, tz)
+	if err != nil {
+		return nil, err
+	}
+
+	queryNeighbor := func(op, dir string) (*string, error) {
+		qConds := append(append([]string{}, conds...),
+			`(t.occurred_at_utc `+op+` ? OR (t.occurred_at_utc = ? AND t.created_at_utc `+op+` ?) OR (t.occurred_at_utc = ? AND t.created_at_utc = ? AND t.id `+op+` ?))`,
+		)
+		qArgs := append(append([]any{}, args...),
+			current.OccurredAtUtc,
+			current.OccurredAtUtc, current.CreatedAtUtc,
+			current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
+		)
+		var rows []struct {
+			ID string `gorm:"column:id"`
+		}
+		if err := gdb.Raw(
+			`SELECT t.id FROM transactions t WHERE `+strings.Join(qConds, " AND ")+` ORDER BY t.occurred_at_utc `+dir+`, t.created_at_utc `+dir+`, t.id `+dir+` LIMIT 1`,
+			qArgs...,
+		).Scan(&rows).Error; err != nil {
+			return nil, err
+		}
+		if len(rows) == 0 {
+			return nil, nil
+		}
+		id := rows[0].ID
+		return &id, nil
+	}
+
+	prevID, err := queryNeighbor(">", "ASC")
+	if err != nil {
+		return nil, err
+	}
+	nextID, err := queryNeighbor("<", "DESC")
+	if err != nil {
+		return nil, err
+	}
+	return &TransactionInspectorNeighbors{
+		PreviousID: prevID,
+		NextID:     nextID,
+	}, nil
 }
 
 func GetTransactionSourceBody(gdb *gorm.DB, transactionID, emailID string) (*TransactionSourceBody, error) {

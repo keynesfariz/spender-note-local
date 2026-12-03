@@ -21,7 +21,7 @@ func TestTransactionInspector_DefersContentAndChecksCurrentMembership(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	manualInspector, err := GetTransactionInspector(gdb, manual.ID)
+	manualInspector, err := GetTransactionInspector(gdb, manual.ID, nil)
 	if err != nil || manualInspector.Transaction.SourceCount != 0 ||
 		manualInspector.Sources == nil || len(manualInspector.Sources) != 0 {
 		t.Fatalf("manual inspector = %#v, %v; want no sources", manualInspector, err)
@@ -58,7 +58,7 @@ func TestTransactionInspector_DefersContentAndChecksCurrentMembership(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	inspector, err := GetTransactionInspector(gdb, combined.ID)
+	inspector, err := GetTransactionInspector(gdb, combined.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,5 +89,83 @@ func TestTransactionInspector_DefersContentAndChecksCurrentMembership(t *testing
 	}
 	if body, err := GetTransactionSourceBody(gdb, newID, "later"); err != nil || body.CleanedText != "Paid merchant" {
 		t.Fatalf("reattached source body = %#v, %v", body, err)
+	}
+}
+
+func TestGetTransactionInspector_ResolvesScopedNeighborsInCanonicalOrder(t *testing.T) {
+	gdb := openDomainTestDB(t)
+
+	seed := []db.Transaction{
+		{
+			ID: "tx-1", SourceType: "manual", Kind: "expense", AmountMinor: 10000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-03T10:00:00Z", Remark: "Coffee", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-03T10:00:00Z", UpdatedAtUtc: "2026-12-03T10:00:00Z",
+		},
+		{
+			ID: "tx-2", SourceType: "manual", Kind: "expense", AmountMinor: 20000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-02T10:00:00Z", Remark: "Lunch B", CategoryID: "cat-food",
+			Reviewed: 1, CreatedAtUtc: "2026-12-02T10:05:00Z", UpdatedAtUtc: "2026-12-02T10:05:00Z",
+		},
+		{
+			ID: "tx-3", SourceType: "manual", Kind: "expense", AmountMinor: 30000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-02T10:00:00Z", Remark: "Lunch A", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-02T10:00:00Z", UpdatedAtUtc: "2026-12-02T10:00:00Z",
+		},
+		{
+			ID: "tx-4", SourceType: "manual", Kind: "expense", AmountMinor: 40000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-01T10:00:00Z", Remark: "Dinner", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-01T10:00:00Z", UpdatedAtUtc: "2026-12-01T10:00:00Z",
+		},
+	}
+	for _, tx := range seed {
+		if err := gdb.Create(&tx).Error; err != nil {
+			t.Fatalf("seed %s: %v", tx.ID, err)
+		}
+	}
+
+	noScope, err := GetTransactionInspector(gdb, "tx-2", nil)
+	if err != nil {
+		t.Fatalf("GetTransactionInspector(nil): %v", err)
+	}
+	if noScope.Neighbors != nil {
+		t.Fatalf("expected nil Neighbors when scope is nil, got %+v", noScope.Neighbors)
+	}
+
+	mid, err := GetTransactionInspector(gdb, "tx-2", &ListTransactionsParams{})
+	if err != nil {
+		t.Fatalf("GetTransactionInspector(tx-2): %v", err)
+	}
+	if mid.Neighbors == nil || mid.Neighbors.PreviousID == nil || *mid.Neighbors.PreviousID != "tx-1" {
+		t.Fatalf("tx-2 PreviousID=%v, want tx-1", mid.Neighbors)
+	}
+	if mid.Neighbors.NextID == nil || *mid.Neighbors.NextID != "tx-3" {
+		t.Fatalf("tx-2 NextID=%v, want tx-3", mid.Neighbors)
+	}
+
+	first, err := GetTransactionInspector(gdb, "tx-1", &ListTransactionsParams{})
+	if err != nil {
+		t.Fatalf("GetTransactionInspector(tx-1): %v", err)
+	}
+	if first.Neighbors.PreviousID != nil || first.Neighbors.NextID == nil || *first.Neighbors.NextID != "tx-2" {
+		t.Fatalf("tx-1 neighbors=%+v, want prev=nil next=tx-2", first.Neighbors)
+	}
+
+	last, err := GetTransactionInspector(gdb, "tx-4", &ListTransactionsParams{})
+	if err != nil {
+		t.Fatalf("GetTransactionInspector(tx-4): %v", err)
+	}
+	if last.Neighbors.PreviousID == nil || *last.Neighbors.PreviousID != "tx-3" || last.Neighbors.NextID != nil {
+		t.Fatalf("tx-4 neighbors=%+v, want prev=tx-3 next=nil", last.Neighbors)
+	}
+
+	unreviewed, err := GetTransactionInspector(gdb, "tx-2", &ListTransactionsParams{UnreviewedOnly: true})
+	if err != nil {
+		t.Fatalf("GetTransactionInspector(unreviewed): %v", err)
+	}
+	if unreviewed.Neighbors.PreviousID == nil || *unreviewed.Neighbors.PreviousID != "tx-1" {
+		t.Fatalf("unreviewed PreviousID=%+v, want tx-1", unreviewed.Neighbors)
+	}
+	if unreviewed.Neighbors.NextID == nil || *unreviewed.Neighbors.NextID != "tx-3" {
+		t.Fatalf("unreviewed NextID=%+v, want tx-3", unreviewed.Neighbors)
 	}
 }

@@ -3,15 +3,13 @@ package route
 import (
 	"net/http"
 
-	"portspendernote/internal/db"
 	"portspendernote/internal/domain"
 	"portspendernote/internal/httpx"
 )
 
 func PATCH(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	var input domain.UpdateTagInput
@@ -21,20 +19,19 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 	}
 	tag, err := domain.UpdateTag(gdb, r.PathValue("id"), input)
 	if err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, tag)
 }
 
 func DELETE(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	if err := domain.DeleteTag(gdb, r.PathValue("id")); err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})

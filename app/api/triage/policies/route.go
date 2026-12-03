@@ -3,15 +3,13 @@ package route
 import (
 	"net/http"
 
-	"portspendernote/internal/db"
 	"portspendernote/internal/domain"
 	"portspendernote/internal/httpx"
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 
@@ -21,7 +19,7 @@ func GET(w http.ResponseWriter, r *http.Request) {
 		Search:      q.Get("search"),
 	})
 	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteDomainError(w, err)
 		return
 	}
 

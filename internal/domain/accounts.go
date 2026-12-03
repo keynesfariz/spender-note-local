@@ -305,16 +305,14 @@ func UpdateAccount(gdb *gorm.DB, id string, patch UpdateAccountInput) (*AccountS
 			return fmt.Errorf("Invalid account type: %s", nextType)
 		}
 
-		bal, err := computeAccountBalance(tx, current)
-		if err != nil {
-			return err
-		}
-		locked, err := isAccountTypeLocked(tx, current, bal.LatestReconciliation != nil)
-		if err != nil {
-			return err
-		}
-		if nextType != current.Type && locked {
-			return errors.New("Account type cannot be changed after transactions or reconciliations exist.")
+		if nextType != current.Type {
+			currentSummary, err := buildAccountSummary(tx, current, nil)
+			if err != nil {
+				return err
+			}
+			if currentSummary.TypeLocked {
+				return errors.New("Account type cannot be changed after transactions or reconciliations exist.")
+			}
 		}
 
 		initBal := current.InitialBalanceMinor
@@ -342,6 +340,7 @@ func UpdateAccount(gdb *gorm.DB, id string, patch UpdateAccountInput) (*AccountS
 		} else if nextType != "credit_card" {
 			statementDay = nil
 		}
+		var err error
 		statementDay, err = validateStatementDay(nextType, statementDay)
 		if err != nil {
 			return err

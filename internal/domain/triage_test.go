@@ -357,7 +357,7 @@ func TestUndoTriageVerdict_ProtectsDefaultAccountAndIgnoreRecoveryConflicts(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PromoteIgnoredEmail(gdb, context.Background(), "prov-ghost"); err != nil {
+	if _, err := PromoteIgnoredEmail(gdb, context.Background(), "prov-ghost", nil); err != nil {
 		t.Fatal(err)
 	}
 	_, ignoreUndoErr := UndoTriageVerdict(gdb, TriageUndoInput{UndoPayload: ignoreVerdict.UndoPayload})
@@ -426,7 +426,7 @@ func TestSettingsPolicyRecoveryAndDeletionIndependence(t *testing.T) {
 		"llm_model":    "qwen2.5",
 	}).Error
 
-	promRes, err := PromoteIgnoredEmail(gdb, context.Background(), "vouch-pre")
+	promRes, err := PromoteIgnoredEmail(gdb, context.Background(), "vouch-pre", nil)
 	if err != nil {
 		t.Fatalf("PromoteIgnoredEmail pre-LLM: %v", err)
 	}
@@ -437,7 +437,7 @@ func TestSettingsPolicyRecoveryAndDeletionIndependence(t *testing.T) {
 		t.Fatalf("expected 1 LLM call for pre-LLM promote, got %d", llmCalls.Load())
 	}
 
-	_, dupErr := PromoteIgnoredEmail(gdb, context.Background(), "vouch-pre")
+	_, dupErr := PromoteIgnoredEmail(gdb, context.Background(), "vouch-pre", nil)
 	var ce *ConflictError
 	if !errors.As(dupErr, &ce) {
 		t.Fatalf("expected ConflictError on duplicate promote, got %T: %v", dupErr, dupErr)
@@ -461,7 +461,7 @@ func TestSettingsPolicyRecoveryAndDeletionIndependence(t *testing.T) {
 	_ = gdb.Exec(`INSERT INTO email_extractions (id, email_id, email_kind, extraction_model, raw_llm_json, triage_signature_key, triage_subject_pattern, triage_body_cue, triage_state) VALUES ('ext-pre-zero', 'pre-zero', 'non_transaction', 'policy:ignore', '{}', ?, ?, '', 'ignored')`, sigPre.SignatureKey, sigPre.SubjectPattern).Error
 
 	forceNullAmount.Store(true)
-	_, zeroErr := PromoteIgnoredEmail(gdb, context.Background(), "pre-zero")
+	_, zeroErr := PromoteIgnoredEmail(gdb, context.Background(), "pre-zero", nil)
 	var ue *UnprocessableError
 	if !errors.As(zeroErr, &ue) {
 		t.Fatalf("expected UnprocessableError when LLM finds no positive amount, got %T: %v", zeroErr, zeroErr)

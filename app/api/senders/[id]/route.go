@@ -4,15 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"portspendernote/internal/db"
 	"portspendernote/internal/domain"
 	"portspendernote/internal/httpx"
 )
 
 func PATCH(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	id := r.PathValue("id")
@@ -57,21 +55,20 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 
 	sender, err := domain.UpdateSender(gdb, id, patch)
 	if err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, sender)
 }
 
 func DELETE(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	id := r.PathValue("id")
 	if err := domain.DeleteSender(gdb, id); err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})

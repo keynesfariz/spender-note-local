@@ -494,6 +494,73 @@ type PaginatedTransactionsResponse struct {
 	TotalGhostCount        int64                 `json:"totalGhostCount"`
 }
 
+func buildTransactionFilterClause(params ListTransactionsParams, tz string) (rangeConds []string, rangeArgs []any, conds []string, args []any, err error) {
+	if strings.TrimSpace(params.StartDate) != "" || strings.TrimSpace(params.EndDate) != "" {
+		startUtc, endUtc, err := GetDateRangeUtcBounds(params.StartDate, params.EndDate, tz)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		rangeConds = append(rangeConds, "t.occurred_at_utc >= ? AND t.occurred_at_utc < ?")
+		rangeArgs = append(rangeArgs, startUtc, endUtc)
+	} else if strings.TrimSpace(params.Month) != "" {
+		startUtc, endUtc, err := GetMonthUtcBounds(params.Month, tz)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		rangeConds = append(rangeConds, "t.occurred_at_utc >= ? AND t.occurred_at_utc < ?")
+		rangeArgs = append(rangeArgs, startUtc, endUtc)
+	}
+
+	conds = append([]string{}, rangeConds...)
+	args = append([]any{}, rangeArgs...)
+
+	taxonomyConds, taxonomyArgs := transactionTaxonomyFilters(params.Category, params.Tag)
+	conds = append(conds, taxonomyConds...)
+	args = append(args, taxonomyArgs...)
+	if params.Kind != "" {
+		switch params.Kind {
+		case "expense", "income", "transfer":
+			conds = append(conds, "t.kind = ?")
+			args = append(args, params.Kind)
+		default:
+			return nil, nil, nil, nil, errors.New("Invalid transaction kind.")
+		}
+	}
+	if src := strings.TrimSpace(params.SourceType); src != "" && src != "all" {
+		switch src {
+		case "gmail", "manual":
+			conds = append(conds, "t.source_type = ?")
+			args = append(args, src)
+		default:
+			return nil, nil, nil, nil, errors.New("Invalid transaction source.")
+		}
+	}
+	if destinationType := strings.TrimSpace(params.DestinationAccountType); destinationType != "" {
+		if destinationType != "credit_card" {
+			return nil, nil, nil, nil, errors.New("Invalid destination account type.")
+		}
+		conds = append(conds, "EXISTS (SELECT 1 FROM accounts WHERE accounts.id = t.destination_account_id AND accounts.type = ?)")
+		args = append(args, destinationType)
+	}
+	if params.AccountID != "" && params.AccountID != "all" {
+		if params.AccountID == "unassigned" {
+			conds = append(conds, "t.account_id IS NULL")
+		} else {
+			conds = append(conds, "(t.account_id = ? OR t.destination_account_id = ?)")
+			args = append(args, params.AccountID, params.AccountID)
+		}
+	}
+	if q := strings.TrimSpace(params.Search); q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		conds = append(conds, "(LOWER(t.remark) LIKE ? OR LOWER(COALESCE(t.note, '')) LIKE ?)")
+		args = append(args, like, like)
+	}
+	if params.UnreviewedOnly {
+		conds = append(conds, "t.reviewed = 0")
+	}
+	return rangeConds, rangeArgs, conds, args, nil
+}
+
 func ListTransactions(gdb *gorm.DB, params ListTransactionsParams) (*PaginatedTransactionsResponse, error) {
 	return listTransactionsAt(gdb, params, time.Now())
 }
@@ -551,71 +618,9 @@ func listTransactionsAt(gdb *gorm.DB, params ListTransactionsParams, now time.Ti
 		}
 	}
 
-	var rangeConds []string
-	var rangeArgs []any
-
-	if strings.TrimSpace(params.StartDate) != "" || strings.TrimSpace(params.EndDate) != "" {
-		startUtc, endUtc, err := GetDateRangeUtcBounds(params.StartDate, params.EndDate, tz)
-		if err != nil {
-			return nil, err
-		}
-		rangeConds = append(rangeConds, "t.occurred_at_utc >= ? AND t.occurred_at_utc < ?")
-		rangeArgs = append(rangeArgs, startUtc, endUtc)
-	} else if strings.TrimSpace(params.Month) != "" {
-		startUtc, endUtc, err := GetMonthUtcBounds(params.Month, tz)
-		if err != nil {
-			return nil, err
-		}
-		rangeConds = append(rangeConds, "t.occurred_at_utc >= ? AND t.occurred_at_utc < ?")
-		rangeArgs = append(rangeArgs, startUtc, endUtc)
-	}
-
-	conds := append([]string{}, rangeConds...)
-	args := append([]any{}, rangeArgs...)
-
-	taxonomyConds, taxonomyArgs := transactionTaxonomyFilters(params.Category, params.Tag)
-	conds = append(conds, taxonomyConds...)
-	args = append(args, taxonomyArgs...)
-	if params.Kind != "" {
-		switch params.Kind {
-		case "expense", "income", "transfer":
-			conds = append(conds, "t.kind = ?")
-			args = append(args, params.Kind)
-		default:
-			return nil, errors.New("Invalid transaction kind.")
-		}
-	}
-	if src := strings.TrimSpace(params.SourceType); src != "" && src != "all" {
-		switch src {
-		case "gmail", "manual":
-			conds = append(conds, "t.source_type = ?")
-			args = append(args, src)
-		default:
-			return nil, errors.New("Invalid transaction source.")
-		}
-	}
-	if destinationType := strings.TrimSpace(params.DestinationAccountType); destinationType != "" {
-		if destinationType != "credit_card" {
-			return nil, errors.New("Invalid destination account type.")
-		}
-		conds = append(conds, "EXISTS (SELECT 1 FROM accounts WHERE accounts.id = t.destination_account_id AND accounts.type = ?)")
-		args = append(args, destinationType)
-	}
-	if params.AccountID != "" && params.AccountID != "all" {
-		if params.AccountID == "unassigned" {
-			conds = append(conds, "t.account_id IS NULL")
-		} else {
-			conds = append(conds, "(t.account_id = ? OR t.destination_account_id = ?)")
-			args = append(args, params.AccountID, params.AccountID)
-		}
-	}
-	if q := strings.TrimSpace(params.Search); q != "" {
-		like := "%" + strings.ToLower(q) + "%"
-		conds = append(conds, "(LOWER(t.remark) LIKE ? OR LOWER(COALESCE(t.note, '')) LIKE ?)")
-		args = append(args, like, like)
-	}
-	if params.UnreviewedOnly {
-		conds = append(conds, "t.reviewed = 0")
+	rangeConds, rangeArgs, conds, args, err := buildTransactionFilterClause(params, tz)
+	if err != nil {
+		return nil, err
 	}
 
 	rangeWhere := ""

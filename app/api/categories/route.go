@@ -3,29 +3,26 @@ package route
 import (
 	"net/http"
 
-	"portspendernote/internal/db"
 	"portspendernote/internal/domain"
 	"portspendernote/internal/httpx"
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	categories, err := domain.ListCategories(gdb)
 	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteDomainError(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, categories)
 }
 
 func POST(w http.ResponseWriter, r *http.Request) {
-	gdb, err := db.GetDB()
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	gdb, ok := httpx.WithDB(w, r)
+	if !ok {
 		return
 	}
 	var input domain.CreateCategoryInput
@@ -35,7 +32,7 @@ func POST(w http.ResponseWriter, r *http.Request) {
 	}
 	category, err := domain.CreateCategory(gdb, input)
 	if err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, category)

@@ -21,10 +21,12 @@ In PortSpenderNote, `next.config.ts` enables `experimental: { goRoutes: true }`,
 When verifying Go changes across the repository, two standard Go CLI invocation patterns fail:
 
 1. **Root wildcard expansion (`go test ./...` or `go vet ./...`):**
+
    ```text
    malformed import path "portspendernote/app/api/accounts/[id]": invalid char '['
    FAIL	portspendernote/app/api/accounts/[id] [setup failed]
    ```
+
    The Go toolchain (`cmd/go`) expands `./...` across every directory containing `.go` files (including `app/api/` and vendored `node_modules/` packages) and validates each directory's module-relative import path. Because square brackets (`[` and `]`) are illegal in Go import paths, every bracketed route directory fails package setup (`[setup failed]`) and causes the overall command to fail.
 
 2. **Multi-directory file list (`go vet app/api/categories/route.go 'app/api/categories/[id]/route.go'`):**
@@ -37,12 +39,14 @@ When verifying Go changes across the repository, two standard Go CLI invocation 
 
 1. **Scope `./...` to standard Go package trees (`internal/` and `cmd/`):**
    Run unit and integration tests against the non-App-Router Go package trees explicitly:
+
    ```bash
    go test -count=1 ./internal/... ./cmd/...
    ```
 
 2. **Run `go vet` one route file per invocation:**
    Pass one `route.go` file path per `go vet` call across `app/api/`:
+
    ```bash
    while IFS= read -r f; do
      go vet "$f" || exit 1
@@ -54,7 +58,7 @@ When verifying Go changes across the repository, two standard Go CLI invocation 
 
 ## Why This Matters
 
-Every `route.go` handler under `app/api/` declares `package main` and serves as its own standalone entry point for Next.js `goRoutes`, rather than a shared Go library package. Because `go.mod` (`module portspendernote`) sits at the repository root, `cmd/go` discovers all `app/api/**/[id]/**/route.go` directories whenever `./...` is expanded from root. Scoping `go test` to `./internal/... ./cmd/...` and vetting each `route.go` file individually avoids bracketed-import-path failures while covering every package and handler.
+Every `route.go` handler under `app/api/` declares `package route` and serves as its own standalone entry point for Next.js `goRoutes`, rather than a shared Go library package. Because `go.mod` (`module portspendernote`) sits at the repository root, `cmd/go` discovers all `app/api/**/[id]/**/route.go` directories whenever `./...` is expanded from root. Scoping `go test` to `./internal/... ./cmd/...` and vetting each `route.go` file individually avoids bracketed-import-path failures while covering every package and handler.
 
 ## When to Apply
 

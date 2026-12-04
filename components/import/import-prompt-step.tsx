@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { useShallow } from "zustand/react/shallow"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -62,21 +63,30 @@ export function ImportPromptStep({
   tagNames: string[]
   canAdvanceStep1: boolean
 }) {
-  const setStep = useManualImportStore((s) => s.setStep)
-  const setSelectedAccountId = useManualImportStore(
-    (s) => s.setSelectedAccountId
-  )
-  const customInstructions = useManualImportStore((s) => s.customInstructions)
-  const setCustomInstructions = useManualImportStore(
-    (s) => s.setCustomInstructions
-  )
-  const hasCopiedPrompt = useManualImportStore((s) => s.hasCopiedPrompt)
-  const setHasCopiedPrompt = useManualImportStore((s) => s.setHasCopiedPrompt)
-  const copyError = useManualImportStore((s) => s.copyError)
-  const setCopyError = useManualImportStore((s) => s.setCopyError)
-  const promptExpanded = useManualImportStore((s) => s.promptExpanded)
-  const togglePromptExpanded = useManualImportStore(
-    (s) => s.togglePromptExpanded
+  const {
+    setStep,
+    setSelectedAccountId,
+    customInstructions,
+    setCustomInstructions,
+    hasCopiedPrompt,
+    setHasCopiedPrompt,
+    copyError,
+    setCopyError,
+    promptExpanded,
+    togglePromptExpanded,
+  } = useManualImportStore(
+    useShallow((s) => ({
+      setStep: s.setStep,
+      setSelectedAccountId: s.setSelectedAccountId,
+      customInstructions: s.customInstructions,
+      setCustomInstructions: s.setCustomInstructions,
+      hasCopiedPrompt: s.hasCopiedPrompt,
+      setHasCopiedPrompt: s.setHasCopiedPrompt,
+      copyError: s.copyError,
+      setCopyError: s.setCopyError,
+      promptExpanded: s.promptExpanded,
+      togglePromptExpanded: s.togglePromptExpanded,
+    }))
   )
 
   const [copied, setCopied] = useState(false)

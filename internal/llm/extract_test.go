@@ -393,6 +393,67 @@ func TestNormalizeExtractedResult_NonTransactionDraftPreservationAndZeroFallback
 	}
 }
 
+func TestNormalizeExtractedResult_SharedNormalizationAcrossEmailKinds(t *testing.T) {
+	userCur := "idr"
+	input := ExtractInput{
+		CleanedText:   "Pembayaran sebesar Rp 125.000 di Kopi Kenangan pada 2026-11-23 19:30:00 WIB",
+		ReceivedAtUtc: "2026-11-23T13:00:00Z",
+		UserTimezone:  "Asia/Jakarta",
+		UserCurrency:  &userCur,
+		Categories:    []string{"Dining Out", "Other"},
+	}
+
+	for _, kind := range []string{"card_charge", "receipt", "non_transaction"} {
+		t.Run(kind, func(t *testing.T) {
+			raw := &RawExtraction{
+				EmailKind:        kind,
+				AmountDecimal:    strPtr("125.0"),
+				Currency:         nil, // falls back to UserCurrency ("idr" -> "IDR")
+				TransactionDate:  strPtr("2026-11-23"),
+				TransactionTime:  strPtr("19:30:00"),
+				Merchant:         strPtr("  Kopi Kenangan  "),
+				Category:         strPtr("dining out"),
+				PaymentMethod:    strPtr("  BCA  "),
+				BankAccountHint:  strPtr("  ****4321  "),
+				MatchedAccountID: strPtr("   "),
+				AccountTypeGuess: strPtr("credit_card"),
+				ReferenceCode:    strPtr("  REF-99 "),
+			}
+			res, err := NormalizeExtractedResult(raw, `{"raw":true}`, input)
+			if err != nil {
+				t.Fatalf("unexpected error for %s: %v", kind, err)
+			}
+			if res.EmailKind != kind {
+				t.Fatalf("EmailKind = %q, want %q", res.EmailKind, kind)
+			}
+			if res.Currency != "IDR" || res.AmountMinor != 125000 {
+				t.Fatalf("money = %s %d, want IDR 125000", res.Currency, res.AmountMinor)
+			}
+			if res.OccurredAtUtc != "2026-11-23T12:30:00Z" {
+				t.Fatalf("OccurredAtUtc = %q, want 2026-11-23T12:30:00Z", res.OccurredAtUtc)
+			}
+			if res.MerchantRaw != "Kopi Kenangan" {
+				t.Fatalf("MerchantRaw = %q, want %q", res.MerchantRaw, "Kopi Kenangan")
+			}
+			if res.Category != "Dining Out" {
+				t.Fatalf("Category = %q, want Dining Out", res.Category)
+			}
+			if res.PaymentMethodRaw == nil || *res.PaymentMethodRaw != "BCA" {
+				t.Fatalf("PaymentMethodRaw = %v, want BCA", res.PaymentMethodRaw)
+			}
+			if res.BankAccountHint == nil || *res.BankAccountHint != "****4321" {
+				t.Fatalf("BankAccountHint = %v, want ****4321", res.BankAccountHint)
+			}
+			if res.MatchedAccountID != nil {
+				t.Fatalf("MatchedAccountID = %v, want nil", res.MatchedAccountID)
+			}
+			if res.ReferenceCode == nil || *res.ReferenceCode != "REF-99" {
+				t.Fatalf("ReferenceCode = %v, want REF-99", res.ReferenceCode)
+			}
+		})
+	}
+}
+
 func TestParseAndValidateEnrichment_RejectsInvalidOrMissingRemark(t *testing.T) {
 	for _, bad := range []string{
 		"",

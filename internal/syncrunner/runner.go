@@ -439,102 +439,22 @@ func (r *Runner) runFetchWorker(ctx context.Context, gdb *gorm.DB, runID string,
 		}
 		afterEpochSec := overlapStartMs / 1000
 
-		var persistMu sync.Mutex
-		var persistErr error
-		senderFetchedCount := 0
-
-		persistMessage := func(msg gmail.FetchedMessage) {
-			persistMu.Lock()
-			defer persistMu.Unlock()
-			if ctx.Err() != nil || persistErr != nil {
-				return
-			}
-			if _, ok := knownIDs[msg.GmailMessageID]; ok {
-				return
-			}
-			insertedNew := false
-			persistErr = gdb.Transaction(func(tx *gorm.DB) error {
-				res := tx.Exec(`
-					INSERT INTO raw_emails (
-						id, gmail_message_id, sender_id, from_address, subject, cleaned_text,
-						internal_date_ms, received_at_utc, status
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-					ON CONFLICT(gmail_message_id) DO NOTHING`,
-					uuid.NewString(), msg.GmailMessageID, sender.ID, msg.FromAddress,
-					msg.Subject, msg.CleanedText, msg.InternalDateMs, msg.ReceivedAtUtc,
-				)
-				if res.Error != nil {
-					return res.Error
-				}
-				insertedNew = res.RowsAffected > 0
-				if insertedNew {
-					return tx.Exec(`UPDATE sync_runs SET fetched_count = fetched_count + 1, cleaned_count = cleaned_count + 1 WHERE id = ?`, runID).Error
-				}
-				return tx.Exec(`UPDATE sync_runs SET skipped_count = skipped_count + 1 WHERE id = ?`, runID).Error
-			})
-			if persistErr != nil {
-				persistErr = fmt.Errorf("store Gmail message: %w", persistErr)
-				return
-			}
-			knownIDs[msg.GmailMessageID] = struct{}{}
-			if insertedNew {
-				senderFetchedCount++
-				select {
-				case notifyCh <- struct{}{}:
-				default:
-				}
-			}
-		}
-
-		accessToken, err := r.gmail.GetValidAccessToken(ctx, gdb, false)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
-		}
-
+		persister := newSenderMessagePersister(ctx, gdb, runID, sender.ID, knownIDs, notifyCh)
 		fetchParams := gmail.FetchSenderMessagesParams{
-			AccessToken:     accessToken,
 			SenderEmail:     sender.Email,
 			AfterEpochSec:   afterEpochSec,
 			KnownMessageIDs: knownIDs,
 			MaxMessages:     remainingBudget,
-			OnMessage:       persistMessage,
+			OnMessage:       persister.Persist,
 		}
-		result, err := r.gmail.FetchSenderMessages(ctx, fetchParams)
-		if persistErr != nil {
-			return persistErr
-		}
-		var unauth gmail.UnauthorizedError
-		retried := errors.As(err, &unauth)
-		if retried {
-			accessToken, err = r.gmail.GetValidAccessToken(ctx, gdb, true)
-			if err != nil {
-				if ctx.Err() != nil {
-					return nil
-				}
-				return err
-			}
-			fetchParams.AccessToken = accessToken
-			result, err = r.gmail.FetchSenderMessages(ctx, fetchParams)
-			if persistErr != nil {
-				return persistErr
-			}
-		}
+		result, err := r.fetchSenderMessagesWithRetry(ctx, gdb, fetchParams, persister)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			if retried && errors.As(err, &unauth) {
-				if err := r.gmail.MarkAccessTokenExpired(gdb, accessToken); err != nil {
-					return err
-				}
-				return &gmail.AuthExpiredError{Message: "Gmail authorization expired or was revoked. Reconnect Gmail in Settings."}
-			}
 			return err
 		}
-		remainingBudget = max(0, remainingBudget-senderFetchedCount)
+		if result == nil {
+			return nil
+		}
+		remainingBudget = max(0, remainingBudget-persister.FetchedCount())
 		if result.HasMore {
 			hasMoreEmails = true
 		}
@@ -551,6 +471,135 @@ func (r *Runner) runFetchWorker(ctx context.Context, gdb *gorm.DB, runID string,
 		return gdb.Model(&db.SyncRun{}).Where("id = ? AND status = 'running'", runID).Update("has_more_emails", 1).Error
 	}
 	return nil
+}
+
+type senderMessagePersister struct {
+	ctx      context.Context
+	gdb      *gorm.DB
+	runID    string
+	senderID string
+	notifyCh chan<- struct{}
+
+	mu           sync.Mutex
+	knownIDs     map[string]struct{}
+	fetchedCount int
+	err          error
+}
+
+func newSenderMessagePersister(
+	ctx context.Context,
+	gdb *gorm.DB,
+	runID string,
+	senderID string,
+	knownIDs map[string]struct{},
+	notifyCh chan<- struct{},
+) *senderMessagePersister {
+	return &senderMessagePersister{
+		ctx:      ctx,
+		gdb:      gdb,
+		runID:    runID,
+		senderID: senderID,
+		notifyCh: notifyCh,
+		knownIDs: knownIDs,
+	}
+}
+
+func (p *senderMessagePersister) Persist(msg gmail.FetchedMessage) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ctx.Err() != nil || p.err != nil {
+		return
+	}
+	if _, ok := p.knownIDs[msg.GmailMessageID]; ok {
+		return
+	}
+	insertedNew := false
+	err := p.gdb.Transaction(func(tx *gorm.DB) error {
+		res := tx.Exec(`
+			INSERT INTO raw_emails (
+				id, gmail_message_id, sender_id, from_address, subject, cleaned_text,
+				internal_date_ms, received_at_utc, status
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+			ON CONFLICT(gmail_message_id) DO NOTHING`,
+			uuid.NewString(), msg.GmailMessageID, p.senderID, msg.FromAddress,
+			msg.Subject, msg.CleanedText, msg.InternalDateMs, msg.ReceivedAtUtc,
+		)
+		if res.Error != nil {
+			return res.Error
+		}
+		insertedNew = res.RowsAffected > 0
+		if insertedNew {
+			return tx.Exec(`UPDATE sync_runs SET fetched_count = fetched_count + 1, cleaned_count = cleaned_count + 1 WHERE id = ?`, p.runID).Error
+		}
+		return tx.Exec(`UPDATE sync_runs SET skipped_count = skipped_count + 1 WHERE id = ?`, p.runID).Error
+	})
+	if err != nil {
+		p.err = fmt.Errorf("store Gmail message: %w", err)
+		return
+	}
+	p.knownIDs[msg.GmailMessageID] = struct{}{}
+	if insertedNew {
+		p.fetchedCount++
+		select {
+		case p.notifyCh <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (p *senderMessagePersister) Err() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.err
+}
+
+func (p *senderMessagePersister) FetchedCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.fetchedCount
+}
+
+func (r *Runner) fetchSenderMessagesWithRetry(
+	ctx context.Context,
+	gdb *gorm.DB,
+	params gmail.FetchSenderMessagesParams,
+	persister *senderMessagePersister,
+) (*gmail.FetchSenderMessagesResult, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		forceRefresh := attempt > 0
+		accessToken, err := r.gmail.GetValidAccessToken(ctx, gdb, forceRefresh)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, nil
+			}
+			return nil, err
+		}
+
+		params.AccessToken = accessToken
+		result, err := r.gmail.FetchSenderMessages(ctx, params)
+		if persistErr := persister.Err(); persistErr != nil {
+			return nil, persistErr
+		}
+		if err == nil {
+			return result, nil
+		}
+		if ctx.Err() != nil {
+			return nil, nil
+		}
+
+		var unauth gmail.UnauthorizedError
+		if !errors.As(err, &unauth) {
+			return nil, err
+		}
+		if attempt == 0 {
+			continue
+		}
+		if markErr := r.gmail.MarkAccessTokenExpired(gdb, accessToken); markErr != nil {
+			return nil, markErr
+		}
+		return nil, &gmail.AuthExpiredError{Message: "Gmail authorization expired or was revoked. Reconnect Gmail in Settings."}
+	}
+	return nil, nil
 }
 
 func updateSenderSyncState(gdb *gorm.DB, sender db.Sender, hasMore bool) error {

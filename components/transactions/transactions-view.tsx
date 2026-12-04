@@ -1,16 +1,7 @@
 "use client"
 
-import { TransactionDateNavigation } from "./transaction-date-navigation"
-import { useHasOpened } from "@/hooks/use-has-opened"
-import { useTransactionReview } from "@/hooks/use-transaction-review"
-import {
-  selectSelectedTransactions,
-  useTransactionLedgerStore,
-} from "@/stores/transaction-ledger-store"
-import { useTriageVerdict } from "@/hooks/use-triage-verdict"
 import {
   keepPreviousData,
-  type QueryState,
   useMutation,
   useQuery,
   useQueryClient,
@@ -23,18 +14,25 @@ import {
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs"
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { PageLayout } from "@/components/PageLayout"
+import { TransactionDateNavigation } from "@/components/transactions/transaction-date-navigation"
+import {
+  preloadAddTransactionDialog,
+  TransactionLedgerDialogs,
+} from "@/components/transactions/transaction-ledger-dialogs"
 import { TransactionList } from "@/components/transactions/transaction-list"
-import { type TransactionSourceFilter } from "./transaction-list-filters"
+import type { TransactionSourceFilter } from "@/components/transactions/transaction-list-filters"
 import type { TransferTarget } from "@/components/transfer/transfer-draft"
-import { TriageUndoToast } from "@/components/transactions/triage-undo-toast"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useLedgerFreshnessPolling } from "@/hooks/use-ledger-freshness-polling"
+import { useTransactionReview } from "@/hooks/use-transaction-review"
+import { useTriageVerdict } from "@/hooks/use-triage-verdict"
 import { accountOptionsQuery } from "@/lib/api/accounts"
 import { localeQuery } from "@/lib/api/settings"
 import {
@@ -42,25 +40,18 @@ import {
   invalidateTransactionRelatedQueries,
   markTransactionsReviewedApi,
   TRANSACTIONS_PAGE_SIZE,
-  transactionsQuery,
 } from "@/lib/api/transactions"
 import { triageSkippedTransactionsQuery } from "@/lib/api/triage"
-import {
-  type AccountOption,
-  type PaginatedTransactionsResponse,
-  type TransactionListItem,
-} from "@/lib/api/types.generated"
-import {
-  getTodayDateString,
-  shiftDateRange,
-  yearMonthToDateRange,
-} from "@/lib/format"
+import type { AccountOption } from "@/lib/api/types.generated"
+import { shiftDateRange, yearMonthToDateRange } from "@/lib/format"
 import {
   buildLedgerParams,
-  getLedgerFreshness,
-  getRelativeLedgerRefetchInterval,
   TRANSACTION_SOURCE_VALUES,
 } from "@/lib/transaction-ledger"
+import {
+  selectSelectedTransactions,
+  useTransactionLedgerStore,
+} from "@/stores/transaction-ledger-store"
 
 function getErrorMessage(
   isError: boolean,
@@ -71,27 +62,6 @@ function getErrorMessage(
   return error instanceof Error ? error.message : fallback
 }
 
-const TransferFormDialog = dynamic(() =>
-  import("@/components/transfer/transfer-form-dialog").then(
-    (mod) => mod.TransferFormDialog
-  )
-)
-
-const AddTransactionDialog = dynamic(() =>
-  import("@/components/transactions/add-transaction-dialog").then(
-    (mod) => mod.AddTransactionDialog
-  )
-)
-const ManualMergeDialog = dynamic(() =>
-  import("@/components/transactions/manual-merge-dialog").then(
-    (mod) => mod.ManualMergeDialog
-  )
-)
-const TransactionInspectorDrawer = dynamic(() =>
-  import("@/components/transactions/transaction-inspector-drawer").then(
-    (mod) => mod.TransactionInspectorDrawer
-  )
-)
 const SkippedTransactionsList = dynamic(
   () =>
     import("@/components/transactions/skipped-transactions-list").then(
@@ -100,12 +70,6 @@ const SkippedTransactionsList = dynamic(
   { loading: () => <Skeleton className="h-48 w-full" /> }
 )
 
-function preloadAddTransactionDialog() {
-  void import("@/components/transactions/add-transaction-dialog").catch(
-    () => {}
-  )
-}
-
 function preloadSkippedTransactionsList() {
   void import("@/components/transactions/skipped-transactions-list").catch(
     () => {}
@@ -113,22 +77,9 @@ function preloadSkippedTransactionsList() {
 }
 
 const EMPTY_ACCOUNTS: AccountOption[] = []
-const EMPTY_TRANSACTIONS: TransactionListItem[] = []
-
-function relativeLedgerRefetchInterval({
-  state,
-}: {
-  state: Pick<QueryState<PaginatedTransactionsResponse>, "data" | "status">
-}) {
-  return getRelativeLedgerRefetchInterval(
-    state.data?.ledger?.nextDayUtc,
-    state.status
-  )
-}
 
 export function TransactionsView() {
   const queryClient = useQueryClient()
-  const [mountedAt] = useState(() => Date.now())
   const settingsDataQuery = useQuery(localeQuery())
   const accountsListQuery = useQuery(accountOptionsQuery())
 
@@ -154,22 +105,21 @@ export function TransactionsView() {
     skippedPage: parseAsInteger.withDefault(1),
     page: parseAsInteger.withDefault(1),
   })
+
   const selectedIds = useTransactionLedgerStore((s) => s.selectedIds)
-  const mergeMode = useTransactionLedgerStore((s) => s.mergeMode)
   const clearSelection = useTransactionLedgerStore((s) => s.clearSelection)
   const setDeleteDialogOpen = useTransactionLedgerStore(
     (s) => s.setDeleteDialogOpen
   )
-  const setMergeMode = useTransactionLedgerStore((s) => s.setMergeMode)
   const bumpSearchResetKey = useTransactionLedgerStore(
     (s) => s.bumpSearchResetKey
   )
   const toggleSelectAll = useTransactionLedgerStore((s) => s.toggleSelectAll)
+
   const [transferTargets, setTransferTargets] = useState<TransferTarget[]>([])
   const [withoutDraft, setWithoutDraft] = useState(false)
   const [addDialogOpen, setAddDialogOpen] = useState(false)
-  const hasOpenedAddDialog = useHasOpened(addDialogOpen)
-  const hasOpenedMergeDialog = useHasOpened(mergeMode !== null)
+
   const {
     triageError,
     undoError,
@@ -185,6 +135,7 @@ export function TransactionsView() {
   const activePage = Math.max(1, filters.page)
   const isSkippedTab = filters.tab === "skipped"
   const skippedPage = Math.max(1, filters.skippedPage)
+
   const { isAllDates, isRelativeRange, ledgerParams } = useMemo(
     () =>
       buildLedgerParams({
@@ -210,43 +161,28 @@ export function TransactionsView() {
       filters.unreviewed,
     ]
   )
-  const txQuery = useQuery({
-    ...transactionsQuery({ ...ledgerParams, page: activePage }),
-    enabled: !isSkippedTab,
-    refetchInterval: isRelativeRange ? relativeLedgerRefetchInterval : false,
-    refetchIntervalInBackground: true,
-    refetchOnWindowFocus: isRelativeRange,
-  })
 
-  const ledger = txQuery.data?.ledger
-  const { ledgerExpired, localeMismatch, displayLedger } = getLedgerFreshness({
-    isRelativeRange,
-    ledger,
-    mountedAt,
-    timezone,
-  })
-  const todayStr =
-    (displayLedger && ledger?.today) || getTodayDateString(timezone)
+  const refreshLocaleQuery = settingsDataQuery.refetch
+  const handleRefreshLocale = useCallback(
+    () => refreshLocaleQuery({ cancelRefetch: false }),
+    [refreshLocaleQuery]
+  )
+
+  const { txQuery, ledger, displayLedger, todayStr, items } =
+    useLedgerFreshnessPolling({
+      ledgerParams,
+      activePage,
+      isSkippedTab,
+      isRelativeRange,
+      timezone,
+      onRefreshLocale: handleRefreshLocale,
+    })
+
   const activeRange = {
     from: filters.from ?? todayStr,
     to: filters.to ?? filters.from ?? todayStr,
   }
-  const refreshLedger = txQuery.refetch
-  const refreshLocale = settingsDataQuery.refetch
-  useEffect(() => {
-    if (!isSkippedTab && (ledgerExpired || localeMismatch)) void refreshLedger()
-    if (localeMismatch) void refreshLocale({ cancelRefetch: false })
-  }, [
-    isSkippedTab,
-    ledgerExpired,
-    localeMismatch,
-    refreshLedger,
-    refreshLocale,
-  ])
 
-  const items = displayLedger
-    ? (txQuery.data?.items ?? EMPTY_TRANSACTIONS)
-    : EMPTY_TRANSACTIONS
   const skippedQuery = useQuery({
     ...triageSkippedTransactionsQuery(
       skippedPage,
@@ -284,6 +220,7 @@ export function TransactionsView() {
     txQuery.isSuccess &&
     !txQuery.isFetching &&
     activePage > totalPages
+
   useEffect(() => {
     if (pageOutOfRange) {
       void setFilters({ page: totalPages })
@@ -408,7 +345,6 @@ export function TransactionsView() {
     params: ledgerParams,
     scope: reviewScope,
   })
-  const hasOpenedInspector = useHasOpened(review.transactionId !== null)
 
   const resetDelete = deleteTransactionsMutation.reset
   const selectedTransactions = useMemo(
@@ -613,68 +549,23 @@ export function TransactionsView() {
         </Tabs>
       )}
 
-      {transferTargets.length > 0 && (
-        <TransferFormDialog
-          targets={transferTargets}
-          timezone={timezone}
-          onClose={() => setTransferTargets([])}
-          onSuccess={() => {
-            clearSelection()
-            clearActiveUndo()
-          }}
-        />
-      )}
-
-      {hasOpenedMergeDialog && (
-        <ManualMergeDialog
-          mode={mergeMode}
-          transactions={mergeMode ? selectedTransactions : EMPTY_TRANSACTIONS}
-          accounts={accountsListQuery.data ?? EMPTY_ACCOUNTS}
-          timezone={timezone}
-          onClose={() => setMergeMode(null)}
-          onSuccess={() => {
-            clearSelection()
-            clearActiveUndo()
-          }}
-        />
-      )}
-
-      {hasOpenedInspector && (
-        <TransactionInspectorDrawer
-          review={review}
-          accounts={accountsListQuery.data ?? EMPTY_ACCOUNTS}
-          localCurrency={currency}
-          timezone={timezone}
-          onTransactionMutated={clearActiveUndo}
-        />
-      )}
-
-      {hasOpenedAddDialog && (
-        <AddTransactionDialog
-          open={addDialogOpen}
-          onOpenChange={setAddDialogOpen}
-          accounts={accountsListQuery.data ?? EMPTY_ACCOUNTS}
-          currency={currency}
-          timezone={timezone}
-        />
-      )}
-
-      {activeUndo && (
-        <TriageUndoToast
-          key={activeUndo.key}
-          verdict={activeUndo.verdict}
-          action={activeUndo.action}
-          isUndoing={isUndoing}
-          isVerdictPending={isVerdictPending}
-          undoError={undoError}
-          onUndo={() =>
-            undoVerdict({
-              undoPayload: activeUndo.verdict.undoPayload,
-            })
-          }
-          onDismiss={clearActiveUndo}
-        />
-      )}
+      <TransactionLedgerDialogs
+        accounts={accountsListQuery.data ?? EMPTY_ACCOUNTS}
+        currency={currency}
+        timezone={timezone}
+        addDialogOpen={addDialogOpen}
+        onAddDialogOpenChange={setAddDialogOpen}
+        transferTargets={transferTargets}
+        onCloseTransfer={() => setTransferTargets([])}
+        selectedTransactions={selectedTransactions}
+        review={review}
+        activeUndo={activeUndo}
+        isUndoing={isUndoing}
+        isVerdictPending={isVerdictPending}
+        undoError={undoError}
+        onUndoVerdict={(undoPayload) => undoVerdict({ undoPayload })}
+        onClearActiveUndo={clearActiveUndo}
+      />
     </PageLayout>
   )
 }

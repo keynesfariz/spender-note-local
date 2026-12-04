@@ -33,6 +33,18 @@ export function getInspectorBaselineKey(
   return `${updatedAtUtc}|${timezone ?? ""}`
 }
 
+export function shouldSyncInspectorDraft(
+  state: Pick<TransactionDraftState, "baseline" | "edits">,
+  sourceKey: string,
+  { isEnriching }: { isEnriching: boolean }
+): boolean {
+  return (
+    state.edits.size === 0 &&
+    !isEnriching &&
+    state.baseline?.key !== sourceKey
+  )
+}
+
 export function getPrimaryCombineTransaction(
   transactions: readonly TransactionListItem[]
 ): TransactionListItem | undefined {

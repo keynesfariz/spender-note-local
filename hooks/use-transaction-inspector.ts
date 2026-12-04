@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
+  useEffect,
   useImperativeHandle,
   useState,
   type Ref,
@@ -31,6 +32,7 @@ import {
   createInspectorDraft,
   getInspectorBaselineKey,
   normalizeAccountId,
+  shouldSyncInspectorDraft,
   UNASSIGNED_ACCOUNT,
 } from "@/lib/transaction-draft"
 
@@ -92,9 +94,14 @@ export function useTransactionInspector({
   }
 
   const sourceKey = getInspectorBaselineKey(tx.updated_at_utc, timezone)
-  if (!hasDraft && !isEnriching && draft.baseline?.key !== sourceKey) {
-    resetInspector(tx, timezone)
-  }
+  const shouldSyncDraft = shouldSyncInspectorDraft(draft, sourceKey, {
+    isEnriching,
+  })
+  useEffect(() => {
+    if (shouldSyncDraft) {
+      resetInspector(tx, timezone)
+    }
+  }, [shouldSyncDraft, resetInspector, tx, timezone])
 
   const invalidateAll = () => {
     invalidateTransactionRelatedQueries(queryClient)

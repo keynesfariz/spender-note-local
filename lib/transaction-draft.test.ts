@@ -8,6 +8,8 @@ import {
   canStartMagicEnrich,
   createCombineDraft,
   createInspectorDraft,
+  getInspectorBaselineKey,
+  shouldSyncInspectorDraft,
   transactionDraftReducer,
   UNASSIGNED_ACCOUNT,
   type InspectorDraftField,
@@ -265,6 +267,51 @@ test("canStartMagicEnrich enforces tag-create concurrency guard", () => {
     pending: true,
   })
   assert.equal(canStartMagicEnrich(pendingTag, { isEnriching: false }), false)
+})
+
+test("shouldSyncInspectorDraft only syncs clean, non-enriching drafts when source key changes", () => {
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  const sameKey = getInspectorBaselineKey(
+    "2026-11-24T01:00:00Z",
+    "Asia/Jakarta"
+  )
+  const updatedKey = getInspectorBaselineKey(
+    "2026-11-24T02:00:00Z",
+    "Asia/Jakarta"
+  )
+  const timezoneChangedKey = getInspectorBaselineKey(
+    "2026-11-24T01:00:00Z",
+    "UTC"
+  )
+
+  assert.equal(
+    shouldSyncInspectorDraft(initial, sameKey, { isEnriching: false }),
+    false
+  )
+  assert.equal(
+    shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: false }),
+    true
+  )
+  assert.equal(
+    shouldSyncInspectorDraft(initial, timezoneChangedKey, {
+      isEnriching: false,
+    }),
+    true
+  )
+  assert.equal(
+    shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: true }),
+    false
+  )
+
+  const edited = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "remark",
+    patch: { remark: "Unsaved edit" },
+  })
+  assert.equal(
+    shouldSyncInspectorDraft(edited, updatedKey, { isEnriching: false }),
+    false
+  )
 })
 
 test("createCombineDraft and buildCombinePayload sort primary, union tags, and join notes", () => {

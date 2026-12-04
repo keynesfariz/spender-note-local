@@ -112,7 +112,6 @@ fkRestored = true
 
 ## Related
 
-- [Let SQLite backfill transactions finish after HTTP cancellation](sqlite-immediate-backfill-request-cancellation.md) — shared pinned-connection `BEGIN IMMEDIATE` and non-canceled context for `ROLLBACK` under `SetMaxOpenConns(1)`
 - [Database setup and flock migration lock](../../../internal/db/db.go)
 - [SQLite golang-migrate driver](../../../internal/db/migrate_driver.go)
 - [Transactions parent-table rebuild migration](../../../internal/db/migrations/000002_remove_transaction_merchant.up.sql)

@@ -25,7 +25,7 @@ The input revision establishes which read may apply its result. The previous dra
 
 ## Solution
 
-The wizard tracks whether the latest file read is pending and disables Preview and submission eligibility during that interval. A newer edit or reset supersedes the read. If the latest read fails, the wizard clears the pending state, displays an error, and preserves the previous draft for recovery. [Manual Import wizard](../../../components/import/manual-import-view.tsx#L274)
+The wizard tracks whether the latest file read is pending and disables Preview and submission eligibility during that interval (`isReadingFile` and `inputRevision` in [manual-import-store.ts](../../../stores/manual-import-store.ts) via `startFileRead`, `finishFileRead`, and `failFileRead`, consumed by [import-json-input.tsx](../../../components/import/import-json-input.tsx) and [manual-import-view.tsx](../../../components/import/manual-import-view.tsx)). A newer edit or reset supersedes the read. If the latest read fails, the wizard clears the pending state, displays an error, and preserves the previous draft for recovery.
 
 ## Prevention
 

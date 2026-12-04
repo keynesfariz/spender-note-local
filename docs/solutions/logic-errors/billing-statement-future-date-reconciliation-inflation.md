@@ -31,16 +31,15 @@ When a monthly credit card billing statement email is misclassified as a `card_c
 - **Re-reconciling the account at "now":** Because `computeAccountBalance` summed `WHERE account_id = ? AND occurred_at_utc > ?` with no upper time bound, any transaction dated after `now` stayed permanently above every new reconciliation anchor.
 
 ## Solution
-Pending merge on branch `feat/credit-card-billing-cycle-reconciliation`:
 
-1. **Bound live balance and net flow queries to `occurred_at_utc <= asOfUtc` and surface future-dated rows (`internal/domain/accounts.go`):**
-   - Refactored `computeAccountBalance` to `computeAccountBalanceAsOf(gdb, account, targetCurrency, asOfUtc, nowUtc)` so both anchored (`occurred_at_utc > anchorTime AND occurred_at_utc <= asOfUtc`) and unanchored (`anchorBalance == nil`, `occurred_at_utc <= asOfUtc`) branches exclude future-dated transactions.
-   - Added `future_transaction_count` (`WHERE account_id = ? AND occurred_at_utc > ?`) to `AccountSummary` and rendered an exclusion badge in `components/accounts/accounts-view.tsx` so mis-dated rows remain visible for manual cleanup.
+1. **Bound live balance and net flow queries to `occurred_at_utc <= asOfUtc` and surface future-dated rows (`internal/domain/accounts_balance.go`):**
+   - Refactored `computeAccountBalance` to `computeAccountBalanceAsOf(gdb, account, asOfUtc, nowUtc)` so both anchored (`occurred_at_utc > anchorTime AND occurred_at_utc <= asOfUtc`) and unanchored (`anchorBalance == nil`, `occurred_at_utc <= asOfUtc`) branches exclude future-dated transactions.
+   - Added `future_transaction_count` (`WHERE account_id = ? AND occurred_at_utc > ?`) to `AccountSummary` and rendered an exclusion badge in `components/accounts/account-card.tsx` so mis-dated rows remain visible for manual cleanup.
    - Evaluated `ReconcileAccount` (`reconcileAccountAt`) as of `recorded_at_utc` and rejected future `recorded_at_utc > nowUtc`.
 
-2. **Filter billing statement emails deterministically before LLM extraction (`internal/syncrunner/statement_filter.go`, `internal/syncrunner/runner.go`, `lib/llm/types.ts`):**
-   - Added `IsBillingStatementEmail(subject, cleanedText)` to catch unmistakable statement subjects (`billing statement`, `e-statement`, `credit card statement`, `tagihan kartu kredit`, `lembar tagihan`, `ringkasan tagihan`) and paired statement-body cues (`total billing` / `total tagihan` / `statement balance` + `minimum payment` / `due date` / `tanggal jatuh tempo`).
-   - In `runExtractionPhase`, matching emails are recorded as `non_transaction` (`extraction_model = 'rule:billing_statement'`) before calling `callNodeLlamaExtract`, and the `lib/llm/types.ts` prompt explicitly reinforces never classifying billing statements or their due dates as `card_charge`.
+2. **Filter billing statement emails deterministically before LLM extraction (`internal/domain/email_admission.go`, `internal/llm/prompt.go`):**
+   - Added `IsBillingStatementEmail(subject, cleanedText, countryCode)` to catch unmistakable statement subjects (`billing statement`, `e-statement`, `credit card statement`, `tagihan kartu kredit`, `lembar tagihan`, `ringkasan tagihan`) and paired statement-body cues (`total billing` / `total tagihan` / `statement balance` + `minimum payment` / `due date` / `tanggal jatuh tempo`).
+   - During email admission, matching emails are recorded as `non_transaction` (`extraction_model = 'rule:billing_statement'`) before invoking the LLM, and the extraction prompt explicitly reinforces never classifying billing statements or their due dates as `card_charge`.
 
 ## Why This Works
 - **Upper-bounded anchor queries prevent time-travel corruption:** An anchor-based ledger (`anchor + SUM(tx after anchor)`) only reflects the balance "as of T" when the sum is bounded by `occurred_at_utc <= T`. Without that upper bound, any row with `occurred_at_utc > T` escapes every reconciliation until wall-clock time catches up.
@@ -49,7 +48,7 @@ Pending merge on branch `feat/credit-card-billing-cycle-reconciliation`:
 ## Prevention
 - **Regression tests:**
   - `internal/domain/accounts_test.go` (`TestFutureDatedTransactions_ExcludedFromBalanceAndCounted`, `TestCreditCardStatementReconciliation_PreservesUnbilledSpending`, `TestBackdatedReconciliation_PreservesNewerAnchor`) verifies that future-dated transactions are excluded from both confirmed and provisional account balances, counted in `future_transaction_count`, and that future reconciliation timestamps are rejected.
-  - `internal/syncrunner/runner_test.go` (`TestIsBillingStatementEmail_DetectsStatementsWithoutFalsePositives`, `TestRunExtractionPhase_SkipsBillingStatementWithoutCallingLLM`) verifies billing statements are skipped without calling the LLM while legitimate card charges and receipts pass through.
+  - `internal/domain/email_admission_test.go` (`TestIsBillingStatementEmail_DetectsStatementsWithoutFalsePositives`) verifies billing statements are skipped without calling the LLM while legitimate card charges and receipts pass through.
 - **Ledger query invariant:** Any balance or net-flow query anchored to a timestamp `T` must apply both a lower bound (when anchored) and an upper bound (`occurred_at_utc <= T`) across every branch, including unanchored/provisional accounts.
 
 ## Related Issues

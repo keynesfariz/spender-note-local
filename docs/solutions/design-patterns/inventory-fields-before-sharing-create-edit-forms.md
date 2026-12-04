@@ -24,7 +24,7 @@ List the fields in both forms before choosing the shared component's props. For 
 
 When an entire section is optional, group its inputs in one optional prop. Use the prop's presence to render both the tab trigger and its panel. An empty section can still be available, so keep its count separate from the decision to show it.
 
-[TransactionFormFields](../../../components/transactions/transaction-form.tsx) renders Remark and the date and time picker in both the [add dialog](../../../components/transactions/add-transaction-dialog.tsx) and the [inspector](../../../components/transactions/transaction-inspector-drawer.tsx). Both callers use `TransactionForm` for the Note tab and handle UTC conversion when their submit payload includes the date.
+[TransactionFormFields](../../../components/transactions/transaction-form.tsx) renders Remark and the date and time picker in both the [add dialog](../../../components/transactions/add-transaction-dialog.tsx) and the [inspector form](../../../components/transactions/transaction-inspector-form.tsx). Both callers use `TransactionForm` for the Note tab and handle UTC conversion when their submit payload includes the date.
 
 The add dialog previously hid Source emails with a flag and still passed a dummy count. It now omits `sourceTab`. The inspector supplies that prop even when its count is zero, so the tab stays available and shows an empty message when selected. When the inspector has source emails, it supplies the list as the tab content.
 

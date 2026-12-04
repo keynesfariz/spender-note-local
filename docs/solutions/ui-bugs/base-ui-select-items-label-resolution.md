@@ -29,7 +29,6 @@ Every `<Select>` in the app displayed its raw underlying value (enum keys like `
 - **Walking React `children` inside `Select` to scrape `<SelectItem>` labels:** Fragile with fragments, helper components, and dynamic renders; Base UI already provides a first-class `items` prop on `SelectPrimitive.Root`.
 
 ## Solution
-Pending merge on branch `fix/base-ui-select-labels`:
 
 1. **Require `items` on the shared `Select` wrapper** in `components/ui/select.tsx` so omitting label data fails `bun run typecheck` at compile time while preserving `<Value, Multiple>` generic inference:
 
@@ -70,7 +69,7 @@ const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{
 ```
 
 3. **Handle async/missing IDs and empty states:**
-   - In `components/transaction-inspector-dialog.tsx` and `components/transactions/manual-merge-dialog.tsx`, append a fallback entry to `accountItems` using the transaction's `account_name` (or `'Unknown account'`) whenever `accountId` is neither `UNASSIGNED_ACCOUNT` nor present in `accounts`.
+   - In `components/transactions/transaction-inspector-form.tsx` and `components/transactions/manual-merge-dialog.tsx`, append a fallback entry to `accountItems` using the transaction's `account_name` (or `'Unknown account'`) whenever `accountId` is neither `UNASSIGNED_ACCOUNT` nor present in `accounts`.
    - Normalize empty unselected values to `null` (`value={countryCode || null}`, `value={targetId || null}`, etc.) to match Base UI's `null` empty-value convention, and provide `placeholder` on `<SelectValue />` where an empty state is reachable (such as `components/accounts/merge-account-dialog.tsx`).
 
 ## Why This Works

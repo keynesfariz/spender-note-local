@@ -28,7 +28,7 @@ Several views repeated the page title, subtitle, and responsive action layout. T
 
 [PageLayout](../../../components/PageLayout.tsx) renders the heading, optional subtitle, optional wrapping action row, and page content. [AccountsView](../../../components/accounts/accounts-view.tsx) supplies the Transfer and Add account controls through `actions`, while [SettingsView](../../../components/settings/settings-view.tsx) omits the slot.
 
-[ReviewedIcon](../../../components/transactions/reviewed.tsx) keeps the Reviewed tooltip and screen-reader text with the icon. The [transaction list](../../../components/transactions/transaction-list.tsx) and [inspector](../../../components/transactions/transaction-inspector-drawer.tsx) decide when to render it. The list also owns the separate Mark reviewed button for transactions that need review.
+[ReviewedIcon](../../../components/transactions/reviewed.tsx) keeps the Reviewed tooltip and screen-reader text with the icon. The [transaction row](../../../components/transactions/transaction-row.tsx) and [inspector review actions](../../../components/transactions/inspector-review-actions.tsx) decide when to render it. The list also owns the separate Mark reviewed button for transactions that need review.
 
 ## Related
 

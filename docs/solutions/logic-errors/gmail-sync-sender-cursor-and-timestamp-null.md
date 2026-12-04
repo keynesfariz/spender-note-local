@@ -55,31 +55,33 @@ if !result.HasMore {
 
 **After (`internal/syncrunner/runner.go` in `updateSenderSyncState`):**
 ```go
-func updateSenderSyncState(gdb *gorm.DB, sender db.Sender, maxInternalDateMs *int64, hasMore bool) {
+func updateSenderSyncState(gdb *gorm.DB, sender db.Sender, hasMore bool) error {
 	updates := map[string]any{
 		"last_sync_at_utc": domain.NowUtcIsoSeconds(),
 	}
 	if !hasMore {
-		nextCursor := sender.LastInternalDateMs
-		if maxInternalDateMs != nil {
-			v := *maxInternalDateMs
-			if nextCursor == nil || v > *nextCursor {
-				nextCursor = &v
-			}
+		var highWaterMark struct {
+			MaxMs *int64
 		}
-		var maxRow struct {
-			MaxMs *int64 `gorm:"column:max_ms"`
+		query := `
+			SELECT MAX(internal_date_ms) AS max_ms
+			FROM raw_emails
+			WHERE sender_id = ? AND from_address = ? COLLATE NOCASE AND received_at_utc >= ?`
+		args := []any{sender.ID, sender.Email, sender.BackfillFromUtc}
+		if sender.LastInternalDateMs != nil {
+			query += " AND internal_date_ms > ?"
+			args = append(args, *sender.LastInternalDateMs)
 		}
-		gdb.Raw(`SELECT MAX(internal_date_ms) AS max_ms FROM raw_emails WHERE sender_id = ?`, sender.ID).Scan(&maxRow)
-		if maxRow.MaxMs != nil {
-			v := *maxRow.MaxMs
-			if nextCursor == nil || v > *nextCursor {
-				nextCursor = &v
-			}
+		if err := gdb.Raw(query, args...).Scan(&highWaterMark).Error; err != nil {
+			return err
 		}
-		updates["last_internal_date_ms"] = nextCursor
+		if highWaterMark.MaxMs != nil {
+			updates["last_internal_date_ms"] = *highWaterMark.MaxMs
+		}
 	}
-	gdb.Model(&db.Sender{}).Where("id = ?", sender.ID).Updates(updates)
+	return gdb.Model(&db.Sender{}).
+		Where("id = ? AND email = ? AND backfill_from_utc = ? AND enabled = 1", sender.ID, sender.Email, sender.BackfillFromUtc).
+		Updates(updates).Error
 }
 ```
 

@@ -9,7 +9,7 @@ related_components:
   - frontend
 symptoms:
   - "Country configuration startup validation accepts `\"Local\"` as a valid timezone when delegating solely to Go's `time.LoadLocation`"
-  - "Passing `\"Local\"` to JavaScript `Intl.DateTimeFormat` throws a `RangeError` (unguarded in `lib/format.ts` `dateTimeInputToUtcIso` -> `getTimeZoneOffsetMs`, and caught as `null` in `lib/llm/country-rules.ts` `resolveTimezoneOffsetString`)"
+  - "Passing `\"Local\"` to JavaScript `Intl.DateTimeFormat` throws a `RangeError` (unguarded in `lib/format.ts` `dateTimeInputToUtcIso` -> `getTimeZoneOffsetMs`)."
 root_cause: wrong_api
 resolution_type: code_fix
 severity: medium
@@ -25,8 +25,7 @@ Go's `time.LoadLocation` (wrapped by `LoadTimezone` in `internal/domain/time.go`
 ## Symptoms
 
 - Validating `defaultTimezone` or `timezones` entries with `LoadTimezone` alone allowed `"Local"` to pass startup validation in `internal/domain/countries.go`.
-- In TypeScript, `getTimeZoneOffsetMs` (`lib/format.ts`) passes the configured timezone directly to `Intl.DateTimeFormat` without a `try/catch`, so `dateTimeInputToUtcIso` throws an unhandled `RangeError` for `"Local"`.
-- In `lib/llm/country-rules.ts`, `resolveTimezoneOffsetString` catches the `RangeError` and returns `null`, silently dropping the UTC offset hint from the LLM extraction prompt.
+- In TypeScript, `getTimeZoneOffsetMs` (`lib/format.ts`) passes the configured timezone directly to `Intl.DateTimeFormat` without a `try/catch`, so `dateTimeInputToUtcIso` throws an unhandled `RangeError` for `"Local"`. (The LLM timezone offset helper `resolveTimezoneOffsetString` has since been ported to Go in `internal/llm/prompt.go`.)
 
 ## What Didn't Work
 

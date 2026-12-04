@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic"
 
+import type { ManualMergeMode } from "@/components/transactions/manual-merge-dialog"
 import { TriageUndoToast } from "@/components/transactions/triage-undo-toast"
 import type { TransferTarget } from "@/components/transfer/transfer-draft"
 import { useHasOpened } from "@/hooks/use-has-opened"
@@ -11,7 +12,6 @@ import type {
   AccountOption,
   TransactionListItem,
 } from "@/lib/api/types.generated"
-import { useTransactionLedgerStore } from "@/stores/transaction-ledger-store"
 
 const TransferFormDialog = dynamic(() =>
   import("@/components/transfer/transfer-form-dialog").then(
@@ -53,7 +53,10 @@ type TransactionLedgerDialogsProps = {
   onAddDialogOpenChange: (open: boolean) => void
   transferTargets: TransferTarget[]
   onCloseTransfer: () => void
+  mergeMode: ManualMergeMode | null
+  onCloseMerge: () => void
   selectedTransactions: TransactionListItem[]
+  onClearSelection: () => void
   review: ReturnType<typeof useTransactionReview>
   activeUndo: ActiveTriageUndo | null
   isUndoing: boolean
@@ -71,7 +74,10 @@ export function TransactionLedgerDialogs({
   onAddDialogOpenChange,
   transferTargets,
   onCloseTransfer,
+  mergeMode,
+  onCloseMerge,
   selectedTransactions,
+  onClearSelection,
   review,
   activeUndo,
   isUndoing,
@@ -80,10 +86,6 @@ export function TransactionLedgerDialogs({
   onUndoVerdict,
   onClearActiveUndo,
 }: TransactionLedgerDialogsProps) {
-  const mergeMode = useTransactionLedgerStore((s) => s.mergeMode)
-  const setMergeMode = useTransactionLedgerStore((s) => s.setMergeMode)
-  const clearSelection = useTransactionLedgerStore((s) => s.clearSelection)
-
   const hasOpenedAddDialog = useHasOpened(addDialogOpen)
   const hasOpenedMergeDialog = useHasOpened(mergeMode !== null)
   const hasOpenedInspector = useHasOpened(review.transactionId !== null)
@@ -96,7 +98,7 @@ export function TransactionLedgerDialogs({
           timezone={timezone}
           onClose={onCloseTransfer}
           onSuccess={() => {
-            clearSelection()
+            onClearSelection()
             onClearActiveUndo()
           }}
         />
@@ -108,9 +110,9 @@ export function TransactionLedgerDialogs({
           transactions={mergeMode ? selectedTransactions : EMPTY_TRANSACTIONS}
           accounts={accounts}
           timezone={timezone}
-          onClose={() => setMergeMode(null)}
+          onClose={onCloseMerge}
           onSuccess={() => {
-            clearSelection()
+            onClearSelection()
             onClearActiveUndo()
           }}
         />

@@ -1,5 +1,8 @@
 import { DEFAULT_LEDGER_PARAMS } from "./api/transactions"
-import type { PaginatedTransactionsResponse } from "./api/types.generated"
+import type {
+  PaginatedTransactionsResponse,
+  TransactionListItem,
+} from "./api/types.generated"
 
 export const TRANSACTION_SOURCE_VALUES = ["all", "gmail", "manual"] as const
 export type TransactionSourceFilter = (typeof TRANSACTION_SOURCE_VALUES)[number]
@@ -74,4 +77,76 @@ export function getLedgerFreshness({
     localeMismatch,
     displayLedger: !ledgerExpired && !localeMismatch,
   }
+}
+
+export function getTotalPages(totalCount: number, pageSize: number): number {
+  if (pageSize <= 0) return 1
+  return Math.max(1, Math.ceil(Math.max(0, totalCount) / pageSize))
+}
+
+export function clampPage(page: number, totalPages: number): number {
+  const safeTotal = Math.max(1, Math.floor(totalPages))
+  const safePage = Number.isFinite(page) ? Math.floor(page) : 1
+  return Math.min(Math.max(1, safePage), safeTotal)
+}
+
+export function deriveEffectivePage({
+  requestedPage,
+  totalCount,
+  pageSize,
+}: {
+  requestedPage: number
+  totalCount: number | undefined
+  pageSize: number
+}): { page: number; totalPages: number; wasClamped: boolean } {
+  const safeRequested = Math.max(
+    1,
+    Number.isFinite(requestedPage) ? Math.floor(requestedPage) : 1
+  )
+  if (totalCount === undefined) {
+    return { page: safeRequested, totalPages: 1, wasClamped: false }
+  }
+  const totalPages = getTotalPages(totalCount, pageSize)
+  const page = clampPage(safeRequested, totalPages)
+  return { page, totalPages, wasClamped: page !== safeRequested }
+}
+
+export function selectVisibleSelectedIds(
+  transactions: readonly Pick<TransactionListItem, "id">[],
+  selectedIds: readonly string[]
+): string[] {
+  if (selectedIds.length === 0 || transactions.length === 0) return []
+  const visibleIds = new Set(transactions.map((tx) => tx.id))
+  return selectedIds.filter((id) => visibleIds.has(id))
+}
+
+export function selectSelectedTransactions<
+  T extends Pick<TransactionListItem, "id">,
+>(transactions: readonly T[], selectedIds: readonly string[]): T[] {
+  if (selectedIds.length === 0 || transactions.length === 0) return []
+  const idSet = new Set(selectedIds)
+  return transactions.filter((tx) => idSet.has(tx.id))
+}
+
+export function toggleSelectedId(
+  selectedIds: readonly string[],
+  id: string,
+  checked: boolean
+): string[] {
+  if (checked) {
+    return selectedIds.includes(id) ? [...selectedIds] : [...selectedIds, id]
+  }
+  if (!selectedIds.includes(id)) return [...selectedIds]
+  return selectedIds.filter((existing) => existing !== id)
+}
+
+export function selectAllIds(
+  selectedIds: readonly string[],
+  ids: readonly string[],
+  checked: boolean
+): string[] {
+  if (!checked) {
+    return selectedIds.length === 0 ? [...selectedIds] : []
+  }
+  return [...ids]
 }

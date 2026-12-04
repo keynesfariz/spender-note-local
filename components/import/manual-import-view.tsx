@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckIcon } from "lucide-react"
 import { useEffect, useMemo, useRef } from "react"
+import { useShallow } from "zustand/react/shallow"
 
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { PageLayout } from "@/components/PageLayout"
@@ -57,16 +58,31 @@ export function ManualImportView() {
     [tagsDataQuery.data]
   )
 
-  const requestedStep = useManualImportStore((s) => s.requestedStep)
-  const setStep = useManualImportStore((s) => s.setStep)
-  const selectedAccountId = useManualImportStore((s) => s.selectedAccountId)
-  const rawJson = useManualImportStore((s) => s.rawJson)
-  const isReadingFile = useManualImportStore((s) => s.isReadingFile)
-  const validation = useManualImportStore((s) => s.validation)
-  const validateAndPreview = useManualImportStore((s) => s.validateAndPreview)
-  const bumpInputRevision = useManualImportStore((s) => s.bumpInputRevision)
-  const onImportSuccess = useManualImportStore((s) => s.onImportSuccess)
-  const startOver = useManualImportStore((s) => s.startOver)
+  const {
+    requestedStep,
+    setStep,
+    selectedAccountId,
+    rawJson,
+    isReadingFile,
+    validation,
+    validateAndPreview,
+    bumpInputRevision,
+    onImportSuccess,
+    startOver,
+  } = useManualImportStore(
+    useShallow((s) => ({
+      requestedStep: s.requestedStep,
+      setStep: s.setStep,
+      selectedAccountId: s.selectedAccountId,
+      rawJson: s.rawJson,
+      isReadingFile: s.isReadingFile,
+      validation: s.validation,
+      validateAndPreview: s.validateAndPreview,
+      bumpInputRevision: s.bumpInputRevision,
+      onImportSuccess: s.onImportSuccess,
+      startOver: s.startOver,
+    }))
+  )
 
   const effectiveAccountId =
     selectedAccountId || (accounts.length > 0 ? accounts[0].id : "")

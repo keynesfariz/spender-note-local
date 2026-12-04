@@ -68,7 +68,7 @@ func AssertAccountExists(gdb *gorm.DB, accountID string, message string) error {
 		return err
 	}
 	if cnt == 0 {
-		return errors.New(message)
+		return &ValidationError{Message: message}
 	}
 	return nil
 }
@@ -78,10 +78,10 @@ func validateStatementDay(accountType string, statementDay *int) (*int, error) {
 		return nil, nil
 	}
 	if accountType != "credit_card" {
-		return nil, errors.New("Statement day is only supported for credit card accounts.")
+		return nil, &ValidationError{Message: "Statement day is only supported for credit card accounts."}
 	}
 	if *statementDay < 1 || *statementDay > 31 {
-		return nil, errors.New("Statement day must be between 1 and 31.")
+		return nil, &ValidationError{Message: "Statement day must be between 1 and 31."}
 	}
 	v := *statementDay
 	return &v, nil
@@ -103,7 +103,7 @@ func replaceAccountIdentifiers(tx *gorm.DB, accountID string, identifiers []Acco
 	for _, item := range identifiers {
 		value := strings.TrimSpace(item.Value)
 		if value == "" {
-			return errors.New("Identifier value is required.")
+			return &ValidationError{Message: "Identifier value is required."}
 		}
 		if _, ok := seen[value]; ok {
 			continue
@@ -121,7 +121,7 @@ func replaceAccountIdentifiers(tx *gorm.DB, accountID string, identifiers []Acco
 func getConfiguredAppCurrency(gdb *gorm.DB) (string, error) {
 	var row db.AppSetting
 	if err := gdb.First(&row, 1).Error; err != nil || row.Currency == nil || *row.Currency == "" {
-		return "", errors.New("Configure your country and currency in Settings before managing accounts.")
+		return "", &ValidationError{Message: "Configure your country and currency in Settings before managing accounts."}
 	}
 	return *row.Currency, nil
 }
@@ -209,10 +209,10 @@ func CreateAccount(gdb *gorm.DB, input CreateAccountInput) (*AccountSummary, err
 	}
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
-		return nil, errors.New("Account name is required.")
+		return nil, &ValidationError{Message: "Account name is required."}
 	}
 	if !isValidAccountType(input.Type) {
-		return nil, fmt.Errorf("Invalid account type: %s", input.Type)
+		return nil, &ValidationError{Message: fmt.Sprintf("Invalid account type: %s", input.Type)}
 	}
 
 	asOfUtc := NowUtcIsoSeconds()
@@ -220,7 +220,7 @@ func CreateAccount(gdb *gorm.DB, input CreateAccountInput) (*AccountSummary, err
 		asOfUtc = strings.TrimSpace(*input.InitialBalanceAsOfUtc)
 	}
 	if !IsValidUtcIsoSeconds(asOfUtc) {
-		return nil, errors.New("Initial balance timestamp must be a valid UTC ISO-8601 string.")
+		return nil, &ValidationError{Message: "Initial balance timestamp must be a valid UTC ISO-8601 string."}
 	}
 
 	statementDay, err := validateStatementDay(input.Type, input.StatementDay)
@@ -286,7 +286,10 @@ func UpdateAccount(gdb *gorm.DB, id string, patch UpdateAccountInput) (*AccountS
 	err := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
 		var current db.Account
 		if err := tx.Where("id = ?", id).First(&current).Error; err != nil {
-			return errors.New("Account not found.")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &NotFoundError{Message: "Account not found."}
+			}
+			return err
 		}
 
 		name := current.Name
@@ -294,7 +297,7 @@ func UpdateAccount(gdb *gorm.DB, id string, patch UpdateAccountInput) (*AccountS
 			name = strings.TrimSpace(*patch.Name)
 		}
 		if name == "" {
-			return errors.New("Account name is required.")
+			return &ValidationError{Message: "Account name is required."}
 		}
 
 		nextType := current.Type
@@ -302,7 +305,7 @@ func UpdateAccount(gdb *gorm.DB, id string, patch UpdateAccountInput) (*AccountS
 			nextType = *patch.Type
 		}
 		if !isValidAccountType(nextType) {
-			return fmt.Errorf("Invalid account type: %s", nextType)
+			return &ValidationError{Message: fmt.Sprintf("Invalid account type: %s", nextType)}
 		}
 
 		if nextType != current.Type {
@@ -311,7 +314,7 @@ func UpdateAccount(gdb *gorm.DB, id string, patch UpdateAccountInput) (*AccountS
 				return err
 			}
 			if currentSummary.TypeLocked {
-				return errors.New("Account type cannot be changed after transactions or reconciliations exist.")
+				return &ConflictError{Message: "Account type cannot be changed after transactions or reconciliations exist."}
 			}
 		}
 
@@ -325,7 +328,7 @@ func UpdateAccount(gdb *gorm.DB, id string, patch UpdateAccountInput) (*AccountS
 			asOfUtc = strings.TrimSpace(*patch.InitialBalanceAsOfUtc)
 		}
 		if !IsValidUtcIsoSeconds(asOfUtc) {
-			return errors.New("Initial balance timestamp must be a valid UTC ISO-8601 string.")
+			return &ValidationError{Message: "Initial balance timestamp must be a valid UTC ISO-8601 string."}
 		}
 
 		if patch.HasIdentifiers {
@@ -379,7 +382,10 @@ func ConfirmAccount(gdb *gorm.DB, id string) (*AccountSummary, error) {
 	err := gdb.Transaction(func(tx *gorm.DB) error {
 		var current db.Account
 		if err := tx.Where("id = ?", id).First(&current).Error; err != nil {
-			return errors.New("Account not found.")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &NotFoundError{Message: "Account not found."}
+			}
+			return err
 		}
 		if current.Status != "confirmed" {
 			if err := tx.Model(&db.Account{}).Where("id = ?", id).Update("status", "confirmed").Error; err != nil {
@@ -407,14 +413,14 @@ func DeleteAccount(gdb *gorm.DB, id string) error {
 			return err
 		}
 		if hasMovements {
-			return errors.New("This account still has income or transfers. Move or delete those transactions first.")
+			return &ConflictError{Message: "This account still has income or transfers. Move or delete those transactions first."}
 		}
 		res := tx.Where("id = ?", id).Delete(&db.Account{})
 		if res.Error != nil {
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return errors.New("Account not found.")
+			return &NotFoundError{Message: "Account not found."}
 		}
 		return nil
 	})

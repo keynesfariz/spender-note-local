@@ -1,50 +1,46 @@
 ---
-title: Avoid render-time mutations, no-op array allocations, and reactive DOM refs in Zustand stores
+title: Scope Zustand to cross-component workflows; keep ephemeral page UI and DOM refs in React
 date: 2026-12-03
+last_updated: 2026-12-04
 category: design-patterns
 module: Frontend Stores
 problem_type: best_practice
 component: frontend
 symptoms:
-  - "Migrating local useState adjustment-during-render patterns directly to Zustand triggers external store mutations during render."
-  - "Calling clearSelection() on filter changes allocates a new empty array and re-renders subscribers even when selection is already empty."
-  - "Storing DOM trigger elements in Zustand state requires a useEffect ref mirror for dialog finalFocus."
+  - "Ephemeral single-page dialog and row-selection state in module-level Zustand stores requires manual unmount cleanup effects and leaks across mounts."
+  - "Storing DOM trigger elements in Zustand state or module-level singleton refs bypasses React lifecycle cleanup."
+  - "Subscribing to 20+ individual store selectors in one component creates noisy boilerplate and redundant subscriptions."
 root_cause: state_management_antipattern
 resolution_type: code_fix
 severity: medium
 tags: [zustand, react, state-management, performance, refs, frontend]
 ---
 
-# Avoid render-time mutations, no-op array allocations, and reactive DOM refs in Zustand stores
+# Scope Zustand to cross-component workflows; keep ephemeral page UI and DOM refs in React
 
 ## Problem
 
-When migrating local `useState` state-sprawl in client components (`TransactionsView`, `AccountsView`, `ManualImportView`) into Zustand stores (`stores/transaction-ledger-store.ts`, `stores/accounts-ui-store.ts`, `stores/manual-import-store.ts`), three subtle bugs/inefficiencies surfaced during simplification review:
+Earlier refactors migrated local `useState` in `TransactionsView`, `AccountsView`, and `ManualImportView` into module-level Zustand stores. Two of those stores (`accounts-ui-store` and `transaction-ledger-store`) only held ephemeral single-page UI state (dialog open flags, row selection, and a modal focus trigger ref):
 
-1. **Render-time external store mutations**: React's `useState` pattern of adjusting state during render (`if (previousItems !== items) { setPreviousItems(items); setSelectedIds(...) }`) is invalid once `selectedIds` moves to a Zustand store subscribed to by sibling components (`TransactionList`). Calling `toggleSelectAll` or `clearSelection` during `TransactionsView`'s render mutates an external store mid-render.
-2. **No-op allocations breaking reference equality**: Unconditional `set({ selectedIds: [] })` in `clearSelection` (or `toggleSelectAll(ids, false)` / `toggleRow(id, false)`) allocates a fresh `[]` on every call. Because `clearSelection()` runs on every filter change, all `selectedIds` subscribers re-render even when nothing was selected.
-3. **Reactive DOM refs**: Storing `formTrigger: HTMLButtonElement | null` in Zustand state forced `AccountsView` to mirror it into a `useRef` via `useEffect` solely to pass a `RefObject` to `AccountFormDialog`'s `finalFocus`.
+1. **Global singleton lifecycle mismatch**: Module-level stores survive component unmounts, forcing manual `useEffect(() => () => resetStore(), [])` cleanup hacks and risking state leakage under React Strict Mode.
+2. **Module-level DOM refs**: Exporting a mutable module-level `accountsFormTriggerRef` held a DOM `HTMLButtonElement` outside React's lifecycle.
+3. **Render-time sync and effect chains**: Reconciling out-of-range pagination and stale `selectedIds` via cascading `useEffect`s (or calling setters during render) caused extra render passes and intermediate empty-page flashes.
+4. **Selector sprawl**: `ManualImportView` subscribed to 25 individual `useManualImportStore((s) => s.xxx)` selectors.
 
 ## Solution
 
-1. **Move store synchronization out of render into `useEffect`**:
-   In [transactions-view.tsx](../../../components/transactions/transactions-view.tsx), prune stale `selectedIds` and clear selection on `pageOutOfRange` inside `useEffect`, and call `useTransactionLedgerStore.getState().resetLedgerUI()` on unmount.
-2. **Return `state` unchanged on no-op store updates**:
-   In [transaction-ledger-store.ts](../../../stores/transaction-ledger-store.ts):
-   ```ts
-   clearSelection: () =>
-     set((state) => (state.selectedIds.length === 0 ? state : { selectedIds: [] })),
-   ```
-   Apply the same guard to `toggleSelectAll` (`!checked && state.selectedIds.length === 0`) and `toggleRow` (`!checked && !state.selectedIds.includes(id)`).
-3. **Keep DOM refs outside reactive Zustand state**:
-   In [accounts-ui-store.ts](../../../stores/accounts-ui-store.ts), export a plain module ref object `accountsFormTriggerRef = { current: null as HTMLButtonElement | null }`, assign `.current` directly in `openCreateAccount` / `openEditAccount`, and pass it directly to `AccountFormDialog` without a `useEffect` mirror.
-4. **Batch multi-field transitions into one `set(...)`**:
-   In [manual-import-store.ts](../../../stores/manual-import-store.ts), `finishFileRead` computes the validation result and writes `rawJson`, `validation`, and `requestedStep` in a single `set(...)` call rather than chaining `updateRawJson` + `validateAndPreview`.
+1. **Keep ephemeral single-page UI state and DOM refs in React**:
+   - Removed `stores/accounts-ui-store.ts` and `stores/transaction-ledger-store.ts`.
+   - Moved dialog visibility and `formTriggerRef` (`useRef<HTMLButtonElement>(null)`) into [accounts-view.tsx](../../../components/accounts/accounts-view.tsx), keying `AccountFormDialog` by account ID and open session instead of resetting during render.
+   - Moved ledger selection and modal state into [transactions-view.tsx](../../../components/transactions/transactions-view.tsx), deriving visible selection via pure helpers in [transaction-ledger.ts](../../../lib/transaction-ledger.ts).
+2. **Reserve Zustand for multi-step or cross-component client workflows**:
+   - Kept [manual-import-store.ts](../../../stores/manual-import-store.ts) for the 3-step manual import wizard (async file-read revision guards, draft JSON parsing, and row deselection shared across sibling step components).
+   - Consolidated individual selector subscriptions across `components/import/*.tsx` into grouped slice selectors using `useShallow` from `zustand/react/shallow`.
+   - Batch coupled state transitions (such as `finishFileRead`) into a single `set(...)` call, and return `state` unchanged on no-op resets so subscribers skip unnecessary re-renders.
 
 ## Prevention
 
-When adding or migrating to a Zustand store in `stores/`:
-- Never call store setters during a React component's render body; move derived cleanup into `useEffect` or the event handler that caused the change.
-- Guard array/object reset actions to return `state` when already empty/unchanged so selector subscribers skip no-op re-renders.
-- Keep imperative DOM references (`HTMLButtonElement`, `AbortController`) in non-reactive ref objects, never in reactive store state.
-- Combine coupled state transitions into a single `set(...)` call to avoid back-to-back synchronous notifications.
+Before creating a Zustand store in `stores/`:
+- **Use local `useState` / `useRef`** for single-page modals, row selection, and DOM focus refs so state lifecycle matches component mount/unmount automatically.
+- **Use TanStack Query** for server state and **`nuqs` URL params** for shareable filters/pagination.
+- **Use Zustand** only for genuinely cross-component or multi-step client state machines (like the manual import wizard), always reading slices with `useShallow` and keeping imperative DOM refs out of module scope.

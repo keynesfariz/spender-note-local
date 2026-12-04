@@ -1,7 +1,6 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
@@ -34,16 +33,6 @@ import {
 } from "@/lib/api/triage"
 import { type SenderTriagePolicyView } from "@/lib/api/types.generated"
 
-type PolicyActionState = {
-  pendingPolicyId: string | null
-  policyError: string | null
-}
-
-const INITIAL_POLICY_ACTION_STATE: PolicyActionState = {
-  pendingPolicyId: null,
-  policyError: null,
-}
-
 function policyActionBadgeLabel(action: SenderTriagePolicyView["action"]) {
   return action === "admit" ? "Always import" : "Always ignore"
 }
@@ -54,21 +43,13 @@ export function LearnedSenderPoliciesSection({
   onRecoveryMessage: (message: string | null) => void
 }) {
   const queryClient = useQueryClient()
-  const [actionState, setActionState] = useState<PolicyActionState>(
-    INITIAL_POLICY_ACTION_STATE
-  )
-
-  const { pendingPolicyId, policyError } = actionState
   const policiesQuery = useQuery(triagePoliciesQuery())
 
   const updatePolicyMutation = useMutation({
     mutationFn: (vars: { id: string; action: "admit" | "ignore" }) =>
       updateTriagePolicyApi(vars.id, { action: vars.action }),
-    onMutate: (vars) => {
-      setActionState({
-        pendingPolicyId: vars.id,
-        policyError: null,
-      })
+    onMutate: () => {
+      deletePolicyMutation.reset()
       onRecoveryMessage(null)
     },
     onSuccess: (updated) => {
@@ -80,25 +61,12 @@ export function LearnedSenderPoliciesSection({
         )
       }
     },
-    onError: (err) => {
-      setActionState((prev) => ({
-        ...prev,
-        policyError:
-          err instanceof Error ? err.message : "Failed to update triage rule.",
-      }))
-    },
-    onSettled: () => {
-      setActionState((prev) => ({ ...prev, pendingPolicyId: null }))
-    },
   })
 
   const deletePolicyMutation = useMutation({
     mutationFn: deleteTriagePolicyApi,
-    onMutate: (id) => {
-      setActionState({
-        pendingPolicyId: id,
-        policyError: null,
-      })
+    onMutate: () => {
+      updatePolicyMutation.reset()
       onRecoveryMessage(null)
     },
     onSuccess: (res) => {
@@ -109,20 +77,20 @@ export function LearnedSenderPoliciesSection({
         )
       }
     },
-    onError: (err) => {
-      setActionState((prev) => ({
-        ...prev,
-        policyError:
-          err instanceof Error ? err.message : "Failed to delete triage rule.",
-      }))
-    },
-    onSettled: () => {
-      setActionState((prev) => ({ ...prev, pendingPolicyId: null }))
-    },
   })
 
   const policies = policiesQuery.data ?? []
-  const isPolicyBusy = pendingPolicyId !== null
+  const isPolicyBusy =
+    updatePolicyMutation.isPending || deletePolicyMutation.isPending
+  const policyError = updatePolicyMutation.isError
+    ? updatePolicyMutation.error instanceof Error
+      ? updatePolicyMutation.error.message
+      : "Failed to update triage rule."
+    : deletePolicyMutation.isError
+      ? deletePolicyMutation.error instanceof Error
+        ? deletePolicyMutation.error.message
+        : "Failed to delete triage rule."
+      : null
 
   return (
     <Card>
@@ -170,6 +138,12 @@ export function LearnedSenderPoliciesSection({
                   : "Switch to Always ignore"
               const showIgnoredCount =
                 policy.action === "ignore" || policy.ignored_count > 0
+              const isUpdatingThis =
+                updatePolicyMutation.isPending &&
+                updatePolicyMutation.variables?.id === policy.id
+              const isDeletingThis =
+                deletePolicyMutation.isPending &&
+                deletePolicyMutation.variables === policy.id
 
               return (
                 <div key={policy.id}>
@@ -219,9 +193,7 @@ export function LearnedSenderPoliciesSection({
                           })
                         }
                       >
-                        {pendingPolicyId === policy.id
-                          ? "Updating..."
-                          : switchLabel}
+                        {isUpdatingThis ? "Updating..." : switchLabel}
                       </Button>
 
                       <AlertDialog>
@@ -259,9 +231,7 @@ export function LearnedSenderPoliciesSection({
                                 deletePolicyMutation.mutate(policy.id)
                               }
                             >
-                              {pendingPolicyId === policy.id
-                                ? "Deleting..."
-                                : "Delete rule"}
+                              {isDeletingThis ? "Deleting..." : "Delete rule"}
                             </AlertDialogAction>
                           </AlertDialogFooter>
                         </AlertDialogContent>

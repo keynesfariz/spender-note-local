@@ -35,16 +35,6 @@ import { IgnoredEmailBodyPreview } from "./ignored-email-body"
 const ALL_SENDERS = "__all__"
 const IGNORED_PAGE_SIZE = 25
 
-type PromoteActionState = {
-  promotingEmailId: string | null
-  promoteError: string | null
-}
-
-const INITIAL_PROMOTE_ACTION_STATE: PromoteActionState = {
-  promotingEmailId: null,
-  promoteError: null,
-}
-
 export function IgnoredEmailsSection({
   settings,
 }: {
@@ -56,12 +46,8 @@ export function IgnoredEmailsSection({
     search: "",
     page: 1,
   })
-  const [actionState, setActionState] = useState<PromoteActionState>(
-    INITIAL_PROMOTE_ACTION_STATE
-  )
 
   const { sender: senderFilter, search, page } = filters
-  const { promotingEmailId, promoteError } = actionState
 
   const ignoredQuery = useQuery(
     triageIgnoredEmailsQuery({
@@ -92,31 +78,19 @@ export function IgnoredEmailsSection({
 
   const promoteIgnoredMutation = useMutation({
     mutationFn: promoteIgnoredEmailApi,
-    onMutate: (emailId) => {
-      setActionState({
-        promotingEmailId: emailId,
-        promoteError: null,
-      })
-    },
     onSuccess: () => {
       if ((ignoredQuery.data?.items.length ?? 0) <= 1 && page > 1) {
         setFilters((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }))
       }
       invalidateTriageRelatedQueries(queryClient)
     },
-    onError: (err) => {
-      setActionState((prev) => ({
-        ...prev,
-        promoteError:
-          err instanceof Error
-            ? err.message
-            : "Failed to promote ignored email.",
-      }))
-    },
-    onSettled: () => {
-      setActionState((prev) => ({ ...prev, promotingEmailId: null }))
-    },
   })
+
+  const promoteError = promoteIgnoredMutation.isError
+    ? promoteIgnoredMutation.error instanceof Error
+      ? promoteIgnoredMutation.error.message
+      : "Failed to promote ignored email."
+    : null
 
   const ignoredItems = ignoredQuery.data?.items ?? []
   const ignoredTotalCount = ignoredQuery.data?.totalCount ?? 0
@@ -205,7 +179,9 @@ export function IgnoredEmailsSection({
                 item.amount_minor !== null &&
                 item.amount_minor > 0 &&
                 Boolean(item.currency)
-              const isPromotingThis = promotingEmailId === item.email_id
+              const isPromotingThis =
+                promoteIgnoredMutation.isPending &&
+                promoteIgnoredMutation.variables === item.email_id
 
               return (
                 <div key={item.email_id}>
@@ -255,7 +231,7 @@ export function IgnoredEmailsSection({
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={promotingEmailId !== null}
+                        disabled={promoteIgnoredMutation.isPending}
                         onClick={() =>
                           promoteIgnoredMutation.mutate(item.email_id)
                         }

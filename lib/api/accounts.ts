@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query"
+import { queryOptions, type QueryClient } from "@tanstack/react-query"
 import { apiFetch } from "./client"
 import type {
   AccountIdentifierInput,
@@ -89,3 +89,19 @@ export const mergeAccountsApi = (input: {
     method: "POST",
     body: JSON.stringify(input),
   })
+
+export const ACCOUNT_RELATED_QUERY_KEYS = [
+  ["accounts"],
+  ["senders"],
+  ["spending"],
+  ["transactions"],
+  ["sync-status"],
+] as const
+
+export function invalidateAccountRelatedQueries(
+  queryClient: Pick<QueryClient, "invalidateQueries">
+) {
+  for (const queryKey of ACCOUNT_RELATED_QUERY_KEYS) {
+    void queryClient.invalidateQueries({ queryKey })
+  }
+}

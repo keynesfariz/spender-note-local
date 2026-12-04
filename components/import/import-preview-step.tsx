@@ -20,6 +20,8 @@ import {
 } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
+import { getAccountTypeBadge } from "@/lib/account-type-badge"
+import { getErrorMessage } from "@/lib/errors"
 import { formatMinorCurrency } from "@/lib/format"
 import type {
   ParsedManualImportRow,
@@ -168,17 +170,10 @@ export function ImportPreviewStep({
         </div>
         {accounts.length > 0 && (
           <div className="flex items-center gap-2">
-            {selectedAccount && (
-              <Badge
-                className={
-                  selectedAccount.type === "credit_card"
-                    ? "bg-credit text-credit-foreground"
-                    : "bg-wallet text-wallet-foreground"
-                }
-              >
-                {selectedAccount.type === "credit_card" ? "Credit" : "Wallet"}
-              </Badge>
-            )}
+            {selectedAccount && (() => {
+              const badge = getAccountTypeBadge(selectedAccount.type)
+              return <Badge className={badge.className}>{badge.label}</Badge>
+            })()}
             <Label htmlFor="preview-account" className="sr-only">
               Target account
             </Label>
@@ -310,9 +305,7 @@ export function ImportPreviewStep({
             <AlertCircleIcon className="size-4" />
             <AlertTitle>Import failed</AlertTitle>
             <AlertDescription>
-              {importError instanceof Error
-                ? importError.message
-                : "Failed to import transactions."}
+              {getErrorMessage(importError, "Failed to import transactions.")}
             </AlertDescription>
           </Alert>
         )}

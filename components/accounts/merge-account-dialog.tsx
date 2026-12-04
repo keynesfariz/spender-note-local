@@ -22,8 +22,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { mergeAccountsApi } from "@/lib/api/accounts"
+import {
+  invalidateAccountRelatedQueries,
+  mergeAccountsApi,
+} from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 import { formatMinorCurrency } from "@/lib/format"
 
 import { ACCOUNT_TYPE_LABELS } from "./account-type-labels"
@@ -90,20 +94,14 @@ export function MergeAccountDialog({
   const mergeMutation = useMutation({
     mutationFn: mergeAccountsApi,
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["accounts"] })
-      void queryClient.invalidateQueries({ queryKey: ["senders"] })
-      void queryClient.invalidateQueries({ queryKey: ["spending"] })
-      void queryClient.invalidateQueries({ queryKey: ["transactions"] })
-      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
+      invalidateAccountRelatedQueries(queryClient)
       if (sourceAccount && selectedTarget) {
         onMerged?.(`Merged ${sourceAccount.name} into ${selectedTarget.name}.`)
       }
       onOpenChange(false)
     },
     onError: (err) => {
-      setFormError(
-        err instanceof Error ? err.message : "Could not merge accounts."
-      )
+      setFormError(getErrorMessage(err, "Could not merge accounts."))
     },
   })
 

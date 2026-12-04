@@ -33,6 +33,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { getAccountTypeBadgeClass } from "@/lib/account-type-badge"
+import { getErrorMessage } from "@/lib/errors"
 import {
   useTransactionInspector,
   type NavigationGuard,
@@ -87,9 +89,7 @@ export function InspectorBody(props: InspectorProps) {
     return (
       <Alert variant="destructive">
         <AlertDescription>
-          {detailQuery.error instanceof Error
-            ? detailQuery.error.message
-            : "Transaction not found."}
+          {getErrorMessage(detailQuery.error, "Transaction not found.")}
         </AlertDescription>
       </Alert>
     )
@@ -225,13 +225,7 @@ function InspectorForm({
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           {tx.account_name ? (
-            <Badge
-              className={
-                accountOption?.type === "credit_card"
-                  ? "bg-credit text-credit-foreground"
-                  : "bg-wallet text-wallet-foreground"
-              }
-            >
+            <Badge className={getAccountTypeBadgeClass(accountOption?.type)}>
               {isTransfer
                 ? `${tx.account_name} → ${tx.destination_account_name}`
                 : tx.account_name}

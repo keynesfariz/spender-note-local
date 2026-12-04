@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { getAccountTypeBadgeClass } from "@/lib/account-type-badge"
 import {
   useManualImportStore,
   type ManualImportParseContext,
@@ -198,13 +199,7 @@ export function ImportJsonInput({
         {selectedAccount && (
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span>Importing to</span>
-            <Badge
-              className={
-                selectedAccount.type === "credit_card"
-                  ? "bg-credit text-credit-foreground"
-                  : "bg-wallet text-wallet-foreground"
-              }
-            >
+            <Badge className={getAccountTypeBadgeClass(selectedAccount.type)}>
               {selectedAccount.name} ({selectedAccount.currency})
             </Badge>
           </div>

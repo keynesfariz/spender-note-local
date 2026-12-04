@@ -332,87 +332,67 @@ func resolveNormalizedCategory(rawCategory *string, categories []string) string 
 	return validCategories[0]
 }
 
-func NormalizeExtractedResult(raw *RawExtraction, rawJSON string, input ExtractInput) (*ExtractResult, error) {
-	if raw.EmailKind == "non_transaction" {
-		currency := resolveNormalizedCurrency(raw, input)
-		var amountMinor int64
-		if isoCurrencyRe.MatchString(currency) && raw.AmountDecimal != nil && strings.TrimSpace(*raw.AmountDecimal) != "" {
-			resolvedAmount := recoverTruncatedZeroDecimalAmount(*raw.AmountDecimal, currency, input.CleanedText)
-			if parsedMinor, err := parseAmountToMinor(resolvedAmount, currency); err == nil && parsedMinor > 0 {
-				amountMinor = parsedMinor
-			}
-		} else if !isoCurrencyRe.MatchString(currency) {
-			currency = ""
-		}
-
-		merchantRaw := ""
-		if raw.Merchant != nil {
-			merchantRaw = strings.TrimSpace(*raw.Merchant)
-		}
-
-		category := ""
-		if amountMinor > 0 {
-			category = resolveNormalizedCategory(raw.Category, input.Categories)
-		}
-
-		occurredAtUtc := ""
-		if amountMinor > 0 || input.ReceivedAtUtc != "" {
-			occurredAtUtc = ParseRawExtractedDateTimeToUtc(
-				raw.TransactionDate,
-				raw.TransactionTime,
-				raw.TimezoneOffset,
-				input.UserTimezone,
-				input.ReceivedAtUtc,
-			)
-		}
-
-		return &ExtractResult{
-			EmailKind:        "non_transaction",
-			AmountMinor:      amountMinor,
-			Currency:         currency,
-			OccurredAtUtc:    occurredAtUtc,
-			MerchantRaw:      merchantRaw,
-			Category:         category,
-			PaymentMethodRaw: trimNonEmpty(raw.PaymentMethod),
-			BankAccountHint:  trimNonEmpty(raw.BankAccountHint),
-			MatchedAccountID: trimNonEmpty(raw.MatchedAccountID),
-			AccountTypeGuess: trimNonEmpty(raw.AccountTypeGuess),
-			ReferenceCode:    trimNonEmpty(raw.ReferenceCode),
-			RawJSON:          rawJSON,
-		}, nil
-	}
-
+func resolveNormalizedMoney(raw *RawExtraction, input ExtractInput, strict bool) (string, int64, error) {
 	currency := resolveNormalizedCurrency(raw, input)
 	if currency == "" {
-		return nil, &ExtractionError{Message: "Missing currency for transaction extraction"}
+		if strict {
+			return "", 0, &ExtractionError{Message: "Missing currency for transaction extraction"}
+		}
+		return "", 0, nil
 	}
 	if !isoCurrencyRe.MatchString(currency) {
-		return nil, &ExtractionError{Message: fmt.Sprintf("Invalid currency in extraction: %s", currency)}
+		if strict {
+			return "", 0, &ExtractionError{Message: fmt.Sprintf("Invalid currency in extraction: %s", currency)}
+		}
+		return "", 0, nil
 	}
 
 	if raw.AmountDecimal == nil || strings.TrimSpace(*raw.AmountDecimal) == "" {
-		return nil, &ExtractionError{Message: "Missing amount_decimal for transaction extraction"}
+		if strict {
+			return "", 0, &ExtractionError{Message: "Missing amount_decimal for transaction extraction"}
+		}
+		return currency, 0, nil
 	}
+
 	resolvedAmount := recoverTruncatedZeroDecimalAmount(*raw.AmountDecimal, currency, input.CleanedText)
 	amountMinor, err := parseAmountToMinor(resolvedAmount, currency)
 	if err != nil {
-		return nil, &ExtractionError{Message: fmt.Sprintf("Invalid amount_decimal %q for %s: %v", *raw.AmountDecimal, currency, err), Cause: err}
+		if strict {
+			return "", 0, &ExtractionError{Message: fmt.Sprintf("Invalid amount_decimal %q for %s: %v", *raw.AmountDecimal, currency, err), Cause: err}
+		}
+		return currency, 0, nil
 	}
 
-	occurredAtUtc := ParseRawExtractedDateTimeToUtc(
-		raw.TransactionDate,
-		raw.TransactionTime,
-		raw.TimezoneOffset,
-		input.UserTimezone,
-		input.ReceivedAtUtc,
-	)
+	return currency, amountMinor, nil
+}
+
+func NormalizeExtractedResult(raw *RawExtraction, rawJSON string, input ExtractInput) (*ExtractResult, error) {
+	isNonTransaction := raw.EmailKind == "non_transaction"
+	currency, amountMinor, err := resolveNormalizedMoney(raw, input, !isNonTransaction)
+	if err != nil {
+		return nil, err
+	}
 
 	merchantRaw := ""
-	if raw.Merchant != nil && strings.TrimSpace(*raw.Merchant) != "" {
+	if raw.Merchant != nil {
 		merchantRaw = strings.TrimSpace(*raw.Merchant)
 	}
 
-	category := resolveNormalizedCategory(raw.Category, input.Categories)
+	category := ""
+	if !isNonTransaction || amountMinor > 0 {
+		category = resolveNormalizedCategory(raw.Category, input.Categories)
+	}
+
+	occurredAtUtc := ""
+	if !isNonTransaction || amountMinor > 0 || input.ReceivedAtUtc != "" {
+		occurredAtUtc = ParseRawExtractedDateTimeToUtc(
+			raw.TransactionDate,
+			raw.TransactionTime,
+			raw.TimezoneOffset,
+			input.UserTimezone,
+			input.ReceivedAtUtc,
+		)
+	}
 
 	return &ExtractResult{
 		EmailKind:        raw.EmailKind,

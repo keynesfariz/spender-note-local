@@ -1332,3 +1332,118 @@ func TestEnrichTransactionsFromSources_ExampleLengthAndColonlessVendorRecovery(t
 		t.Fatalf("expected colonless vendor remark to resolve to GoFood: Sate Khas Senayan, got %q", recovered.Remark)
 	}
 }
+
+func TestDomainMutations_TypedErrors(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctA := seedTestAccount(t, gdb, "acct-typed-a", "Card A", "IDR")
+	acctB := seedTestAccount(t, gdb, "acct-typed-b", "Card B", "IDR")
+
+	expA, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 15000, OccurredAtUtc: "2026-11-23T05:00:00Z", Remark: "Coffee", AccountID: &acctA,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expB, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 25000, OccurredAtUtc: "2026-11-23T06:00:00Z", Remark: "Lunch", AccountID: &acctB,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	incA, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		Kind: "income", AmountMinor: 50000, OccurredAtUtc: "2026-11-23T07:00:00Z", Remark: "Salary", AccountID: &acctA,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertValidation := func(name string, err error) {
+		t.Helper()
+		var ve *ValidationError
+		if err == nil || !errors.As(err, &ve) {
+			t.Fatalf("%s: expected ValidationError, got %T: %v", name, err, err)
+		}
+	}
+	assertNotFound := func(name string, err error) {
+		t.Helper()
+		var nfe *NotFoundError
+		if err == nil || !errors.As(err, &nfe) {
+			t.Fatalf("%s: expected NotFoundError, got %T: %v", name, err, err)
+		}
+	}
+	assertConflict := func(name string, err error) {
+		t.Helper()
+		var ce *ConflictError
+		if err == nil || !errors.As(err, &ce) {
+			t.Fatalf("%s: expected ConflictError, got %T: %v", name, err, err)
+		}
+	}
+
+	// ValidationError cases
+	_, err = CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 0, OccurredAtUtc: "2026-11-23T05:00:00Z", Remark: "Zero",
+	})
+	assertValidation("create zero amount", err)
+
+	_, err = CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{expA.ID}, Remark: "Only one", OccurredAtUtc: "2026-11-23T05:00:00Z",
+	})
+	assertValidation("combine < 2 ids", err)
+
+	_, err = CreateAccount(gdb, CreateAccountInput{Name: "   ", Type: "debit_card"})
+	assertValidation("create account blank name", err)
+
+	_, err = UpdateSyncSettings(gdb, 0)
+	assertValidation("sync batch limit out of range", err)
+
+	_, err = CreateSender(gdb, CreateSenderInput{Email: "not-an-email"})
+	assertValidation("invalid sender email", err)
+
+	// NotFoundError cases
+	_, err = UpdateTransaction(gdb, "missing-tx-id", UpdateTransactionInput{})
+	assertNotFound("update missing tx", err)
+
+	err = DeleteTransaction(gdb, "missing-tx-id")
+	assertNotFound("delete missing tx", err)
+
+	_, err = CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{expA.ID, "missing-tx-id"}, Remark: "Combine missing", OccurredAtUtc: "2026-11-23T05:00:00Z",
+	})
+	assertNotFound("combine missing tx", err)
+
+	_, err = UpdateAccount(gdb, "missing-acct-id", UpdateAccountInput{})
+	assertNotFound("update missing account", err)
+
+	_, err = ConfirmAccount(gdb, "missing-acct-id")
+	assertNotFound("confirm missing account", err)
+
+	err = DeleteAccount(gdb, "missing-acct-id")
+	assertNotFound("delete missing account", err)
+
+	err = DeleteSender(gdb, "missing-sender-id")
+	assertNotFound("delete missing sender", err)
+
+	// ConflictError cases
+	_, err = CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{expA.ID, incA.ID}, Remark: "Mix kind", OccurredAtUtc: "2026-11-23T05:00:00Z",
+	})
+	assertConflict("combine non-expense", err)
+
+	_, err = CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{expA.ID, expB.ID}, Remark: "Mix account", OccurredAtUtc: "2026-11-23T05:00:00Z",
+	})
+	assertConflict("combine mismatched account", err)
+
+	_, err = DuplicateMergeTransactions(gdb, expA.ID, expB.ID)
+	assertConflict("duplicate merge mismatched account", err)
+
+	if _, err := CreateSender(gdb, CreateSenderInput{Email: "alerts@bank.example"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = CreateSender(gdb, CreateSenderInput{Email: "alerts@bank.example"})
+	assertConflict("duplicate sender email", err)
+
+	usd := "USD"
+	_, err = UpdateLocaleSettings(gdb, UpdateLocaleInput{CountryCode: "ID", Currency: &usd})
+	assertConflict("locked currency change", err)
+}

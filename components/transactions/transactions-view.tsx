@@ -14,7 +14,7 @@ import {
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs"
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { PageLayout } from "@/components/PageLayout"
@@ -220,9 +220,21 @@ export function TransactionsView() {
   const unreviewedInRangeCount = txQuery.data?.unreviewedInRangeCount ?? 0
   const { page: effectivePage, totalPages } = deriveEffectivePage({
     requestedPage: activePage,
-    totalCount: txQuery.data?.totalCount,
+    totalCount: txQuery.isPlaceholderData ? undefined : txQuery.data?.totalCount,
     pageSize: TRANSACTIONS_PAGE_SIZE,
   })
+
+  useEffect(() => {
+    if (!isSkippedTab && effectivePage !== activePage) {
+      void setFilters({ page: effectivePage })
+    }
+  }, [isSkippedTab, effectivePage, activePage, setFilters])
+
+  useEffect(() => {
+    if (isSkippedTab && effectiveSkippedPage !== skippedPage) {
+      void setFilters({ skippedPage: effectiveSkippedPage })
+    }
+  }, [isSkippedTab, effectiveSkippedPage, skippedPage, setFilters])
 
   const markReviewedMutation = useMutation({
     mutationFn: markTransactionsReviewedApi,

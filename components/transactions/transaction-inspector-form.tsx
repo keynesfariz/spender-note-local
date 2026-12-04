@@ -97,6 +97,7 @@ export function InspectorBody(props: InspectorProps) {
 
   return (
     <InspectorForm
+      key={detail.transaction.id}
       {...props}
       detail={detail}
       categories={categories}

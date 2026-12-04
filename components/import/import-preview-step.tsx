@@ -5,6 +5,7 @@ import {
   ListChecksIcon,
 } from "lucide-react"
 import { useMemo } from "react"
+import { useShallow } from "zustand/react/shallow"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -66,22 +67,28 @@ export function ImportPreviewStep({
   importError: unknown
   onSubmitImport: (selectedValidRows: ParsedManualImportRow[]) => void
 }) {
-  const setStep = useManualImportStore((s) => s.setStep)
-  const setSelectedAccountId = useManualImportStore(
-    (s) => s.setSelectedAccountId
-  )
-  const previewFilter = useManualImportStore((s) => s.previewFilter)
-  const setPreviewFilter = useManualImportStore((s) => s.setPreviewFilter)
-  const confirmCurrencyMismatch = useManualImportStore(
-    (s) => s.confirmCurrencyMismatch
-  )
-  const setConfirmCurrencyMismatch = useManualImportStore(
-    (s) => s.setConfirmCurrencyMismatch
-  )
-  const deselectedIndices = useManualImportStore((s) => s.deselectedIndices)
-  const toggleRowSelection = useManualImportStore((s) => s.toggleRowSelection)
-  const toggleAllVisibleValidInStore = useManualImportStore(
-    (s) => s.toggleAllVisibleValid
+  const {
+    setStep,
+    setSelectedAccountId,
+    previewFilter,
+    setPreviewFilter,
+    confirmCurrencyMismatch,
+    setConfirmCurrencyMismatch,
+    deselectedIndices,
+    toggleRowSelection,
+    toggleAllVisibleValid: toggleAllVisibleValidInStore,
+  } = useManualImportStore(
+    useShallow((s) => ({
+      setStep: s.setStep,
+      setSelectedAccountId: s.setSelectedAccountId,
+      previewFilter: s.previewFilter,
+      setPreviewFilter: s.setPreviewFilter,
+      confirmCurrencyMismatch: s.confirmCurrencyMismatch,
+      setConfirmCurrencyMismatch: s.setConfirmCurrencyMismatch,
+      deselectedIndices: s.deselectedIndices,
+      toggleRowSelection: s.toggleRowSelection,
+      toggleAllVisibleValid: s.toggleAllVisibleValid,
+    }))
   )
 
   const validRows = useMemo(

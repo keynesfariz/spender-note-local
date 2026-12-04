@@ -24,11 +24,8 @@ import {
   buildTagFilterItems,
   resolveRangeSelectionIds,
 } from "@/lib/transaction-list"
-import {
-  selectSelectedTransactions,
-  useTransactionLedgerStore,
-} from "@/stores/transaction-ledger-store"
 
+import type { ManualMergeMode } from "./manual-merge-dialog"
 import { TransactionListBulkBar } from "./transaction-list-bulk-bar"
 import {
   TransactionListFilters,
@@ -50,6 +47,7 @@ export type TransactionListData = {
 
 export type TransactionListFilterProps = {
   search: string
+  searchResetKey: number
   onSearchChange: (value: string) => void
   category: string
   onCategoryChange: (value: string) => void
@@ -85,15 +83,26 @@ export type TransactionListActionProps = {
   onResetDeleteError: () => void
 }
 
+export type TransactionListSelectionProps = {
+  selectedTransactions: TransactionListItem[]
+  deleteDialogOpen: boolean
+  onDeleteDialogOpenChange: (open: boolean) => void
+  onToggleRow: (id: string, checked: boolean) => void
+  onToggleSelectAll: (ids: string[], checked: boolean) => void
+  onOpenMerge: (mode: ManualMergeMode) => void
+}
+
 export function TransactionList({
   data,
   filters,
   pagination,
+  selection,
   actions,
 }: {
   data: TransactionListData
   filters: TransactionListFilterProps
   pagination: TransactionListPaginationProps
+  selection: TransactionListSelectionProps
   actions: TransactionListActionProps
 }) {
   const {
@@ -109,6 +118,7 @@ export function TransactionList({
   } = data
   const {
     search,
+    searchResetKey,
     onSearchChange,
     category,
     onCategoryChange,
@@ -137,20 +147,14 @@ export function TransactionList({
     onResetDeleteError,
   } = actions
 
-  const selectedIds = useTransactionLedgerStore((s) => s.selectedIds)
-  const searchResetKey = useTransactionLedgerStore((s) => s.searchResetKey)
-  const deleteDialogOpen = useTransactionLedgerStore((s) => s.deleteDialogOpen)
-  const setDeleteDialogOpen = useTransactionLedgerStore(
-    (s) => s.setDeleteDialogOpen
-  )
-  const setMergeMode = useTransactionLedgerStore((s) => s.setMergeMode)
-  const toggleRow = useTransactionLedgerStore((s) => s.toggleRow)
-  const toggleSelectAll = useTransactionLedgerStore((s) => s.toggleSelectAll)
-
-  const selectedTransactions = useMemo(
-    () => selectSelectedTransactions(transactions, selectedIds),
-    [selectedIds, transactions]
-  )
+  const {
+    selectedTransactions,
+    deleteDialogOpen,
+    onDeleteDialogOpenChange: setDeleteDialogOpen,
+    onToggleRow: toggleRow,
+    onToggleSelectAll: toggleSelectAll,
+    onOpenMerge,
+  } = selection
 
   const onToggleRow = useCallback(
     (id: string, checked: boolean) => {
@@ -172,12 +176,12 @@ export function TransactionList({
   )
 
   const onOpenDuplicateMerge = useCallback(
-    () => setMergeMode("duplicate"),
-    [setMergeMode]
+    () => onOpenMerge("duplicate"),
+    [onOpenMerge]
   )
   const onOpenCombine = useCallback(
-    () => setMergeMode("combine"),
-    [setMergeMode]
+    () => onOpenMerge("combine"),
+    [onOpenMerge]
   )
   const onMarkAsTransfer = useCallback(
     () => onMarkAsTransferWithSelection(selectedTransactions),

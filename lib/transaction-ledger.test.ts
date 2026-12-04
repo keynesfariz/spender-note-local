@@ -2,150 +2,83 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
-  buildLedgerParams,
-  getLedgerFreshness,
-  getRelativeLedgerRefetchInterval,
+  clampPage,
+  deriveEffectivePage,
+  getTotalPages,
+  selectAllIds,
+  selectSelectedTransactions,
+  selectVisibleSelectedIds,
+  toggleSelectedId,
 } from "./transaction-ledger"
 
-test("buildLedgerParams derives range flags and normalizes sentinel filter values", () => {
-  const relative = buildLedgerParams({
-    from: null,
-    to: null,
-    range: null,
-    search: "  coffee  ",
-    category: "",
-    tag: "t1",
-    accountId: "all",
-    source: "all",
-    unreviewed: false,
-  })
-  assert.equal(relative.isAllDates, false)
-  assert.equal(relative.isRelativeRange, true)
-  assert.equal(relative.ledgerParams.ledgerRange, "dates")
-  assert.equal(relative.ledgerParams.search, "coffee")
-  assert.equal(relative.ledgerParams.accountId, undefined)
-  assert.equal(relative.ledgerParams.sourceType, undefined)
-  assert.equal(relative.ledgerParams.tag, "t1")
-
-  const bounded = buildLedgerParams({
-    from: "2026-11-01",
-    to: "2026-11-30",
-    range: null,
-    search: "",
-    category: "Food",
-    tag: "",
-    accountId: "acct-1",
-    source: "manual",
-    unreviewed: false,
-  })
-  assert.equal(bounded.isAllDates, false)
-  assert.equal(bounded.isRelativeRange, false)
-  assert.equal(bounded.ledgerParams.ledgerRange, "dates")
-  assert.equal(bounded.ledgerParams.startDate, "2026-11-01")
-  assert.equal(bounded.ledgerParams.endDate, "2026-11-30")
-  assert.equal(bounded.ledgerParams.category, "Food")
-
-  const allDates = buildLedgerParams({
-    from: "2026-11-01",
-    to: "2026-11-30",
-    range: "all",
-    search: "   ",
-    category: "Food",
-    tag: "",
-    accountId: "acct-1",
-    source: "gmail",
-    unreviewed: true,
-  })
-  assert.equal(allDates.isAllDates, true)
-  assert.equal(allDates.isRelativeRange, false)
-  assert.equal(allDates.ledgerParams.ledgerRange, "all")
-  assert.equal(allDates.ledgerParams.startDate, undefined)
-  assert.equal(allDates.ledgerParams.endDate, undefined)
-  assert.equal(allDates.ledgerParams.accountId, "acct-1")
-  assert.equal(allDates.ledgerParams.sourceType, "gmail")
-  assert.equal(allDates.ledgerParams.unreviewedOnly, true)
+test("getTotalPages computes at least 1 page for empty and non-empty counts", () => {
+  assert.equal(getTotalPages(0, 25), 1)
+  assert.equal(getTotalPages(-5, 25), 1)
+  assert.equal(getTotalPages(1, 25), 1)
+  assert.equal(getTotalPages(25, 25), 1)
+  assert.equal(getTotalPages(26, 25), 2)
+  assert.equal(getTotalPages(50, 0), 1)
 })
 
-test("getRelativeLedgerRefetchInterval clamps to 1s and stops on error or missing boundary", () => {
-  assert.equal(getRelativeLedgerRefetchInterval(undefined, "success", 0), false)
-  assert.equal(
-    getRelativeLedgerRefetchInterval("2026-12-01T00:00:00Z", "error", 0),
-    false
+test("clampPage bounds page numbers between 1 and totalPages", () => {
+  assert.equal(clampPage(0, 3), 1)
+  assert.equal(clampPage(-2, 3), 1)
+  assert.equal(clampPage(2, 3), 2)
+  assert.equal(clampPage(5, 3), 3)
+  assert.equal(clampPage(Number.NaN, 3), 1)
+  assert.equal(clampPage(2.9, 3), 2)
+})
+
+test("deriveEffectivePage preserves requested page before totalCount loads and clamps once loaded", () => {
+  assert.deepEqual(
+    deriveEffectivePage({ requestedPage: 3, totalCount: undefined, pageSize: 25 }),
+    { page: 3, totalPages: 1, wasClamped: false }
   )
-  const boundaryMs = Date.parse("2026-12-01T00:00:00Z")
-  assert.equal(
-    getRelativeLedgerRefetchInterval(
-      "2026-12-01T00:00:00Z",
-      "success",
-      boundaryMs - 5_000
-    ),
-    5_000
+
+  assert.deepEqual(
+    deriveEffectivePage({ requestedPage: 0, totalCount: undefined, pageSize: 25 }),
+    { page: 1, totalPages: 1, wasClamped: false }
   )
-  assert.equal(
-    getRelativeLedgerRefetchInterval(
-      "2026-12-01T00:00:00Z",
-      "success",
-      boundaryMs + 500
-    ),
-    1_000
+
+  assert.deepEqual(
+    deriveEffectivePage({ requestedPage: 3, totalCount: 30, pageSize: 25 }),
+    { page: 2, totalPages: 2, wasClamped: true }
+  )
+
+  assert.deepEqual(
+    deriveEffectivePage({ requestedPage: 2, totalCount: 50, pageSize: 25 }),
+    { page: 2, totalPages: 2, wasClamped: false }
+  )
+
+  assert.deepEqual(
+    deriveEffectivePage({ requestedPage: 2, totalCount: 0, pageSize: 25 }),
+    { page: 1, totalPages: 1, wasClamped: true }
   )
 })
 
-test("getLedgerFreshness flags expired relative ledgers and timezone mismatches", () => {
-  const boundaryMs = Date.parse("2026-12-01T00:00:00Z")
+test("selectVisibleSelectedIds and selectSelectedTransactions intersect selection with visible rows", () => {
+  const items = [{ id: "tx-1" }, { id: "tx-2" }, { id: "tx-3" }]
 
-  const fresh = getLedgerFreshness({
-    isRelativeRange: true,
-    ledger: {
-      configured: true,
-      timezone: "Asia/Jakarta",
-      nextDayUtc: "2026-12-02T00:00:00Z",
-    },
-    mountedAt: boundaryMs,
-    timezone: "Asia/Jakarta",
-  })
-  assert.equal(fresh.ledgerExpired, false)
-  assert.equal(fresh.localeMismatch, false)
-  assert.equal(fresh.displayLedger, true)
+  assert.deepEqual(
+    selectVisibleSelectedIds(items, ["tx-2", "tx-missing", "tx-1"]),
+    ["tx-2", "tx-1"]
+  )
+  assert.deepEqual(selectVisibleSelectedIds([], ["tx-1"]), [])
+  assert.deepEqual(selectVisibleSelectedIds(items, []), [])
 
-  const expired = getLedgerFreshness({
-    isRelativeRange: true,
-    ledger: {
-      configured: true,
-      timezone: "Asia/Jakarta",
-      nextDayUtc: "2026-12-01T00:00:00Z",
-    },
-    mountedAt: boundaryMs,
-    timezone: "Asia/Jakarta",
-  })
-  assert.equal(expired.ledgerExpired, true)
-  assert.equal(expired.localeMismatch, false)
-  assert.equal(expired.displayLedger, false)
+  assert.deepEqual(
+    selectSelectedTransactions(items, ["tx-3", "tx-missing", "tx-1"]),
+    [{ id: "tx-1" }, { id: "tx-3" }]
+  )
+})
 
-  const nonRelativePastBoundary = getLedgerFreshness({
-    isRelativeRange: false,
-    ledger: {
-      configured: true,
-      timezone: "Asia/Jakarta",
-      nextDayUtc: "2026-12-01T00:00:00Z",
-    },
-    mountedAt: boundaryMs,
-    timezone: "Asia/Jakarta",
-  })
-  assert.equal(nonRelativePastBoundary.ledgerExpired, false)
-  assert.equal(nonRelativePastBoundary.displayLedger, true)
+test("toggleSelectedId and selectAllIds update selection immutably", () => {
+  assert.deepEqual(toggleSelectedId(["tx-1"], "tx-2", true), ["tx-1", "tx-2"])
+  assert.deepEqual(toggleSelectedId(["tx-1"], "tx-1", true), ["tx-1"])
+  assert.deepEqual(toggleSelectedId(["tx-1", "tx-2"], "tx-1", false), ["tx-2"])
+  assert.deepEqual(toggleSelectedId(["tx-1"], "tx-9", false), ["tx-1"])
 
-  const mismatch = getLedgerFreshness({
-    isRelativeRange: false,
-    ledger: {
-      configured: true,
-      timezone: "UTC",
-      nextDayUtc: "2026-12-02T00:00:00Z",
-    },
-    mountedAt: boundaryMs,
-    timezone: "Asia/Jakarta",
-  })
-  assert.equal(mismatch.ledgerExpired, false)
-  assert.equal(mismatch.localeMismatch, true)
-  assert.equal(mismatch.displayLedger, false)
+  assert.deepEqual(selectAllIds([], ["tx-1", "tx-2"], true), ["tx-1", "tx-2"])
+  assert.deepEqual(selectAllIds(["tx-1"], ["tx-1", "tx-2"], false), [])
+  assert.deepEqual(selectAllIds([], ["tx-1", "tx-2"], false), [])
 })

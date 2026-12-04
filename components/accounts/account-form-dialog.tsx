@@ -73,32 +73,6 @@ export function AccountFormDialog({
     setForm((prev) => ({ ...prev, ...patch }))
   }
 
-  function resetForm(
-    nextAccount: AccountSummary | null | undefined,
-    nextCurrency: string,
-    nextTimezone: string | null | undefined
-  ) {
-    setForm(buildAccountFormState(nextAccount, nextCurrency, nextTimezone))
-  }
-
-  const [previous, setPrevious] = useState({
-    open: false,
-    account,
-    currency,
-    timezone,
-  })
-  const inputsChanged =
-    previous.open !== open ||
-    previous.account !== account ||
-    previous.currency !== currency ||
-    previous.timezone !== timezone
-  if (inputsChanged) {
-    setPrevious({ open, account, currency, timezone })
-  }
-  if (inputsChanged && open) {
-    resetForm(account, currency, timezone)
-  }
-
   const saveMutation = useMutation({
     mutationFn: async (payload: AccountFormPayload) => {
       if (payload.id) {

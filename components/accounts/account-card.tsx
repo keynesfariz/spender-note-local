@@ -27,8 +27,7 @@ import {
   preloadAccountFormDialog,
   preloadMergeAccountDialog,
   preloadReconcileAccountDialog,
-  useAccountsUIStore,
-} from "@/stores/accounts-ui-store"
+} from "./preload-account-dialogs"
 import {
   ArrowUpRightIcon,
   CreditCardIcon,
@@ -54,18 +53,20 @@ export function AccountCard({
   timezone,
   confirming,
   onConfirm,
+  onEdit,
+  onReconcile,
+  onMerge,
+  onDelete,
 }: {
   account: AccountSummary
   timezone: string | null | undefined
   confirming: boolean
   onConfirm: (id: string) => void
+  onEdit: (account: AccountSummary, trigger: HTMLButtonElement | null) => void
+  onReconcile: (account: AccountSummary) => void
+  onMerge: (account: AccountSummary) => void
+  onDelete: (account: AccountSummary) => void
 }) {
-  const openEditAccount = useAccountsUIStore((s) => s.openEditAccount)
-  const setReconcilingAccount = useAccountsUIStore(
-    (s) => s.setReconcilingAccount
-  )
-  const setMergingAccount = useAccountsUIStore((s) => s.setMergingAccount)
-  const setDeletingAccount = useAccountsUIStore((s) => s.setDeletingAccount)
   const moreButtonRef = useRef<HTMLButtonElement | null>(null)
   const AccountIcon =
     account.type === "digital_wallet"
@@ -237,7 +238,7 @@ export function AccountCard({
               className="min-h-10 sm:min-h-8"
               onPointerEnter={preloadMergeAccountDialog}
               onFocus={preloadMergeAccountDialog}
-              onClick={() => setMergingAccount(account)}
+              onClick={() => onMerge(account)}
             >
               Merge into...
             </Button>
@@ -251,7 +252,7 @@ export function AccountCard({
             className="min-h-10 sm:min-h-8"
             onPointerEnter={preloadReconcileAccountDialog}
             onFocus={preloadReconcileAccountDialog}
-            onClick={() => setReconcilingAccount(account)}
+            onClick={() => onReconcile(account)}
           >
             {account.computed_balance_minor === null
               ? "Set balance"
@@ -277,7 +278,7 @@ export function AccountCard({
             {account.status === "provisional" && (
               <DropdownMenuItem
                 onPointerEnter={preloadReconcileAccountDialog}
-                onClick={() => setReconcilingAccount(account)}
+                onClick={() => onReconcile(account)}
               >
                 <ScaleIcon className="size-4" />
                 {account.computed_balance_minor === null
@@ -288,7 +289,7 @@ export function AccountCard({
             <DropdownMenuItem
               onPointerEnter={preloadAccountFormDialog}
               onClick={(event) =>
-                openEditAccount(
+                onEdit(
                   account,
                   moreButtonRef.current ??
                     (event.currentTarget as unknown as HTMLButtonElement)
@@ -301,7 +302,7 @@ export function AccountCard({
             {account.status !== "provisional" && (
               <DropdownMenuItem
                 onPointerEnter={preloadMergeAccountDialog}
-                onClick={() => setMergingAccount(account)}
+                onClick={() => onMerge(account)}
               >
                 <GitMergeIcon className="size-4" />
                 Merge into...
@@ -310,7 +311,7 @@ export function AccountCard({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
-              onClick={() => setDeletingAccount(account)}
+              onClick={() => onDelete(account)}
             >
               <Trash2Icon className="size-4" />
               Delete account

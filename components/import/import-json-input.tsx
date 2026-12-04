@@ -16,6 +16,7 @@ import {
   type ChangeEvent,
   type DragEvent,
 } from "react"
+import { useShallow } from "zustand/react/shallow"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -45,18 +46,35 @@ export function ImportJsonInput({
   hasReceipt?: boolean
   onResetImport: () => void
 }) {
-  const rawJson = useManualImportStore((s) => s.rawJson)
-  const uploadedFileName = useManualImportStore((s) => s.uploadedFileName)
-  const isReadingFile = useManualImportStore((s) => s.isReadingFile)
-  const fileError = useManualImportStore((s) => s.fileError)
-  const validation = useManualImportStore((s) => s.validation)
-  const updateRawJson = useManualImportStore((s) => s.updateRawJson)
-  const clearJson = useManualImportStore((s) => s.clearJson)
-  const setStep = useManualImportStore((s) => s.setStep)
-  const validateAndPreview = useManualImportStore((s) => s.validateAndPreview)
-  const startFileRead = useManualImportStore((s) => s.startFileRead)
-  const failFileRead = useManualImportStore((s) => s.failFileRead)
-  const finishFileRead = useManualImportStore((s) => s.finishFileRead)
+  const {
+    rawJson,
+    uploadedFileName,
+    isReadingFile,
+    fileError,
+    validation,
+    updateRawJson,
+    clearJson,
+    setStep,
+    validateAndPreview,
+    startFileRead,
+    failFileRead,
+    finishFileRead,
+  } = useManualImportStore(
+    useShallow((s) => ({
+      rawJson: s.rawJson,
+      uploadedFileName: s.uploadedFileName,
+      isReadingFile: s.isReadingFile,
+      fileError: s.fileError,
+      validation: s.validation,
+      updateRawJson: s.updateRawJson,
+      clearJson: s.clearJson,
+      setStep: s.setStep,
+      validateAndPreview: s.validateAndPreview,
+      startFileRead: s.startFileRead,
+      failFileRead: s.failFileRead,
+      finishFileRead: s.finishFileRead,
+    }))
+  )
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const currentContext = useRef(validationContext)

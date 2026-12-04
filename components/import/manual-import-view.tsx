@@ -1,43 +1,11 @@
 "use client"
 
-import { ImportPreviewTable } from "./import-preview-table"
-import { ImportJsonInput } from "./import-json-input"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  AlertCircleIcon,
-  AlertTriangleIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  CheckCircle2Icon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CopyIcon,
-  ListChecksIcon,
-  RotateCcwIcon,
-  ShieldAlertIcon,
-  SparklesIcon,
-} from "lucide-react"
-import Link from "next/link"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { CheckIcon } from "lucide-react"
+import { useEffect, useMemo, useRef } from "react"
 
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { PageLayout } from "@/components/PageLayout"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
-import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { accountOptionsQuery } from "@/lib/api/accounts"
 import { categoriesQuery } from "@/lib/api/categories"
 import { localeQuery } from "@/lib/api/settings"
@@ -46,13 +14,15 @@ import {
   importManualTransactionsApi,
   invalidateTransactionRelatedQueries,
 } from "@/lib/api/transactions"
-import { formatMinorCurrency } from "@/lib/format"
-import { AccountSelect } from "./import-account-select"
-import { buildManualImportPrompt } from "@/lib/manual-import"
+import type { ParsedManualImportRow } from "@/lib/manual-import"
 import {
   useManualImportStore,
   type ManualImportWizardStep,
 } from "@/stores/manual-import-store"
+import { ImportJsonInput } from "./import-json-input"
+import { ImportPreviewStep } from "./import-preview-step"
+import { ImportPromptStep } from "./import-prompt-step"
+import { ImportReceiptCard } from "./import-receipt-card"
 
 const WIZARD_STEPS: ReadonlyArray<{
   step: ManualImportWizardStep
@@ -90,52 +60,13 @@ export function ManualImportView() {
   const requestedStep = useManualImportStore((s) => s.requestedStep)
   const setStep = useManualImportStore((s) => s.setStep)
   const selectedAccountId = useManualImportStore((s) => s.selectedAccountId)
-  const setSelectedAccountId = useManualImportStore(
-    (s) => s.setSelectedAccountId
-  )
-  const customInstructions = useManualImportStore((s) => s.customInstructions)
-  const setCustomInstructions = useManualImportStore(
-    (s) => s.setCustomInstructions
-  )
-  const hasCopiedPrompt = useManualImportStore((s) => s.hasCopiedPrompt)
-  const setHasCopiedPrompt = useManualImportStore((s) => s.setHasCopiedPrompt)
-  const copyError = useManualImportStore((s) => s.copyError)
-  const setCopyError = useManualImportStore((s) => s.setCopyError)
-  const promptExpanded = useManualImportStore((s) => s.promptExpanded)
-  const togglePromptExpanded = useManualImportStore(
-    (s) => s.togglePromptExpanded
-  )
   const rawJson = useManualImportStore((s) => s.rawJson)
   const isReadingFile = useManualImportStore((s) => s.isReadingFile)
   const validation = useManualImportStore((s) => s.validation)
-  const previewFilter = useManualImportStore((s) => s.previewFilter)
-  const setPreviewFilter = useManualImportStore((s) => s.setPreviewFilter)
-  const confirmCurrencyMismatch = useManualImportStore(
-    (s) => s.confirmCurrencyMismatch
-  )
-  const setConfirmCurrencyMismatch = useManualImportStore(
-    (s) => s.setConfirmCurrencyMismatch
-  )
-  const deselectedIndices = useManualImportStore((s) => s.deselectedIndices)
-  const toggleRowSelection = useManualImportStore((s) => s.toggleRowSelection)
-  const toggleAllVisibleValidInStore = useManualImportStore(
-    (s) => s.toggleAllVisibleValid
-  )
   const validateAndPreview = useManualImportStore((s) => s.validateAndPreview)
   const bumpInputRevision = useManualImportStore((s) => s.bumpInputRevision)
   const onImportSuccess = useManualImportStore((s) => s.onImportSuccess)
   const startOver = useManualImportStore((s) => s.startOver)
-
-  const [copied, setCopied] = useState(false)
-  const copyTimerRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current)
-      }
-    }
-  }, [])
 
   const effectiveAccountId =
     selectedAccountId || (accounts.length > 0 ? accounts[0].id : "")
@@ -149,27 +80,6 @@ export function ManualImportView() {
       })),
     [accounts]
   )
-
-  const generatedPrompt = useMemo(() => {
-    if (!isConfigured || !selectedAccount) return ""
-    return buildManualImportPrompt({
-      accountName: selectedAccount.name,
-      accountType: selectedAccount.type,
-      currency,
-      timezone,
-      categories: categoryNames,
-      tags: tagNames,
-      customInstructions,
-    })
-  }, [
-    isConfigured,
-    selectedAccount,
-    currency,
-    timezone,
-    categoryNames,
-    tagNames,
-    customInstructions,
-  ])
 
   const parseOptions = useMemo(
     () => ({
@@ -215,96 +125,6 @@ export function ManualImportView() {
   const parsedResult = importMutation.isPending
     ? validation?.result
     : currentResult
-  const validRows = useMemo(
-    () => (parsedResult?.rows ?? []).filter((r) => r.valid),
-    [parsedResult]
-  )
-  const invalidRows = useMemo(
-    () => (parsedResult?.rows ?? []).filter((r) => !r.valid),
-    [parsedResult]
-  )
-  const invalidRowsCount = invalidRows.length
-  const selectedValidRows = useMemo(
-    () => validRows.filter((r) => !deselectedIndices.has(r.index)),
-    [validRows, deselectedIndices]
-  )
-
-  const attentionRows = useMemo(
-    () =>
-      (parsedResult?.rows ?? []).filter(
-        (r) =>
-          !r.valid ||
-          (!r.categoryMatched && Boolean(r.rawCategory)) ||
-          r.droppedTags.length > 0
-      ),
-    [parsedResult]
-  )
-
-  const displayedRows = useMemo(
-    () =>
-      previewFilter === "attention" && attentionRows.length > 0
-        ? attentionRows
-        : (parsedResult?.rows ?? []),
-    [previewFilter, attentionRows, parsedResult]
-  )
-
-  const summaryStats = useMemo(() => {
-    const byCurrency = new Map<
-      string,
-      { expensesMinor: number; incomeMinor: number }
-    >()
-    let minDate = ""
-    let maxDate = ""
-    const fallbackCurrency = selectedAccount?.currency || currency || "USD"
-
-    for (const row of selectedValidRows) {
-      const rowCurrency = row.currency || fallbackCurrency
-      const bucket = byCurrency.get(rowCurrency) ?? {
-        expensesMinor: 0,
-        incomeMinor: 0,
-      }
-      if (row.kind === "income") {
-        bucket.incomeMinor += row.amountMinor
-      } else {
-        bucket.expensesMinor += row.amountMinor
-      }
-      byCurrency.set(rowCurrency, bucket)
-
-      if (row.dateDisplay) {
-        if (!minDate || row.dateDisplay < minDate) minDate = row.dateDisplay
-        if (!maxDate || row.dateDisplay > maxDate) maxDate = row.dateDisplay
-      }
-    }
-
-    const totals =
-      byCurrency.size > 0
-        ? Array.from(byCurrency.entries()).map(([curr, values]) => ({
-            currency: curr,
-            ...values,
-          }))
-        : [{ currency: fallbackCurrency, expensesMinor: 0, incomeMinor: 0 }]
-
-    return {
-      totals,
-      dateSpan:
-        minDate && maxDate
-          ? minDate === maxDate
-            ? minDate
-            : `${minDate} – ${maxDate}`
-          : null,
-    }
-  }, [selectedValidRows, selectedAccount, currency])
-
-  const mismatchedCurrencies = useMemo(() => {
-    if (!selectedAccount?.currency) return []
-    const mismatched = new Set<string>()
-    for (const row of selectedValidRows) {
-      if (row.currency && row.currency !== selectedAccount.currency) {
-        mismatched.add(row.currency)
-      }
-    }
-    return Array.from(mismatched)
-  }, [selectedValidRows, selectedAccount])
 
   const receipt = importMutation.data
   const importedCount = receipt?.importedCount ?? null
@@ -338,7 +158,7 @@ export function ManualImportView() {
     }
   }
 
-  function submitImport() {
+  function submitImport(selectedValidRows: ParsedManualImportRow[]) {
     if (submitting.current || !canPreview || !selectedAccount) return
     const transactions = selectedValidRows.flatMap((row) =>
       row.payload ? [row.payload] : []
@@ -353,53 +173,11 @@ export function ManualImportView() {
     })
   }
 
-  async function handleCopyPrompt() {
-    if (!generatedPrompt) return
-    setCopyError("")
-    try {
-      await navigator.clipboard.writeText(generatedPrompt)
-      setCopied(true)
-      setHasCopiedPrompt(true)
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current)
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false)
-        copyTimerRef.current = null
-      }, 2000)
-    } catch {
-      setCopyError(
-        "Could not copy automatically. Click 'Show full prompt' below to copy manually."
-      )
-    }
-  }
-
   function handleStartOver() {
     startOver()
     importMutation.reset()
   }
 
-  const visibleValidRows = useMemo(
-    () => displayedRows.filter((r) => r.valid),
-    [displayedRows]
-  )
-  const selectedVisibleValidCount = useMemo(
-    () =>
-      visibleValidRows.filter((r) => !deselectedIndices.has(r.index)).length,
-    [visibleValidRows, deselectedIndices]
-  )
-
-  function toggleAllVisibleValid(checked: boolean) {
-    toggleAllVisibleValidInStore(
-      visibleValidRows.map((row) => row.index),
-      checked
-    )
-  }
-
-  const allVisibleValidSelected =
-    visibleValidRows.length > 0 &&
-    selectedVisibleValidCount === visibleValidRows.length
-  const someVisibleValidSelected = selectedVisibleValidCount > 0
   const canAdvanceStep1 = Boolean(isConfigured && selectedAccount)
 
   return (
@@ -464,184 +242,19 @@ export function ManualImportView() {
       </nav>
 
       {step === 1 && (
-        <Card className="gap-5 pt-0">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border/60 bg-summary px-6 py-3.5">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <SparklesIcon className="size-4 text-muted-foreground" />
-              Prepare extraction prompt
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Configure your target account on the left; copy the live prompt on
-              the right.
-            </CardDescription>
-          </div>
-          <CardContent>
-            <div className="grid gap-6 lg:grid-cols-3 lg:items-stretch">
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="import-account">Target account</Label>
-                  {accountsDataQuery.isLoading ? (
-                    <Skeleton
-                      role="status"
-                      aria-label="Loading accounts"
-                      className="h-9 w-full rounded-lg"
-                    />
-                  ) : accounts.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      No accounts found.{" "}
-                      <Link
-                        href="/accounts"
-                        className="text-link underline underline-offset-4"
-                      >
-                        Create an account
-                      </Link>{" "}
-                      first.
-                    </p>
-                  ) : (
-                    <AccountSelect
-                      id="import-account"
-                      className="w-full"
-                      items={accountSelectItems}
-                      value={effectiveAccountId}
-                      onValueChange={setSelectedAccountId}
-                    />
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="import-custom-instructions">
-                    Additional instructions (optional)
-                  </Label>
-                  <Input
-                    id="import-custom-instructions"
-                    placeholder='e.g. Ignore any transactions labelled "cash cow"'
-                    value={customInstructions}
-                    onChange={(e) => setCustomInstructions(e.target.value)}
-                  />
-                </div>
-
-                {copyError && (
-                  <Alert variant="destructive">
-                    <AlertCircleIcon className="size-4" />
-                    <AlertDescription>{copyError}</AlertDescription>
-                  </Alert>
-                )}
-              </div>
-
-              <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-muted/25 lg:col-span-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5">
-                  <span className="text-xs font-medium text-foreground">
-                    Generated prompt preview
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {generatedPrompt && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        onClick={togglePromptExpanded}
-                        aria-expanded={promptExpanded}
-                        className="text-xs text-muted-foreground hover:text-foreground"
-                      >
-                        {promptExpanded ? (
-                          <>
-                            Collapse
-                            <ChevronUpIcon
-                              className="ml-1 size-3.5"
-                              aria-hidden="true"
-                            />
-                          </>
-                        ) : (
-                          <>
-                            Show full prompt
-                            <ChevronDownIcon
-                              className="ml-1 size-3.5"
-                              aria-hidden="true"
-                            />
-                          </>
-                        )}
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      size="xs"
-                      disabled={!generatedPrompt}
-                      onClick={handleCopyPrompt}
-                    >
-                      {copied ? (
-                        <>
-                          <CheckIcon
-                            className="mr-1 size-3.5"
-                            aria-hidden="true"
-                          />
-                          Copied prompt
-                        </>
-                      ) : (
-                        <>
-                          <CopyIcon
-                            className="mr-1 size-3.5"
-                            aria-hidden="true"
-                          />
-                          Copy prompt
-                        </>
-                      )}
-                    </Button>
-                    <span role="status" aria-live="polite" className="sr-only">
-                      {copied ? "Prompt copied to clipboard." : ""}
-                    </span>
-                  </div>
-                </div>
-                <div className="relative flex-1">
-                  <pre
-                    id="generated-prompt"
-                    aria-label="Generated extraction prompt"
-                    className={`px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground ${
-                      promptExpanded
-                        ? "max-h-[32rem] overflow-y-auto"
-                        : "max-h-60 overflow-hidden"
-                    }`}
-                  >
-                    {generatedPrompt ||
-                      "Select an account and configure Settings to generate the prompt."}
-                  </pre>
-                  {generatedPrompt && !promptExpanded && (
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card via-card/80 to-transparent"
-                    />
-                  )}
-                </div>
-              </div>
-            </div>
-          </CardContent>
-          <CardFooter className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-2 text-xs text-muted-foreground">
-              <ShieldAlertIcon
-                className="mt-0.5 size-3.5 shrink-0 text-primary"
-                aria-hidden="true"
-              />
-              <span>
-                <strong className="font-medium text-foreground">
-                  Privacy note:
-                </strong>{" "}
-                Manual PDF import uses whichever chat or vision model you choose
-                outside this app&apos;s local-only boundary. Redact account
-                numbers or personal details before uploading to a cloud chat, or
-                use a local vision-capable model.
-              </span>
-            </div>
-            <Button
-              type="button"
-              variant={hasCopiedPrompt ? "default" : "outline"}
-              disabled={!canAdvanceStep1}
-              onClick={() => setStep(2)}
-              className="shrink-0"
-            >
-              Next: Upload or paste
-              <ArrowRightIcon className="ml-1.5 size-4" />
-            </Button>
-          </CardFooter>
-        </Card>
+        <ImportPromptStep
+          accounts={accounts}
+          accountsLoading={accountsDataQuery.isLoading}
+          accountSelectItems={accountSelectItems}
+          effectiveAccountId={effectiveAccountId}
+          selectedAccount={selectedAccount}
+          isConfigured={isConfigured}
+          currency={currency}
+          timezone={timezone}
+          categoryNames={categoryNames}
+          tagNames={tagNames}
+          canAdvanceStep1={canAdvanceStep1}
+        />
       )}
 
       {step === 2 && (
@@ -654,261 +267,27 @@ export function ManualImportView() {
       )}
 
       {step === 3 && importedCount !== null && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CheckCircle2Icon className="size-5 text-primary" />
-              Imported {importedCount}{" "}
-              {importedCount === 1 ? "transaction" : "transactions"}
-            </CardTitle>
-            <CardDescription className="flex flex-wrap items-center gap-1.5">
-              <span>Saved as unreviewed manual transactions</span>
-              {importedAccountName && (
-                <>
-                  <span>on</span>
-                  <Badge
-                    className={
-                      importedAccountType === "credit_card"
-                        ? "bg-credit text-credit-foreground"
-                        : "bg-wallet text-wallet-foreground"
-                    }
-                  >
-                    {importedAccountName}
-                  </Badge>
-                </>
-              )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center gap-3">
-            <Link
-              href="/transactions?range=all&source=manual&unreviewed=true"
-              className={buttonVariants()}
-            >
-              Review imported transactions
-              <ArrowRightIcon className="ml-1.5 size-4" />
-            </Link>
-            <Button type="button" variant="outline" onClick={handleStartOver}>
-              <RotateCcwIcon className="mr-1.5 size-4" />
-              Import another statement
-            </Button>
-          </CardContent>
-        </Card>
+        <ImportReceiptCard
+          importedCount={importedCount}
+          accountName={importedAccountName}
+          accountType={importedAccountType}
+          onStartOver={handleStartOver}
+        />
       )}
 
       {step === 3 && importedCount === null && parsedResult && (
-        <Card>
-          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <ListChecksIcon className="size-4 text-muted-foreground" />
-                Preview &amp; select rows to import
-              </CardTitle>
-              <CardDescription>
-                {selectedValidRows.length} of {validRows.length} valid{" "}
-                {validRows.length === 1 ? "row" : "rows"} selected
-                {invalidRowsCount > 0
-                  ? ` · ${invalidRowsCount} invalid ${invalidRowsCount === 1 ? "row" : "rows"} excluded`
-                  : ""}
-                . Unmatched categories default to Other and unmatched tags are
-                dropped.
-              </CardDescription>
-            </div>
-            {accounts.length > 0 && (
-              <div className="flex items-center gap-2">
-                {selectedAccount && (
-                  <Badge
-                    className={
-                      selectedAccount.type === "credit_card"
-                        ? "bg-credit text-credit-foreground"
-                        : "bg-wallet text-wallet-foreground"
-                    }
-                  >
-                    {selectedAccount.type === "credit_card"
-                      ? "Credit"
-                      : "Wallet"}
-                  </Badge>
-                )}
-                <Label htmlFor="preview-account" className="sr-only">
-                  Target account
-                </Label>
-                <AccountSelect
-                  id="preview-account"
-                  disabled={importMutation.isPending}
-                  className="w-48"
-                  items={accountSelectItems}
-                  value={effectiveAccountId}
-                  onValueChange={setSelectedAccountId}
-                />
-              </div>
-            )}
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-summary px-4 py-3">
-              <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-                <div>
-                  <dt className="text-muted-foreground">Expenses</dt>
-                  <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
-                    {summaryStats.totals
-                      .map((t) =>
-                        formatMinorCurrency(t.expensesMinor, t.currency)
-                      )
-                      .join(" · ")}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Income</dt>
-                  <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
-                    {summaryStats.totals
-                      .map((t) =>
-                        formatMinorCurrency(t.incomeMinor, t.currency)
-                      )
-                      .join(" · ")}
-                  </dd>
-                </div>
-                {summaryStats.dateSpan && (
-                  <div>
-                    <dt className="text-muted-foreground">Date span</dt>
-                    <dd className="mt-0.5 font-mono text-sm font-medium tabular-nums">
-                      {summaryStats.dateSpan}
-                    </dd>
-                  </div>
-                )}
-              </dl>
-
-              {attentionRows.length > 0 && (
-                <div
-                  role="group"
-                  aria-label="Filter preview rows"
-                  className="flex items-center gap-1 rounded-4xl border border-border bg-card p-0.5"
-                >
-                  <Button
-                    type="button"
-                    size="xs"
-                    aria-pressed={previewFilter === "all"}
-                    variant={previewFilter === "all" ? "secondary" : "ghost"}
-                    onClick={() => setPreviewFilter("all")}
-                  >
-                    All ({parsedResult.rows.length})
-                  </Button>
-                  <Button
-                    type="button"
-                    size="xs"
-                    aria-pressed={previewFilter === "attention"}
-                    variant={
-                      previewFilter === "attention" ? "secondary" : "ghost"
-                    }
-                    onClick={() => setPreviewFilter("attention")}
-                  >
-                    Needs attention ({attentionRows.length})
-                  </Button>
-                </div>
-              )}
-            </div>
-
-            {mismatchedCurrencies.length > 0 && selectedAccount && (
-              <Alert variant="destructive">
-                <AlertTriangleIcon className="size-4" />
-                <AlertTitle>Currency mismatch</AlertTitle>
-                <AlertDescription className="space-y-2.5">
-                  <p>
-                    Selected rows are in {mismatchedCurrencies.join(", ")}, but{" "}
-                    <strong>{selectedAccount.name}</strong> uses{" "}
-                    {selectedAccount.currency}. Switch the target account above
-                    or confirm below before importing.
-                  </p>
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-                    <Checkbox
-                      checked={confirmCurrencyMismatch}
-                      disabled={importMutation.isPending}
-                      onCheckedChange={(checked) =>
-                        setConfirmCurrencyMismatch(Boolean(checked))
-                      }
-                    />
-                    <span>
-                      Import anyway into {selectedAccount.name} (
-                      {selectedAccount.currency})
-                    </span>
-                  </label>
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {invalidRowsCount > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-warning-border bg-warning px-4 py-2.5 text-xs text-warning-foreground">
-                <div className="flex items-center gap-2">
-                  <AlertTriangleIcon
-                    className="size-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {invalidRowsCount} invalid{" "}
-                    {invalidRowsCount === 1 ? "row" : "rows"} will be skipped
-                    automatically. You can import the {selectedValidRows.length}{" "}
-                    valid {selectedValidRows.length === 1 ? "row" : "rows"} now
-                    or go back to edit the output.
-                  </span>
-                </div>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={importMutation.isPending}
-                  onClick={() => setStep(2)}
-                >
-                  Edit output
-                </Button>
-              </div>
-            )}
-
-            {importMutation.isError && (
-              <Alert variant="destructive">
-                <AlertCircleIcon className="size-4" />
-                <AlertTitle>Import failed</AlertTitle>
-                <AlertDescription>
-                  {importMutation.error instanceof Error
-                    ? importMutation.error.message
-                    : "Failed to import transactions."}
-                </AlertDescription>
-              </Alert>
-            )}
-
-            <ImportPreviewTable
-              allVisibleValidSelected={allVisibleValidSelected}
-              someVisibleValidSelected={someVisibleValidSelected}
-              importPending={importMutation.isPending}
-              visibleValidCount={visibleValidRows.length}
-              toggleAllVisibleValid={toggleAllVisibleValid}
-              rows={displayedRows}
-              deselectedIndices={deselectedIndices}
-              toggleRowSelection={toggleRowSelection}
-            />
-          </CardContent>
-          <CardFooter className="flex items-center justify-between border-t pt-4">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={importMutation.isPending}
-              onClick={() => setStep(2)}
-            >
-              <ArrowLeftIcon className="mr-1.5 size-4" />
-              Back
-            </Button>
-            <Button
-              type="button"
-              disabled={
-                selectedValidRows.length === 0 ||
-                !selectedAccount ||
-                importMutation.isPending ||
-                (mismatchedCurrencies.length > 0 && !confirmCurrencyMismatch)
-              }
-              onClick={submitImport}
-            >
-              {importMutation.isPending
-                ? "Importing..."
-                : `Import ${selectedValidRows.length} ${selectedValidRows.length === 1 ? "transaction" : "transactions"}${selectedAccount ? ` to ${selectedAccount.name}` : ""}`}
-            </Button>
-          </CardFooter>
-        </Card>
+        <ImportPreviewStep
+          parsedResult={parsedResult}
+          accounts={accounts}
+          accountSelectItems={accountSelectItems}
+          effectiveAccountId={effectiveAccountId}
+          selectedAccount={selectedAccount}
+          defaultCurrency={currency}
+          importPending={importMutation.isPending}
+          importIsError={importMutation.isError}
+          importError={importMutation.error}
+          onSubmitImport={submitImport}
+        />
       )}
     </PageLayout>
   )

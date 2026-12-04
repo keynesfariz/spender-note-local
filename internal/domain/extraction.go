@@ -183,27 +183,47 @@ func RecomputeTransactionFromSources(tx *gorm.DB, transactionID string, nowUtc s
 		if err != nil {
 			return err
 		}
-		setClauses := `account_id = COALESCE(?, account_id),
-				amount_minor = ?,
-				currency = ?,
-				occurred_at_utc = ?,
-				category_id = ?,
-				updated_at_utc = ?`
-		args := []any{
-			accountID, *primary.AmountMinor, *primary.Currency, *primary.OccurredAtUtc,
-			resolvedCategory.ID, nowUtc,
+		fields := recomputedTransactionFields{
+			AccountID:     accountID,
+			AmountMinor:   *primary.AmountMinor,
+			Currency:      *primary.Currency,
+			OccurredAtUtc: *primary.OccurredAtUtc,
+			CategoryID:    resolvedCategory.ID,
+			UpdatedAtUtc:  nowUtc,
 		}
 		if !t.RemarkUserEdited {
-			setClauses += `,
-				remark = ?`
-			args = append(args, remark)
+			fields.Remark = &remark
 		}
-		args = append(args, transactionID)
-		if err := tx.Exec(`UPDATE transactions SET `+setClauses+` WHERE id = ?`, args...).Error; err != nil {
+		if err := updateRecomputedTransaction(tx, transactionID, fields); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+type recomputedTransactionFields struct {
+	AccountID     *string
+	AmountMinor   int64
+	Currency      string
+	OccurredAtUtc string
+	CategoryID    string
+	UpdatedAtUtc  string
+	Remark        *string
+}
+
+func updateRecomputedTransaction(tx *gorm.DB, transactionID string, fields recomputedTransactionFields) error {
+	updates := map[string]any{
+		"account_id":      gorm.Expr("COALESCE(?, account_id)", fields.AccountID),
+		"amount_minor":    fields.AmountMinor,
+		"currency":        fields.Currency,
+		"occurred_at_utc": fields.OccurredAtUtc,
+		"category_id":     fields.CategoryID,
+		"updated_at_utc":  fields.UpdatedAtUtc,
+	}
+	if fields.Remark != nil {
+		updates["remark"] = *fields.Remark
+	}
+	return tx.Model(&db.Transaction{}).Where("id = ?", transactionID).Updates(updates).Error
 }
 
 // ResolveEffectiveEmailRole resolves transaction source roles (`card_charge` or

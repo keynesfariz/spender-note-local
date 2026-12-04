@@ -228,6 +228,26 @@ func lookupTriagePolicyActionInTx(tx *gorm.DB, senderEmail, signatureKey string)
 	return action, true
 }
 
+func persistScreenedOutEmailInTx(
+	tx *gorm.DB,
+	extraction db.EmailExtraction,
+	onSkipped func(tx *gorm.DB) error,
+) error {
+	if err := db.ReplaceEmailExtraction(tx, extraction); err != nil {
+		return err
+	}
+	if err := tx.Model(&db.RawEmail{}).Where("id = ?", extraction.EmailID).Updates(map[string]any{
+		"status":        string(RawEmailStatusNonTransaction),
+		"error_message": nil,
+	}).Error; err != nil {
+		return err
+	}
+	if onSkipped != nil {
+		return onSkipped(tx)
+	}
+	return nil
+}
+
 // ScreenPendingEmail evaluates pre-LLM screening rules (billing statement filter
 // followed by sender_triage_policies ignore lookup). When screened out, it opens
 // db.RunImmediateTx, persists email_extractions and raw_emails.status, and invokes
@@ -244,25 +264,13 @@ func ScreenPendingEmail(
 
 	if IsBillingStatementEmail(email.Subject, email.CleanedText, countryCode) {
 		err := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
-			if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
+			return persistScreenedOutEmailInTx(tx, db.EmailExtraction{
 				ID:              uuid.NewString(),
 				EmailID:         email.ID,
 				EmailKind:       string(RawEmailStatusNonTransaction),
 				ExtractionModel: ExtractionModelBillingStatement,
 				RawLlmJSON:      `{"email_kind":"non_transaction","reason":"billing_statement_filter"}`,
-			}); err != nil {
-				return err
-			}
-			if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
-				"status":        string(RawEmailStatusNonTransaction),
-				"error_message": nil,
-			}).Error; err != nil {
-				return err
-			}
-			if onSkipped != nil {
-				return onSkipped(tx)
-			}
-			return nil
+			}, onSkipped)
 		})
 		if err != nil {
 			return ScreeningResult{}, err
@@ -279,7 +287,7 @@ func ScreenPendingEmail(
 				return nil
 			}
 			ignored := string(TriageStateIgnored)
-			if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
+			if err := persistScreenedOutEmailInTx(tx, db.EmailExtraction{
 				ID:                   uuid.NewString(),
 				EmailID:              email.ID,
 				EmailKind:            string(RawEmailStatusNonTransaction),
@@ -289,19 +297,8 @@ func ScreenPendingEmail(
 				TriageSubjectPattern: &sig.SubjectPattern,
 				TriageBodyCue:        &sig.BodyCue,
 				TriageState:          &ignored,
-			}); err != nil {
+			}, onSkipped); err != nil {
 				return err
-			}
-			if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
-				"status":        string(RawEmailStatusNonTransaction),
-				"error_message": nil,
-			}).Error; err != nil {
-				return err
-			}
-			if onSkipped != nil {
-				if err := onSkipped(tx); err != nil {
-					return err
-				}
 			}
 			skipped = true
 			return nil
@@ -414,20 +411,7 @@ func AdmitLLMExtraction(
 		return AdmissionResult{Outcome: outcome}, nil
 	}
 
-	txID, createdProv, err := admitTransactionInTx(tx, admitTransactionParams{
-		email:         email,
-		effectiveRole: extraction.EmailKind,
-		amountMinor:   extracted.AmountMinor,
-		currency:      currency,
-		occurredAt:    occurredAt,
-		merchantRaw:   merchantRaw,
-		category:      canonicalCategory,
-		bankHint:      extracted.BankAccountHint,
-		pmRaw:         extracted.PaymentMethodRaw,
-		llmAcctID:     extracted.MatchedAccountID,
-		acctTypeGuess: extracted.AccountTypeGuess,
-		refCode:       extracted.ReferenceCode,
-	})
+	txID, createdProv, err := admitTransactionInTx(tx, email, extraction, "")
 	if err != nil {
 		return AdmissionResult{}, err
 	}
@@ -474,21 +458,20 @@ func PromoteStoredDraft(
 		return AdmissionResult{}, &ConflictError{Message: "Email extraction is no longer available."}
 	}
 
-	txID, createdProv, err := admitTransactionInTx(tx, admitTransactionParams{
-		email:         draft.Email,
-		effectiveRole: effectiveRole,
-		amountMinor:   *draft.AmountMinor,
-		currency:      currency,
-		occurredAt:    occurredAt,
-		merchantRaw:   draft.MerchantRaw,
-		category:      canonicalCategory,
-		bankHint:      draft.BankAccountHint,
-		pmRaw:         draft.PaymentMethodRaw,
-		llmAcctID:     draft.LlmAccountID,
-		acctTypeGuess: draft.AccountTypeGuess,
-		refCode:       draft.ReferenceCode,
-		nowUtc:        nowUtc,
-	})
+	txID, createdProv, err := admitTransactionInTx(tx, draft.Email, db.EmailExtraction{
+		EmailID:          draft.Email.ID,
+		EmailKind:        effectiveRole,
+		AmountMinor:      draft.AmountMinor,
+		Currency:         &currency,
+		OccurredAtUtc:    &occurredAt,
+		MerchantRaw:      draft.MerchantRaw,
+		Category:         &canonicalCategory,
+		PaymentMethodRaw: draft.PaymentMethodRaw,
+		BankAccountHint:  draft.BankAccountHint,
+		LlmAccountID:     draft.LlmAccountID,
+		AccountTypeGuess: draft.AccountTypeGuess,
+		ReferenceCode:    draft.ReferenceCode,
+	}, nowUtc)
 	if err != nil {
 		return AdmissionResult{}, err
 	}
@@ -532,7 +515,7 @@ func PromoteExtractedEmail(
 	promoted := string(TriageStatePromoted)
 	amt := extracted.AmountMinor
 
-	if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
+	extraction := db.EmailExtraction{
 		ID:                   uuid.NewString(),
 		EmailID:              email.ID,
 		EmailKind:            effectiveRole,
@@ -552,25 +535,12 @@ func PromoteExtractedEmail(
 		TriageSubjectPattern: &sig.SubjectPattern,
 		TriageBodyCue:        &sig.BodyCue,
 		TriageState:          &promoted,
-	}); err != nil {
+	}
+	if err := db.ReplaceEmailExtraction(tx, extraction); err != nil {
 		return AdmissionResult{}, err
 	}
 
-	txID, createdProv, err := admitTransactionInTx(tx, admitTransactionParams{
-		email:         email,
-		effectiveRole: effectiveRole,
-		amountMinor:   amt,
-		currency:      currency,
-		occurredAt:    occurredAt,
-		merchantRaw:   merchantRaw,
-		category:      canonicalCategory,
-		bankHint:      extracted.BankAccountHint,
-		pmRaw:         extracted.PaymentMethodRaw,
-		llmAcctID:     extracted.MatchedAccountID,
-		acctTypeGuess: extracted.AccountTypeGuess,
-		refCode:       extracted.ReferenceCode,
-		nowUtc:        nowUtc,
-	})
+	txID, createdProv, err := admitTransactionInTx(tx, email, extraction, nowUtc)
 	if err != nil {
 		return AdmissionResult{}, err
 	}
@@ -582,31 +552,37 @@ func PromoteExtractedEmail(
 	}, nil
 }
 
-type admitTransactionParams struct {
-	email         AdmissionEmail
-	effectiveRole string
-	amountMinor   int64
-	currency      string
-	occurredAt    string
-	merchantRaw   *string
-	category      string
-	bankHint      *string
-	pmRaw         *string
-	llmAcctID     *string
-	acctTypeGuess *string
-	refCode       *string
-	nowUtc        string
-}
+func admitTransactionInTx(
+	tx *gorm.DB,
+	email AdmissionEmail,
+	extraction db.EmailExtraction,
+	nowUtc string,
+) (txID string, createdProv *AccountSummary, err error) {
+	var amountMinor int64
+	if extraction.AmountMinor != nil {
+		amountMinor = *extraction.AmountMinor
+	}
+	var currency string
+	if extraction.Currency != nil {
+		currency = *extraction.Currency
+	}
+	var occurredAt string
+	if extraction.OccurredAtUtc != nil {
+		occurredAt = *extraction.OccurredAtUtc
+	}
+	var category string
+	if extraction.Category != nil {
+		category = *extraction.Category
+	}
 
-func admitTransactionInTx(tx *gorm.DB, p admitTransactionParams) (txID string, createdProv *AccountSummary, err error) {
-	acctID := MatchAccountForExtraction(tx, p.email.SenderID, p.llmAcctID)
+	acctID := MatchAccountForExtraction(tx, email.SenderID, extraction.LlmAccountID)
 	if acctID == nil {
 		prov, spErr := createProvisionalAccountBestEffortInTx(tx, ProvisionalAccountParams{
-			FromAddress:      p.email.FromAddress,
-			BankAccountHint:  p.bankHint,
-			PaymentMethod:    p.pmRaw,
-			AccountTypeGuess: p.acctTypeGuess,
-			Currency:         &p.currency,
+			FromAddress:      email.FromAddress,
+			BankAccountHint:  extraction.BankAccountHint,
+			PaymentMethod:    extraction.PaymentMethodRaw,
+			AccountTypeGuess: extraction.AccountTypeGuess,
+			Currency:         &currency,
 		})
 		if spErr != nil {
 			return "", nil, spErr
@@ -619,27 +595,27 @@ func admitTransactionInTx(tx *gorm.DB, p admitTransactionParams) (txID string, c
 	}
 
 	rawMerchant := ""
-	if p.merchantRaw != nil {
-		rawMerchant = strings.TrimSpace(*p.merchantRaw)
+	if extraction.MerchantRaw != nil {
+		rawMerchant = strings.TrimSpace(*extraction.MerchantRaw)
 	}
 	txID, err = SaveExtractedTransactionInTx(tx, ExtractedTransactionInput{
-		EmailID:           p.email.ID,
-		EmailKind:         p.effectiveRole,
-		AmountMinor:       p.amountMinor,
-		Currency:          p.currency,
-		OccurredAtUtc:     p.occurredAt,
+		EmailID:           email.ID,
+		EmailKind:         extraction.EmailKind,
+		AmountMinor:       amountMinor,
+		Currency:          currency,
+		OccurredAtUtc:     occurredAt,
 		MerchantRaw:       rawMerchant,
-		Category:          p.category,
-		ReferenceCode:     p.refCode,
+		Category:          category,
+		ReferenceCode:     extraction.ReferenceCode,
 		ResolvedAccountID: acctID,
-		NowUtc:            p.nowUtc,
+		NowUtc:            nowUtc,
 	})
 	if err != nil {
 		return "", nil, err
 	}
 
 	if err := tx.Model(&db.RawEmail{}).
-		Where("id = ?", p.email.ID).
+		Where("id = ?", email.ID).
 		Updates(map[string]any{"status": string(RawEmailStatusExtracted), "error_message": nil}).Error; err != nil {
 		return "", nil, err
 	}

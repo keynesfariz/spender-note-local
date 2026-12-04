@@ -36,12 +36,9 @@ import {
   deleteAccountApi,
 } from "@/lib/api/accounts"
 import { localeQuery } from "@/lib/api/settings"
+import { type AccountSummary } from "@/lib/api/types.generated"
 import { formatMinorCurrency } from "@/lib/format"
-import {
-  accountsFormTriggerRef,
-  preloadAccountFormDialog,
-  useAccountsUIStore,
-} from "@/stores/accounts-ui-store"
+import { preloadAccountFormDialog } from "./preload-account-dialogs"
 
 const AccountFormDialog = dynamic(() =>
   import("@/components/accounts/account-form-dialog").then(
@@ -64,24 +61,37 @@ export function AccountsView() {
   const accounts = useQuery(accountsQuery())
   const settings = useQuery(localeQuery())
 
-  const formOpen = useAccountsUIStore((s) => s.formOpen)
-  const editingAccount = useAccountsUIStore((s) => s.editingAccount)
-  const reconcilingAccount = useAccountsUIStore((s) => s.reconcilingAccount)
-  const mergingAccount = useAccountsUIStore((s) => s.mergingAccount)
-  const deletingAccount = useAccountsUIStore((s) => s.deletingAccount)
-  const openCreateAccount = useAccountsUIStore((s) => s.openCreateAccount)
-  const setFormOpen = useAccountsUIStore((s) => s.setFormOpen)
-  const setReconcilingAccount = useAccountsUIStore(
-    (s) => s.setReconcilingAccount
+  const [formOpen, setFormOpen] = useState(false)
+  const [formSession, setFormSession] = useState(0)
+  const [editingAccount, setEditingAccount] = useState<AccountSummary | null>(
+    null
   )
-  const setMergingAccount = useAccountsUIStore((s) => s.setMergingAccount)
-  const setDeletingAccount = useAccountsUIStore((s) => s.setDeletingAccount)
+  const [reconcilingAccount, setReconcilingAccount] =
+    useState<AccountSummary | null>(null)
+  const [mergingAccount, setMergingAccount] = useState<AccountSummary | null>(
+    null
+  )
+  const [deletingAccount, setDeletingAccount] = useState<AccountSummary | null>(
+    null
+  )
+  const formTriggerRef = useRef<HTMLButtonElement | null>(null)
 
-  useEffect(() => {
-    return () => {
-      useAccountsUIStore.getState().resetAccountsUI()
-    }
+  const openCreateAccount = useCallback((trigger: HTMLButtonElement | null) => {
+    formTriggerRef.current = trigger
+    setEditingAccount(null)
+    setFormSession((session) => session + 1)
+    setFormOpen(true)
   }, [])
+
+  const openEditAccount = useCallback(
+    (account: AccountSummary, trigger: HTMLButtonElement | null) => {
+      formTriggerRef.current = trigger
+      setEditingAccount(account)
+      setFormSession((session) => session + 1)
+      setFormOpen(true)
+    },
+    []
+  )
 
   const hasOpenedForm = useHasOpened(formOpen)
   const hasOpenedReconcile = useHasOpened(reconcilingAccount !== null)
@@ -365,6 +375,10 @@ export function AccountsView() {
                       confirmMutation.variables === account.id
                     }
                     onConfirm={confirmMutation.mutate}
+                    onEdit={openEditAccount}
+                    onReconcile={setReconcilingAccount}
+                    onMerge={setMergingAccount}
+                    onDelete={setDeletingAccount}
                   />
                 ))}
             </div>
@@ -389,6 +403,10 @@ export function AccountsView() {
                         confirmMutation.variables === account.id
                       }
                       onConfirm={confirmMutation.mutate}
+                      onEdit={openEditAccount}
+                      onReconcile={setReconcilingAccount}
+                      onMerge={setMergingAccount}
+                      onDelete={setDeletingAccount}
                     />
                   ))}
               </div>
@@ -407,6 +425,10 @@ export function AccountsView() {
                 confirmMutation.variables === account.id
               }
               onConfirm={confirmMutation.mutate}
+              onEdit={openEditAccount}
+              onReconcile={setReconcilingAccount}
+              onMerge={setMergingAccount}
+              onDelete={setDeletingAccount}
             />
           ))}
         </div>
@@ -414,12 +436,13 @@ export function AccountsView() {
 
       {hasOpenedForm && (
         <AccountFormDialog
+          key={`${editingAccount?.id ?? "new"}-${formSession}`}
           open={formOpen}
           onOpenChange={setFormOpen}
           account={editingAccount}
           currency={settings.data?.currency ?? "USD"}
           timezone={settings.data?.timezone}
-          formTrigger={accountsFormTriggerRef}
+          formTrigger={formTriggerRef}
           onSaved={(message) => showToast("success", message)}
         />
       )}

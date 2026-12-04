@@ -27,6 +27,7 @@ import type {
   TransactionInspectorView,
   TransactionListItem,
 } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 import {
   buildInspectorPatch,
   createInspectorDraft,
@@ -90,7 +91,7 @@ export function useTransactionInspector({
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
   const handleMutationError = (fallback: string) => (err: unknown) => {
-    setFormError(err instanceof Error ? err.message : fallback)
+    setFormError(getErrorMessage(err, fallback))
   }
 
   const sourceKey = getInspectorBaselineKey(tx.updated_at_utc, timezone)
@@ -236,7 +237,7 @@ export function useTransactionInspector({
       })
       void review.write(() => updateMutation.mutateAsync(patch), advance)
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Invalid input.")
+      setFormError(getErrorMessage(err, "Invalid input."))
     }
   }
 

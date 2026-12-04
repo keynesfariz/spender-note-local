@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { reconcileAccountApi } from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 import {
   dateTimeInputToUtcIso,
   formatDateString,
@@ -136,9 +137,7 @@ export function ReconcileAccountDialog({
       onOpenChange(false)
     },
     onError: (err) => {
-      setFormError(
-        err instanceof Error ? err.message : "Could not reconcile account."
-      )
+      setFormError(getErrorMessage(err, "Could not reconcile account."))
     },
   })
 
@@ -152,9 +151,7 @@ export function ReconcileAccountDialog({
     try {
       actualMinor = parseDecimalToMinorClient(actualBalance, account.currency)
     } catch (err) {
-      setBalanceError(
-        err instanceof Error ? err.message : "Enter a valid actual balance."
-      )
+      setBalanceError(getErrorMessage(err, "Enter a valid actual balance."))
       return
     }
     if (isFutureDate) {
@@ -170,9 +167,7 @@ export function ReconcileAccountDialog({
           timezone
         )
       } catch (err) {
-        setDateError(
-          err instanceof Error ? err.message : "Enter a valid as-of date."
-        )
+        setDateError(getErrorMessage(err, "Enter a valid as-of date."))
         return
       }
     }

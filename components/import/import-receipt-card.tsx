@@ -14,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { getAccountTypeBadgeClass } from "@/lib/account-type-badge"
 
 export function ImportReceiptCard({
   importedCount,
@@ -39,13 +40,7 @@ export function ImportReceiptCard({
           {accountName && (
             <>
               <span>on</span>
-              <Badge
-                className={
-                  accountType === "credit_card"
-                    ? "bg-credit text-credit-foreground"
-                    : "bg-wallet text-wallet-foreground"
-                }
-              >
+              <Badge className={getAccountTypeBadgeClass(accountType)}>
                 {accountName}
               </Badge>
             </>

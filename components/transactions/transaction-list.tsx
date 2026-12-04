@@ -1,8 +1,7 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { CheckCircle2Icon, Clock3Icon } from "lucide-react"
-import { useCallback, useMemo, useRef } from "react"
+import { type ReactNode, useCallback, useMemo, useRef } from "react"
 
 import { IconTooltip } from "@/components/icon-tooltip"
 import { PaginationControls } from "@/components/pagination-controls"
@@ -12,25 +11,15 @@ import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { categoriesQuery } from "@/lib/api/categories"
-import { tagsQuery } from "@/lib/api/tags"
 import {
   type AccountOption,
   type TransactionListItem,
 } from "@/lib/api/types.generated"
 import { buildCategoryIconMap } from "@/lib/categories"
-import {
-  buildAccountFilterItems,
-  buildCategoryFilterItems,
-  buildTagFilterItems,
-  resolveRangeSelectionIds,
-} from "@/lib/transaction-list"
+import { resolveRangeSelectionIds } from "@/lib/transaction-list"
 
 import type { ManualMergeMode } from "./manual-merge-dialog"
 import { TransactionListBulkBar } from "./transaction-list-bulk-bar"
-import {
-  TransactionListFilters,
-  type TransactionSourceFilter,
-} from "./transaction-list-filters"
 import { TransactionRow } from "./transaction-row"
 
 export type TransactionListData = {
@@ -40,28 +29,6 @@ export type TransactionListData = {
   isLoading: boolean
   errorMessage: string | null
   onRetry?: () => void
-  isAllDates?: boolean
-  allInRangeReviewed?: boolean
-  unreviewedInRangeCount?: number
-}
-
-export type TransactionListFilterProps = {
-  search: string
-  searchResetKey: number
-  onSearchChange: (value: string) => void
-  category: string
-  onCategoryChange: (value: string) => void
-  tag: string
-  onTagChange: (value: string) => void
-  accountId: string
-  onAccountIdChange: (value: string) => void
-  source: TransactionSourceFilter
-  onSourceChange: (value: TransactionSourceFilter) => void
-  unreviewedOnly: boolean
-  onUnreviewedOnlyChange: (value: boolean) => void
-  onResetFilters: () => void
-  onViewThisMonth?: () => void
-  onShowAllDates?: () => void
 }
 
 export type TransactionListPaginationProps = {
@@ -95,12 +62,16 @@ export type TransactionListSelectionProps = {
 export function TransactionList({
   data,
   filters,
+  toolbarEnd,
+  emptyActions,
   pagination,
   selection,
   actions,
 }: {
   data: TransactionListData
-  filters: TransactionListFilterProps
+  filters?: ReactNode
+  toolbarEnd?: ReactNode
+  emptyActions?: ReactNode
   pagination: TransactionListPaginationProps
   selection: TransactionListSelectionProps
   actions: TransactionListActionProps
@@ -112,28 +83,7 @@ export function TransactionList({
     isLoading,
     errorMessage,
     onRetry,
-    isAllDates,
-    allInRangeReviewed,
-    unreviewedInRangeCount,
   } = data
-  const {
-    search,
-    searchResetKey,
-    onSearchChange,
-    category,
-    onCategoryChange,
-    tag,
-    onTagChange,
-    accountId,
-    onAccountIdChange,
-    source,
-    onSourceChange,
-    unreviewedOnly,
-    onUnreviewedOnlyChange,
-    onResetFilters,
-    onViewThisMonth,
-    onShowAllDates,
-  } = filters
   const { page, pageSize, totalCount, onPageChange } = pagination
   const {
     onSelectTransaction,
@@ -196,7 +146,6 @@ export function TransactionList({
   )
 
   const catListQuery = useQuery(categoriesQuery())
-  const tagListQuery = useQuery(tagsQuery())
   const lastClickedIdRef = useRef<string | null>(null)
 
   const selectedSet = useMemo(
@@ -223,21 +172,6 @@ export function TransactionList({
   const categoryIconMap = useMemo(
     () => buildCategoryIconMap(catListQuery.data),
     [catListQuery.data]
-  )
-
-  const categoryFilterItems = useMemo(
-    () => buildCategoryFilterItems(catListQuery.data, category),
-    [catListQuery.data, category]
-  )
-
-  const tagFilterItems = useMemo(
-    () => buildTagFilterItems(tagListQuery.data, tag),
-    [tagListQuery.data, tag]
-  )
-
-  const accountFilterItems = useMemo(
-    () => buildAccountFilterItems(accounts, accountId, transactions),
-    [accounts, accountId, transactions]
   )
 
   const handleRowToggle = useCallback(
@@ -291,63 +225,18 @@ export function TransactionList({
                 }
               />
             </IconTooltip>
-            <span aria-hidden="true" className="h-4 w-px bg-border" />
-            <div className="min-w-0 flex-1">
-              <TransactionListFilters
-                values={{
-                  search,
-                  searchResetKey,
-                  category,
-                  tag,
-                  accountId,
-                  source,
-                  unreviewedOnly,
-                }}
-                options={{
-                  categoryFilterItems,
-                  tagFilterItems,
-                  accountFilterItems,
-                  categoryIconMap,
-                }}
-                actions={{
-                  onSearchChange,
-                  onCategoryChange,
-                  onTagChange,
-                  onAccountIdChange,
-                  onSourceChange,
-                  onResetFilters,
-                }}
-              />
-            </div>
-            <span aria-hidden="true" className="h-4 w-px bg-border" />
-            <Button
-              type="button"
-              variant={unreviewedOnly ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={unreviewedOnly}
-              onClick={() => onUnreviewedOnlyChange(!unreviewedOnly)}
-              className="h-8 gap-1.5 px-3 hover:bg-card/70"
-            >
-              {allInRangeReviewed ? (
-                <>
-                  <CheckCircle2Icon
-                    className="size-3.5 text-primary"
-                    aria-hidden="true"
-                  />
-                  <span>All reviewed</span>
-                </>
-              ) : (unreviewedInRangeCount ?? 0) > 0 ? (
-                <>
-                  <Clock3Icon
-                    className="size-3.5 text-credit-foreground"
-                    aria-hidden="true"
-                  />
-                  <span>{unreviewedInRangeCount} need review</span>
-                </>
-              ) : (
-                <span className="text-muted-foreground">Needs review</span>
-              )}
-            </Button>
+            {filters && (
+              <>
+                <span aria-hidden="true" className="h-4 w-px bg-border" />
+                <div className="min-w-0 flex-1">{filters}</div>
+              </>
+            )}
+            {toolbarEnd && (
+              <>
+                <span aria-hidden="true" className="h-4 w-px bg-border" />
+                {toolbarEnd}
+              </>
+            )}
           </div>
         )}
 
@@ -391,43 +280,11 @@ export function TransactionList({
             <p className="text-sm text-muted-foreground">
               No transactions match the current date range and filters.
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {!isAllDates && onViewThisMonth && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={onViewThisMonth}
-                >
-                  View this month
-                </Button>
-              )}
-              {!isAllDates && onShowAllDates && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={onShowAllDates}
-                >
-                  Show all dates
-                </Button>
-              )}
-              {(search ||
-                category ||
-                tag ||
-                accountId !== "all" ||
-                source !== "all" ||
-                unreviewedOnly) && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={onResetFilters}
-                >
-                  Reset filters
-                </Button>
-              )}
-            </div>
+            {emptyActions && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {emptyActions}
+              </div>
+            )}
           </div>
         ) : (
           <ul className="space-y-1">

@@ -9,7 +9,7 @@ import {
   SparklesIcon,
 } from "lucide-react"
 import Link from "next/link"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo } from "react"
 import { useShallow } from "zustand/react/shallow"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useTemporaryMessage } from "@/hooks/use-toast-timer"
 import { buildManualImportPrompt } from "@/lib/manual-import"
 import { useManualImportStore } from "@/stores/manual-import-store"
 import { AccountSelect } from "./import-account-select"
@@ -89,16 +90,8 @@ export function ImportPromptStep({
     }))
   )
 
-  const [copied, setCopied] = useState(false)
-  const copyTimerRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current)
-      }
-    }
-  }, [])
+  const { message: copied, show: showCopied } =
+    useTemporaryMessage<boolean>(2000)
 
   const generatedPrompt = useMemo(() => {
     if (!isConfigured || !selectedAccount) return ""
@@ -126,15 +119,8 @@ export function ImportPromptStep({
     setCopyError("")
     try {
       await navigator.clipboard.writeText(generatedPrompt)
-      setCopied(true)
+      showCopied(true)
       setHasCopiedPrompt(true)
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current)
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false)
-        copyTimerRef.current = null
-      }, 2000)
     } catch {
       setCopyError(
         "Could not copy automatically. Click 'Show full prompt' below to copy manually."

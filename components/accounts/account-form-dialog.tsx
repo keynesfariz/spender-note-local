@@ -25,8 +25,13 @@ import {
   type AccountFormState,
   type AccountTab,
 } from "@/lib/account-form"
-import { createAccountApi, updateAccountApi } from "@/lib/api/accounts"
+import {
+  createAccountApi,
+  invalidateAccountRelatedQueries,
+  updateAccountApi,
+} from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 
 export function AccountFormDialog({
   open,
@@ -84,11 +89,7 @@ export function AccountFormDialog({
       })
     },
     onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: ["accounts"] })
-      void queryClient.invalidateQueries({ queryKey: ["spending"] })
-      void queryClient.invalidateQueries({ queryKey: ["transactions"] })
-      void queryClient.invalidateQueries({ queryKey: ["senders"] })
-      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
+      invalidateAccountRelatedQueries(queryClient)
       onSaved?.(
         variables.id
           ? `Updated ${variables.name}.`
@@ -99,8 +100,7 @@ export function AccountFormDialog({
     onError: (err) => {
       patchForm({
         formError: {
-          message:
-            err instanceof Error ? err.message : "Could not save account.",
+          message: getErrorMessage(err, "Could not save account."),
         },
       })
     },

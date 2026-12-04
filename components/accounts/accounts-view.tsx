@@ -5,6 +5,7 @@ import { IconTooltip } from "@/components/icon-tooltip"
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { TransferFormDialog } from "@/components/transfer/transfer-form-dialog"
 import { useHasOpened } from "@/hooks/use-has-opened"
+import { useTemporaryMessage } from "@/hooks/use-toast-timer"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   AlertCircleIcon,
@@ -13,7 +14,7 @@ import {
   XIcon,
 } from "lucide-react"
 import dynamic from "next/dynamic"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 
 import { PageLayout } from "@/components/PageLayout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -34,9 +35,11 @@ import {
   accountsQuery,
   confirmAccountApi,
   deleteAccountApi,
+  invalidateAccountRelatedQueries,
 } from "@/lib/api/accounts"
 import { localeQuery } from "@/lib/api/settings"
 import { type AccountSummary } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 import { formatMinorCurrency } from "@/lib/format"
 import { preloadAccountFormDialog } from "./preload-account-dialogs"
 
@@ -96,36 +99,21 @@ export function AccountsView() {
   const hasOpenedForm = useHasOpened(formOpen)
   const hasOpenedReconcile = useHasOpened(reconcilingAccount !== null)
   const hasOpenedMerge = useHasOpened(mergingAccount !== null)
-  const [toast, setToast] = useState<{
+  const {
+    message: toast,
+    show: showToastMessage,
+    clear: clearToast,
+  } = useTemporaryMessage<{
     kind: "success" | "error"
     message: string
-  } | null>(null)
-  const toastTimerRef = useRef<number | null>(null)
+  }>(4500)
 
   const showToast = useCallback(
     (kind: "success" | "error", message: string) => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current)
-        toastTimerRef.current = null
-      }
-      setToast({ kind, message })
-      if (kind === "success") {
-        toastTimerRef.current = window.setTimeout(() => {
-          setToast(null)
-          toastTimerRef.current = null
-        }, 4500)
-      }
+      showToastMessage({ kind, message }, kind === "success" ? 4500 : null)
     },
-    []
+    [showToastMessage]
   )
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current)
-      }
-    }
-  }, [])
 
   const primaryCurrency = settings.data?.currency ?? ""
   const hasCurrency = Boolean(primaryCurrency)
@@ -182,10 +170,7 @@ export function AccountsView() {
       void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
     },
     onError: (err) => {
-      showToast(
-        "error",
-        err instanceof Error ? err.message : "Could not confirm account."
-      )
+      showToast("error", getErrorMessage(err, "Could not confirm account."))
     },
   })
 
@@ -195,17 +180,10 @@ export function AccountsView() {
       const name = accounts.data?.find((a) => a.id === accountId)?.name
       setDeletingAccount(null)
       showToast("success", name ? `Deleted ${name}.` : "Account deleted.")
-      void queryClient.invalidateQueries({ queryKey: ["accounts"] })
-      void queryClient.invalidateQueries({ queryKey: ["senders"] })
-      void queryClient.invalidateQueries({ queryKey: ["spending"] })
-      void queryClient.invalidateQueries({ queryKey: ["transactions"] })
-      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
+      invalidateAccountRelatedQueries(queryClient)
     },
     onError: (err) => {
-      showToast(
-        "error",
-        err instanceof Error ? err.message : "Could not delete account."
-      )
+      showToast("error", getErrorMessage(err, "Could not delete account."))
     },
   })
 
@@ -316,9 +294,10 @@ export function AccountsView() {
           <AlertTitle>Could not load accounts</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
             <span>
-              {accounts.error instanceof Error
-                ? accounts.error.message
-                : "An unexpected error occurred while fetching your accounts."}
+              {getErrorMessage(
+                accounts.error,
+                "An unexpected error occurred while fetching your accounts."
+              )}
             </span>
             <Button
               type="button"
@@ -493,9 +472,10 @@ export function AccountsView() {
             deleteMutation.variables === deletingAccount?.id && (
               <Alert variant="destructive">
                 <AlertDescription>
-                  {deleteMutation.error instanceof Error
-                    ? deleteMutation.error.message
-                    : "Could not delete account."}
+                  {getErrorMessage(
+                    deleteMutation.error,
+                    "Could not delete account."
+                  )}
                 </AlertDescription>
               </Alert>
             )}
@@ -541,7 +521,7 @@ export function AccountsView() {
           <button
             type="button"
             aria-label="Dismiss notification"
-            onClick={() => setToast(null)}
+            onClick={clearToast}
             className="rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <XIcon className="size-3.5" aria-hidden="true" />

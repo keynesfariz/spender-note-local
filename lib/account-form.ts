@@ -3,6 +3,7 @@ import {
   type AccountSummary,
   type AccountType,
 } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 import {
   dateInputToUtcIso,
   getTodayDateString,
@@ -141,8 +142,7 @@ export function parseAccountFormPayload(
         ok: false,
         tab: "details",
         fieldId: fieldIds.balanceId,
-        message:
-          err instanceof Error ? err.message : "Invalid initial balance.",
+        message: getErrorMessage(err, "Invalid initial balance."),
       }
     }
   }
@@ -161,7 +161,7 @@ export function parseAccountFormPayload(
       ok: false,
       tab: "details",
       fieldId: fieldIds.balanceDateId,
-      message: err instanceof Error ? err.message : "Invalid date.",
+      message: getErrorMessage(err, "Invalid date."),
     }
   }
 

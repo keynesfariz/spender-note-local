@@ -14,10 +14,11 @@ import {
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { PageLayout } from "@/components/PageLayout"
+import type { ManualMergeMode } from "@/components/transactions/manual-merge-dialog"
 import { TransactionDateNavigation } from "@/components/transactions/transaction-date-navigation"
 import {
   preloadAddTransactionDialog,
@@ -46,12 +47,14 @@ import type { AccountOption } from "@/lib/api/types.generated"
 import { shiftDateRange, yearMonthToDateRange } from "@/lib/format"
 import {
   buildLedgerParams,
+  clampPage,
+  deriveEffectivePage,
+  getTotalPages,
+  selectAllIds,
+  selectSelectedTransactions,
+  toggleSelectedId,
   TRANSACTION_SOURCE_VALUES,
 } from "@/lib/transaction-ledger"
-import {
-  selectSelectedTransactions,
-  useTransactionLedgerStore,
-} from "@/stores/transaction-ledger-store"
 
 function getErrorMessage(
   isError: boolean,
@@ -106,15 +109,23 @@ export function TransactionsView() {
     page: parseAsInteger.withDefault(1),
   })
 
-  const selectedIds = useTransactionLedgerStore((s) => s.selectedIds)
-  const clearSelection = useTransactionLedgerStore((s) => s.clearSelection)
-  const setDeleteDialogOpen = useTransactionLedgerStore(
-    (s) => s.setDeleteDialogOpen
-  )
-  const bumpSearchResetKey = useTransactionLedgerStore(
-    (s) => s.bumpSearchResetKey
-  )
-  const toggleSelectAll = useTransactionLedgerStore((s) => s.toggleSelectAll)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [searchResetKey, setSearchResetKey] = useState(0)
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [mergeMode, setMergeMode] = useState<ManualMergeMode | null>(null)
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds((prev) => (prev.length === 0 ? prev : []))
+  }, [])
+  const toggleRow = useCallback((id: string, checked: boolean) => {
+    setSelectedIds((prev) => toggleSelectedId(prev, id, checked))
+  }, [])
+  const toggleSelectAll = useCallback((ids: string[], checked: boolean) => {
+    setSelectedIds((prev) => selectAllIds(prev, ids, checked))
+  }, [])
+  const bumpSearchResetKey = useCallback(() => {
+    setSearchResetKey((prev) => prev + 1)
+  }, [])
 
   const [transferTargets, setTransferTargets] = useState<TransferTarget[]>([])
   const [withoutDraft, setWithoutDraft] = useState(false)
@@ -168,7 +179,7 @@ export function TransactionsView() {
     [refreshLocaleQuery]
   )
 
-  const { txQuery, ledger, displayLedger, todayStr, items } =
+  const { txQuery, displayLedger, todayStr, items } =
     useLedgerFreshnessPolling({
       ledgerParams,
       activePage,
@@ -195,62 +206,23 @@ export function TransactionsView() {
   const pendingCount = isSkippedTab
     ? skippedQuery.data?.totalCount
     : txQuery.data?.totalGhostCount
-  const skippedTotalPages = Math.max(
-    1,
-    Math.ceil((skippedQuery.data?.totalCount ?? 0) / TRANSACTIONS_PAGE_SIZE)
-  )
-  const skippedPageOutOfRange =
-    isConfigured &&
-    isSkippedTab &&
-    skippedQuery.isSuccess &&
-    !skippedQuery.isPlaceholderData &&
-    !skippedQuery.isFetching &&
-    skippedPage > skippedTotalPages
+  const { page: effectiveSkippedPage, totalPages: skippedTotalPages } =
+    deriveEffectivePage({
+      requestedPage: skippedPage,
+      totalCount: skippedQuery.isPlaceholderData
+        ? undefined
+        : skippedQuery.data?.totalCount,
+      pageSize: TRANSACTIONS_PAGE_SIZE,
+    })
 
   const totalCount = txQuery.data?.totalCount ?? 0
   const totalInRangeCount = txQuery.data?.totalInRangeCount ?? 0
   const unreviewedInRangeCount = txQuery.data?.unreviewedInRangeCount ?? 0
-  const totalPages = Math.max(1, Math.ceil(totalCount / TRANSACTIONS_PAGE_SIZE))
-
-  const pageOutOfRange =
-    isConfigured &&
-    ledger?.configured &&
-    displayLedger &&
-    !isSkippedTab &&
-    txQuery.isSuccess &&
-    !txQuery.isFetching &&
-    activePage > totalPages
-
-  useEffect(() => {
-    if (pageOutOfRange) {
-      void setFilters({ page: totalPages })
-    }
-  }, [pageOutOfRange, totalPages, setFilters])
-
-  useEffect(() => {
-    if (skippedPageOutOfRange) {
-      void setFilters({ skippedPage: skippedTotalPages })
-    }
-  }, [skippedPageOutOfRange, skippedTotalPages, setFilters])
-
-  useEffect(() => {
-    return () => {
-      useTransactionLedgerStore.getState().resetLedgerUI()
-    }
-  }, [])
-
-  useEffect(() => {
-    if (pageOutOfRange) {
-      clearSelection()
-      return
-    }
-    if (selectedIds.length === 0) return
-    const visibleIds = new Set(items.map((tx) => tx.id))
-    const visibleSelection = selectedIds.filter((id) => visibleIds.has(id))
-    if (visibleSelection.length !== selectedIds.length) {
-      toggleSelectAll(visibleSelection, true)
-    }
-  }, [clearSelection, items, pageOutOfRange, selectedIds, toggleSelectAll])
+  const { page: effectivePage, totalPages } = deriveEffectivePage({
+    requestedPage: activePage,
+    totalCount: txQuery.data?.totalCount,
+    pageSize: TRANSACTIONS_PAGE_SIZE,
+  })
 
   const markReviewedMutation = useMutation({
     mutationFn: markTransactionsReviewedApi,
@@ -264,9 +236,17 @@ export function TransactionsView() {
 
   const deleteTransactionsMutation = useMutation({
     mutationFn: deleteTransactionsApi,
-    onSuccess: () => {
+    onSuccess: (_data, deletedIds) => {
       clearSelection()
       clearActiveUndo()
+      const nextTotalCount = Math.max(0, totalCount - deletedIds.length)
+      const nextPage = clampPage(
+        effectivePage,
+        getTotalPages(nextTotalCount, TRANSACTIONS_PAGE_SIZE)
+      )
+      if (nextPage !== filters.page) {
+        void setFilters({ page: nextPage })
+      }
       invalidateTransactionRelatedQueries(queryClient)
     },
     onSettled: () => {
@@ -325,7 +305,7 @@ export function TransactionsView() {
   }
 
   const handlePageChange = (nextPage: number) => {
-    void setFilters({ page: Math.max(1, nextPage) })
+    void setFilters({ page: clampPage(nextPage, totalPages) })
     clearSelection()
     deleteTransactionsMutation.reset()
   }
@@ -443,6 +423,7 @@ export function TransactionsView() {
               }}
               filters={{
                 search: filters.search,
+                searchResetKey,
                 onSearchChange: handleSearchChange,
                 category: filters.category,
                 onCategoryChange: handleCategoryChange,
@@ -462,10 +443,18 @@ export function TransactionsView() {
                 onShowAllDates: handleToggleAllDates,
               }}
               pagination={{
-                page: activePage,
+                page: effectivePage,
                 pageSize: TRANSACTIONS_PAGE_SIZE,
                 totalCount,
                 onPageChange: handlePageChange,
+              }}
+              selection={{
+                selectedTransactions,
+                deleteDialogOpen,
+                onDeleteDialogOpenChange: setDeleteDialogOpen,
+                onToggleRow: toggleRow,
+                onToggleSelectAll: toggleSelectAll,
+                onOpenMerge: setMergeMode,
               }}
               actions={{
                 onSelectTransaction: review.open,
@@ -503,9 +492,7 @@ export function TransactionsView() {
                   rows: skippedQuery.data?.items ?? [],
                   timezone,
                   isLoading:
-                    skippedQuery.isPending ||
-                    skippedQuery.isPlaceholderData ||
-                    skippedPageOutOfRange,
+                    skippedQuery.isPending || skippedQuery.isPlaceholderData,
                   errorMessage: getErrorMessage(
                     skippedQuery.isError,
                     skippedQuery.error,
@@ -519,9 +506,12 @@ export function TransactionsView() {
                   isUndoing,
                 }}
                 pagination={{
-                  page: skippedPage,
+                  page: effectiveSkippedPage,
                   totalPages: skippedTotalPages,
-                  onPageChange: (page) => void setFilters({ skippedPage: page }),
+                  onPageChange: (page) =>
+                    void setFilters({
+                      skippedPage: clampPage(page, skippedTotalPages),
+                    }),
                 }}
                 actions={{
                   onWithoutDraftChange: (value) => {
@@ -557,7 +547,10 @@ export function TransactionsView() {
         onAddDialogOpenChange={setAddDialogOpen}
         transferTargets={transferTargets}
         onCloseTransfer={() => setTransferTargets([])}
+        mergeMode={mergeMode}
+        onCloseMerge={() => setMergeMode(null)}
         selectedTransactions={selectedTransactions}
+        onClearSelection={clearSelection}
         review={review}
         activeUndo={activeUndo}
         isUndoing={isUndoing}

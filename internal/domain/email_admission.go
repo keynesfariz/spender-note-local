@@ -159,8 +159,11 @@ const (
 	OutcomeAdmitted         AdmissionOutcome = "admitted"
 	OutcomeBillingStatement AdmissionOutcome = "billing_statement"
 	OutcomePolicyIgnored    AdmissionOutcome = "policy_ignored"
-	OutcomeGhost            AdmissionOutcome = "ghost"
-	OutcomeNonTransaction   AdmissionOutcome = "non_transaction"
+	// OutcomeSkippedDraft indicates an extracted draft held for user triage.
+	// Uses the legacy "ghost" value for backward compatibility.
+	OutcomeSkippedDraft   AdmissionOutcome = AdmissionOutcome(TriageStateSkippedDraft)
+	OutcomeGhost          AdmissionOutcome = OutcomeSkippedDraft
+	OutcomeNonTransaction AdmissionOutcome = "non_transaction"
 )
 
 // ScreeningResult reports the outcome of pre-LLM Email admission screening.
@@ -244,14 +247,14 @@ func ScreenPendingEmail(
 			if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
 				ID:              uuid.NewString(),
 				EmailID:         email.ID,
-				EmailKind:       "non_transaction",
+				EmailKind:       string(RawEmailStatusNonTransaction),
 				ExtractionModel: ExtractionModelBillingStatement,
 				RawLlmJSON:      `{"email_kind":"non_transaction","reason":"billing_statement_filter"}`,
 			}); err != nil {
 				return err
 			}
 			if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
-				"status":        "non_transaction",
+				"status":        string(RawEmailStatusNonTransaction),
 				"error_message": nil,
 			}).Error; err != nil {
 				return err
@@ -268,18 +271,18 @@ func ScreenPendingEmail(
 	}
 
 	sig := DeriveEmailTemplateSignature(email.FromAddress, email.Subject, email.CleanedText)
-	if preAction, hasPre := lookupTriagePolicyActionInTx(gdb, sig.SenderEmail, sig.SignatureKey); hasPre && preAction == "ignore" {
+	if preAction, hasPre := lookupTriagePolicyActionInTx(gdb, sig.SenderEmail, sig.SignatureKey); hasPre && preAction == string(TriagePolicyActionIgnore) {
 		skipped := false
 		err := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
 			liveAction, hasLive := lookupTriagePolicyActionInTx(tx, sig.SenderEmail, sig.SignatureKey)
-			if !hasLive || liveAction != "ignore" {
+			if !hasLive || liveAction != string(TriagePolicyActionIgnore) {
 				return nil
 			}
-			ignored := "ignored"
+			ignored := string(TriageStateIgnored)
 			if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
 				ID:                   uuid.NewString(),
 				EmailID:              email.ID,
-				EmailKind:            "non_transaction",
+				EmailKind:            string(RawEmailStatusNonTransaction),
 				ExtractionModel:      ExtractionModelPolicyIgnore,
 				RawLlmJSON:           `{}`,
 				TriageSignatureKey:   &sig.SignatureKey,
@@ -290,7 +293,7 @@ func ScreenPendingEmail(
 				return err
 			}
 			if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
-				"status":        "non_transaction",
+				"status":        string(RawEmailStatusNonTransaction),
 				"error_message": nil,
 			}).Error; err != nil {
 				return err
@@ -346,7 +349,7 @@ func AdmitLLMExtraction(
 	currency := normalizeAdmissionCurrency(extracted.Currency)
 	occurredAt := resolveAdmissionOccurredAt(&extracted.OccurredAtUtc, email.ReceivedAtUtc)
 
-	shouldAdmit := liveAction != "ignore" && (extracted.EmailKind != "non_transaction" || liveAction == "admit")
+	shouldAdmit := liveAction != string(TriagePolicyActionIgnore) && (extracted.EmailKind != string(RawEmailStatusNonTransaction) || liveAction == string(TriagePolicyActionAdmit))
 	if shouldAdmit && !validDraft {
 		return AdmissionResult{}, &UnprocessableError{
 			Message: "extraction matched admit rule without a valid positive amount and 3-letter currency",
@@ -357,7 +360,7 @@ func AdmitLLMExtraction(
 	extraction := db.EmailExtraction{
 		ID:                   uuid.NewString(),
 		EmailID:              email.ID,
-		EmailKind:            "non_transaction",
+		EmailKind:            string(RawEmailStatusNonTransaction),
 		MerchantRaw:          merchantRaw,
 		PaymentMethodRaw:     extracted.PaymentMethodRaw,
 		BankAccountHint:      extracted.BankAccountHint,
@@ -385,14 +388,14 @@ func AdmitLLMExtraction(
 	case shouldAdmit:
 		extraction.EmailKind = ResolveEffectiveEmailRole(email.RoleHint, extracted.EmailKind, extracted.BankAccountHint)
 		outcome = OutcomeAdmitted
-	case liveAction == "ignore":
-		ignored := "ignored"
+	case liveAction == string(TriagePolicyActionIgnore):
+		ignored := string(TriageStateIgnored)
 		extraction.TriageState = &ignored
 		outcome = OutcomePolicyIgnored
 	case validDraft:
-		ghost := "ghost"
-		extraction.TriageState = &ghost
-		outcome = OutcomeGhost
+		skippedDraft := string(TriageStateSkippedDraft)
+		extraction.TriageState = &skippedDraft
+		outcome = OutcomeSkippedDraft
 	default:
 		outcome = OutcomeNonTransaction
 	}
@@ -403,7 +406,7 @@ func AdmitLLMExtraction(
 
 	if !shouldAdmit {
 		if err := tx.Model(&db.RawEmail{}).Where("id = ?", email.ID).Updates(map[string]any{
-			"status":        "non_transaction",
+			"status":        string(RawEmailStatusNonTransaction),
 			"error_message": nil,
 		}).Error; err != nil {
 			return AdmissionResult{}, err
@@ -463,7 +466,7 @@ func PromoteStoredDraft(
 
 	res := tx.Model(&db.EmailExtraction{}).
 		Where("email_id = ?", draft.Email.ID).
-		Update("triage_state", "promoted")
+		Update("triage_state", string(TriageStatePromoted))
 	if res.Error != nil {
 		return AdmissionResult{}, res.Error
 	}
@@ -526,7 +529,7 @@ func PromoteExtractedEmail(
 	canonicalCategory := ResolveKnownCategory(tx, extracted.Category)
 	effectiveRole := ResolveEffectiveEmailRole(email.RoleHint, extracted.EmailKind, extracted.BankAccountHint)
 	sig := DeriveEmailTemplateSignature(email.FromAddress, email.Subject, email.CleanedText)
-	promoted := "promoted"
+	promoted := string(TriageStatePromoted)
 	amt := extracted.AmountMinor
 
 	if err := db.ReplaceEmailExtraction(tx, db.EmailExtraction{
@@ -637,7 +640,7 @@ func admitTransactionInTx(tx *gorm.DB, p admitTransactionParams) (txID string, c
 
 	if err := tx.Model(&db.RawEmail{}).
 		Where("id = ?", p.email.ID).
-		Updates(map[string]any{"status": "extracted", "error_message": nil}).Error; err != nil {
+		Updates(map[string]any{"status": string(RawEmailStatusExtracted), "error_message": nil}).Error; err != nil {
 		return "", nil, err
 	}
 	return txID, createdProv, nil
@@ -709,7 +712,7 @@ func LoadEmailAdmissionStates(gdb *gorm.DB, emailIDs []string) ([]EmailAdmission
 // evidence to a transfer transaction.
 func MarkEmailAdmittedToTransfer(tx *gorm.DB, emailID string) error {
 	if err := tx.Model(&db.RawEmail{}).Where("id = ?", emailID).
-		Updates(map[string]any{"status": "extracted", "error_message": nil}).Error; err != nil {
+		Updates(map[string]any{"status": string(RawEmailStatusExtracted), "error_message": nil}).Error; err != nil {
 		return err
 	}
 	return tx.Model(&db.EmailExtraction{}).Where("email_id = ?", emailID).
@@ -720,11 +723,11 @@ func MarkEmailAdmittedToTransfer(tx *gorm.DB, emailID string) error {
 // Idempotent even when no prior email_extractions row existed.
 func MarkEmailAsStatement(tx *gorm.DB, emailID string) error {
 	if err := tx.Model(&db.RawEmail{}).Where("id = ?", emailID).
-		Updates(map[string]any{"status": "non_transaction", "error_message": nil}).Error; err != nil {
+		Updates(map[string]any{"status": string(RawEmailStatusNonTransaction), "error_message": nil}).Error; err != nil {
 		return err
 	}
 	res := tx.Model(&db.EmailExtraction{}).Where("email_id = ?", emailID).Updates(map[string]any{
-		"email_kind":       "non_transaction",
+		"email_kind":       string(RawEmailStatusNonTransaction),
 		"triage_state":     nil,
 		"extraction_model": ExtractionModelUserStatement,
 	})
@@ -735,7 +738,7 @@ func MarkEmailAsStatement(tx *gorm.DB, emailID string) error {
 		return db.ReplaceEmailExtraction(tx, db.EmailExtraction{
 			ID:              uuid.NewString(),
 			EmailID:         emailID,
-			EmailKind:       "non_transaction",
+			EmailKind:       string(RawEmailStatusNonTransaction),
 			ExtractionModel: ExtractionModelUserStatement,
 			RawLlmJSON:      `{}`,
 		})
@@ -746,19 +749,15 @@ func MarkEmailAsStatement(tx *gorm.DB, emailID string) error {
 const paymentRecoveryBase = `
 	FROM raw_emails re
 	JOIN email_extractions ee ON ee.email_id = re.id
-	WHERE re.status = 'non_transaction'
-	  AND (ee.triage_state IS NULL OR ee.triage_state = 'ghost')
+	WHERE re.status = '` + string(RawEmailStatusNonTransaction) + `'
+	  AND (ee.triage_state IS NULL OR ee.triage_state = '` + string(TriageStateSkippedDraft) + `')
 	  AND ` + nonStatementExtractionSQL + `
 	  AND NOT EXISTS (SELECT 1 FROM transaction_sources ts WHERE ts.email_id = re.id)`
 
 const withoutPaymentDraft = ` AND NOT ` + validTriageDraftSQL
 
 func ListSkippedPaymentEmails(gdb *gorm.DB, page, pageSize int) (*PaginatedSkippedTransactionsResponse, error) {
-	page = max(1, page)
-	if pageSize <= 0 {
-		pageSize = 25
-	}
-	pageSize = min(pageSize, maxGhostRowsPerPage)
+	page, pageSize = normalizePagination(page, pageSize)
 	result := PaginatedSkippedTransactionsResponse{
 		Items: []GhostRowItem{}, Page: page, PageSize: pageSize,
 	}

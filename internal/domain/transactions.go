@@ -179,6 +179,248 @@ func GetMonthlySpendingSummary(gdb *gorm.DB, monthParam string) (*MonthlySpendin
 	return GetFilteredMonthlySpendingSummary(gdb, monthParam, "", "")
 }
 
+type summaryTxRow struct {
+	ID            string  `gorm:"column:id"`
+	Kind          string  `gorm:"column:kind"`
+	AmountMinor   int64   `gorm:"column:amount_minor"`
+	Currency      string  `gorm:"column:currency"`
+	Category      string  `gorm:"column:category"`
+	AccountID     *string `gorm:"column:account_id"`
+	AccountName   *string `gorm:"column:account_name"`
+	OccurredAtUtc string  `gorm:"column:occurred_at_utc"`
+}
+
+type spendingWindow struct {
+	selected      time.Time
+	loc           *time.Location
+	monthBounds   []string
+	trendStartUtc string
+	startUtc      string
+	endUtc        string
+	initialTrend  []MonthlyTrendPoint
+}
+
+type spendingAggregation struct {
+	expenses        int64
+	income          int64
+	cardPayments    int64
+	localCount      int64
+	foreignCount    int64
+	foreignPayments int64
+	catMap          map[string]*SpendingGroupRow
+	acctMap         map[string]*SpendingGroupRow
+	daily           []DailySpendingPoint
+	trend           []MonthlyTrendPoint
+	entries         map[string]summaryTxRow
+	entryIDs        []string
+}
+
+func buildSpendingWindow(month string, loc *time.Location) (spendingWindow, error) {
+	selected, err := time.Parse("2006-01", month)
+	if err != nil {
+		return spendingWindow{}, err
+	}
+	trendStart := time.Date(selected.Year(), selected.Month()-(trendMonths-1), 1, 0, 0, 0, 0, time.UTC)
+	monthBounds := make([]string, trendMonths+1)
+	trend := make([]MonthlyTrendPoint, trendMonths)
+	for i := 0; i < trendMonths; i++ {
+		m := trendStart.AddDate(0, i, 0)
+		trend[i] = MonthlyTrendPoint{Month: m.Format("2006-01")}
+		monthBounds[i] = ToUtcIsoSeconds(time.Date(m.Year(), m.Month(), 1, 0, 0, 0, 0, loc))
+	}
+	nextMonth := selected.AddDate(0, 1, 0)
+	monthBounds[trendMonths] = ToUtcIsoSeconds(time.Date(nextMonth.Year(), nextMonth.Month(), 1, 0, 0, 0, 0, loc))
+	return spendingWindow{
+		selected:      selected,
+		loc:           loc,
+		monthBounds:   monthBounds,
+		trendStartUtc: monthBounds[0],
+		startUtc:      monthBounds[trendMonths-1],
+		endUtc:        monthBounds[trendMonths],
+		initialTrend:  trend,
+	}, nil
+}
+
+func fetchSummaryTxRows(gdb *gorm.DB, window spendingWindow, category, tag string) ([]summaryTxRow, error) {
+	var rows []summaryTxRow
+	conds, args := transactionTaxonomyFilters(category, tag)
+	entryConditions := append([]string{"t.kind IN ('expense', 'income')"}, conds...)
+	queryArgs := append([]any{window.trendStartUtc, window.endUtc}, args...)
+	queryArgs = append(queryArgs, window.startUtc)
+	if err := gdb.Raw(`
+		SELECT
+			t.id,
+			t.kind,
+			CASE WHEN t.kind = 'transfer' THEN t.destination_amount_minor ELSE t.amount_minor END AS amount_minor,
+			CASE WHEN t.kind = 'transfer' THEN t.destination_currency ELSE t.currency END AS currency,
+			c.name AS category, t.account_id, a.name AS account_name, t.occurred_at_utc
+		FROM transactions t
+		JOIN categories c ON c.id = t.category_id
+		LEFT JOIN accounts a ON a.id = t.account_id
+		LEFT JOIN accounts destination ON destination.id = t.destination_account_id
+		WHERE t.occurred_at_utc >= ? AND t.occurred_at_utc < ?
+		  AND ((`+strings.Join(entryConditions, " AND ")+`) OR (t.kind = 'transfer' AND destination.type = 'credit_card' AND t.occurred_at_utc >= ?))`,
+		queryArgs...,
+	).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func initDailySpendingSeries(selected time.Time) []DailySpendingPoint {
+	daily := []DailySpendingPoint{}
+	for d := time.Date(selected.Year(), selected.Month(), 1, 0, 0, 0, 0, time.UTC); d.Month() == selected.Month(); d = d.AddDate(0, 0, 1) {
+		daily = append(daily, DailySpendingPoint{Date: d.Format("2006-01-02")})
+	}
+	return daily
+}
+
+func addSpendingGroupRow(m map[string]*SpendingGroupRow, key, label string, r summaryTxRow) {
+	g, ok := m[key]
+	if !ok {
+		g = &SpendingGroupRow{Key: key, Label: label}
+		m[key] = g
+	}
+	if r.Kind == "income" {
+		g.IncomeMinor += r.AmountMinor
+		g.IncomeCount++
+	} else {
+		g.ExpenseMinor += r.AmountMinor
+		g.ExpenseCount++
+		g.TotalMinor += r.AmountMinor
+		g.Count++
+	}
+	g.NetMinor = g.ExpenseMinor - g.IncomeMinor
+}
+
+func recordTrendPoint(trend []MonthlyTrendPoint, monthBounds []string, occurredAtUtc string, expenseAmount, incomeAmount int64) {
+	for i := 0; i < len(trend); i++ {
+		if occurredAtUtc >= monthBounds[i] && occurredAtUtc < monthBounds[i+1] {
+			p := &trend[i]
+			p.ExpenseMinor += expenseAmount
+			p.IncomeMinor += incomeAmount
+			p.NetMinor = p.ExpenseMinor - p.IncomeMinor
+			return
+		}
+	}
+}
+
+func recordDailyPoint(daily []DailySpendingPoint, loc *time.Location, occurredAtUtc string, expenseAmount, incomeAmount int64) error {
+	at, err := time.Parse(time.RFC3339, occurredAtUtc)
+	if err != nil {
+		return err
+	}
+	if dayIdx := at.In(loc).Day() - 1; dayIdx >= 0 && dayIdx < len(daily) {
+		p := &daily[dayIdx]
+		p.ExpenseMinor += expenseAmount
+		p.IncomeMinor += incomeAmount
+		p.NetMinor = p.ExpenseMinor - p.IncomeMinor
+	}
+	return nil
+}
+
+func accountGroupKeyAndLabel(r summaryTxRow) (string, string) {
+	aKey := "unassigned"
+	if r.AccountID != nil && *r.AccountID != "" {
+		aKey = *r.AccountID
+	}
+	aLabel := "Unassigned"
+	if r.AccountName != nil && *r.AccountName != "" {
+		aLabel = *r.AccountName
+	}
+	return aKey, aLabel
+}
+
+func aggregateSpendingRows(rows []summaryTxRow, window spendingWindow, currency string) (*spendingAggregation, error) {
+	trend := make([]MonthlyTrendPoint, len(window.initialTrend))
+	copy(trend, window.initialTrend)
+
+	agg := &spendingAggregation{
+		catMap:   map[string]*SpendingGroupRow{},
+		acctMap:  map[string]*SpendingGroupRow{},
+		daily:    initDailySpendingSeries(window.selected),
+		trend:    trend,
+		entries:  make(map[string]summaryTxRow),
+		entryIDs: make([]string, 0),
+	}
+
+	for _, r := range rows {
+		inSelected := r.OccurredAtUtc >= window.startUtc
+		if r.Kind == "transfer" {
+			if !inSelected {
+				continue
+			}
+			if r.Currency == currency {
+				agg.cardPayments += r.AmountMinor
+			} else {
+				agg.foreignPayments++
+			}
+			continue
+		}
+		if r.Currency != currency {
+			if inSelected {
+				agg.foreignCount++
+			}
+			continue
+		}
+		expenseAmount, incomeAmount := r.AmountMinor, int64(0)
+		if r.Kind == "income" {
+			expenseAmount, incomeAmount = 0, r.AmountMinor
+		}
+		recordTrendPoint(agg.trend, window.monthBounds, r.OccurredAtUtc, expenseAmount, incomeAmount)
+		if !inSelected {
+			continue
+		}
+		if err := recordDailyPoint(agg.daily, window.loc, r.OccurredAtUtc, expenseAmount, incomeAmount); err != nil {
+			return nil, err
+		}
+
+		agg.localCount++
+		agg.expenses += expenseAmount
+		agg.income += incomeAmount
+		agg.entries[r.ID] = r
+		agg.entryIDs = append(agg.entryIDs, r.ID)
+
+		addSpendingGroupRow(agg.catMap, r.Category, r.Category, r)
+		aKey, aLabel := accountGroupKeyAndLabel(r)
+		addSpendingGroupRow(agg.acctMap, aKey, aLabel, r)
+	}
+
+	return agg, nil
+}
+
+func aggregateTagGroups(entryIDs []string, entries map[string]summaryTxRow, tagsByTx map[string][]TransactionTagItem) map[string]*SpendingGroupRow {
+	tagMap := map[string]*SpendingGroupRow{}
+	for _, txID := range entryIDs {
+		tags := tagsByTx[txID]
+		if len(tags) == 0 {
+			addSpendingGroupRow(tagMap, "untagged", "Untagged", entries[txID])
+			continue
+		}
+		for _, tg := range tags {
+			addSpendingGroupRow(tagMap, tg.ID, tg.Name, entries[txID])
+		}
+	}
+	return tagMap
+}
+
+func sortSpendingGroups(m map[string]*SpendingGroupRow) []SpendingGroupRow {
+	res := make([]SpendingGroupRow, 0, len(m))
+	for _, g := range m {
+		res = append(res, *g)
+	}
+	sort.Slice(res, func(i, j int) bool {
+		if res[i].TotalMinor != res[j].TotalMinor {
+			return res[i].TotalMinor > res[j].TotalMinor
+		}
+		if res[i].Label != res[j].Label {
+			return res[i].Label < res[j].Label
+		}
+		return res[i].Key < res[j].Key
+	})
+	return res
+}
+
 func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag string) (*MonthlySpendingSummary, error) {
 	tzPtr, curPtr, err := getLocaleConfig(gdb)
 	if err != nil {
@@ -203,190 +445,36 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 	if month == "" {
 		month = GetCurrentMonthInTimezone(tz)
 	}
-	selected, err := time.Parse("2006-01", month)
-	if err != nil {
-		return nil, err
-	}
 	loc, err := LoadTimezone(tz)
 	if err != nil {
 		return nil, err
 	}
-	trendStart := time.Date(selected.Year(), selected.Month()-(trendMonths-1), 1, 0, 0, 0, 0, time.UTC)
-	monthBounds := make([]string, trendMonths+1)
-	trend := make([]MonthlyTrendPoint, trendMonths)
-	for i := 0; i < trendMonths; i++ {
-		m := trendStart.AddDate(0, i, 0)
-		trend[i] = MonthlyTrendPoint{Month: m.Format("2006-01")}
-		monthBounds[i] = ToUtcIsoSeconds(time.Date(m.Year(), m.Month(), 1, 0, 0, 0, 0, loc))
-	}
-	nextMonth := selected.AddDate(0, 1, 0)
-	monthBounds[trendMonths] = ToUtcIsoSeconds(time.Date(nextMonth.Year(), nextMonth.Month(), 1, 0, 0, 0, 0, loc))
-	trendStartUtc := monthBounds[0]
-	startUtc := monthBounds[trendMonths-1]
-	endUtc := monthBounds[trendMonths]
-
-	type summaryTxRow struct {
-		ID            string  `gorm:"column:id"`
-		Kind          string  `gorm:"column:kind"`
-		AmountMinor   int64   `gorm:"column:amount_minor"`
-		Currency      string  `gorm:"column:currency"`
-		Category      string  `gorm:"column:category"`
-		AccountID     *string `gorm:"column:account_id"`
-		AccountName   *string `gorm:"column:account_name"`
-		OccurredAtUtc string  `gorm:"column:occurred_at_utc"`
-	}
-	var rows []summaryTxRow
-	conds, args := transactionTaxonomyFilters(category, tag)
-	entryConditions := append([]string{"t.kind IN ('expense', 'income')"}, conds...)
-	queryArgs := append([]any{trendStartUtc, endUtc}, args...)
-	queryArgs = append(queryArgs, startUtc)
-	if err := gdb.Raw(`
-		SELECT
-			t.id,
-			t.kind,
-			CASE WHEN t.kind = 'transfer' THEN t.destination_amount_minor ELSE t.amount_minor END AS amount_minor,
-			CASE WHEN t.kind = 'transfer' THEN t.destination_currency ELSE t.currency END AS currency,
-			c.name AS category, t.account_id, a.name AS account_name, t.occurred_at_utc
-		FROM transactions t
-		JOIN categories c ON c.id = t.category_id
-		LEFT JOIN accounts a ON a.id = t.account_id
-		LEFT JOIN accounts destination ON destination.id = t.destination_account_id
-		WHERE t.occurred_at_utc >= ? AND t.occurred_at_utc < ?
-		  AND ((`+strings.Join(entryConditions, " AND ")+`) OR (t.kind = 'transfer' AND destination.type = 'credit_card' AND t.occurred_at_utc >= ?))`,
-		queryArgs...,
-	).Scan(&rows).Error; err != nil {
+	window, err := buildSpendingWindow(month, loc)
+	if err != nil {
 		return nil, err
 	}
 
-	daily := []DailySpendingPoint{}
-	for d := time.Date(selected.Year(), selected.Month(), 1, 0, 0, 0, 0, time.UTC); d.Month() == selected.Month(); d = d.AddDate(0, 0, 1) {
-		daily = append(daily, DailySpendingPoint{Date: d.Format("2006-01-02")})
+	rows, err := fetchSummaryTxRows(gdb, window, category, tag)
+	if err != nil {
+		return nil, err
 	}
 
-	var expenses, income, cardPayments, localCount, foreignCount, foreignPayments int64
-	catMap := map[string]*SpendingGroupRow{}
+	agg, err := aggregateSpendingRows(rows, window, currency)
+	if err != nil {
+		return nil, err
+	}
+
 	tagMap := map[string]*SpendingGroupRow{}
-	acctMap := map[string]*SpendingGroupRow{}
-	entries := make(map[string]summaryTxRow)
-	entryIDs := make([]string, 0)
-
-	addGroup := func(m map[string]*SpendingGroupRow, key, label string, r summaryTxRow) {
-		g, ok := m[key]
-		if !ok {
-			g = &SpendingGroupRow{Key: key, Label: label}
-			m[key] = g
-		}
-		if r.Kind == "income" {
-			g.IncomeMinor += r.AmountMinor
-			g.IncomeCount++
-		} else {
-			g.ExpenseMinor += r.AmountMinor
-			g.ExpenseCount++
-			g.TotalMinor += r.AmountMinor
-			g.Count++
-		}
-		g.NetMinor = g.ExpenseMinor - g.IncomeMinor
-	}
-
-	for _, r := range rows {
-		inSelected := r.OccurredAtUtc >= startUtc
-		if r.Kind == "transfer" {
-			if !inSelected {
-				continue
-			}
-			if r.Currency == currency {
-				cardPayments += r.AmountMinor
-			} else {
-				foreignPayments++
-			}
-			continue
-		}
-		if r.Currency != currency {
-			if inSelected {
-				foreignCount++
-			}
-			continue
-		}
-		expenseAmount, incomeAmount := r.AmountMinor, int64(0)
-		if r.Kind == "income" {
-			expenseAmount, incomeAmount = 0, r.AmountMinor
-		}
-		for i := 0; i < trendMonths; i++ {
-			if r.OccurredAtUtc >= monthBounds[i] && r.OccurredAtUtc < monthBounds[i+1] {
-				p := &trend[i]
-				p.ExpenseMinor += expenseAmount
-				p.IncomeMinor += incomeAmount
-				p.NetMinor = p.ExpenseMinor - p.IncomeMinor
-				break
-			}
-		}
-		if !inSelected {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339, r.OccurredAtUtc)
+	if len(agg.entryIDs) > 0 {
+		tagsByTx, err := loadTransactionTagsByTxID(gdb, agg.entryIDs)
 		if err != nil {
 			return nil, err
 		}
-		if dayIdx := at.In(loc).Day() - 1; dayIdx >= 0 && dayIdx < len(daily) {
-			p := &daily[dayIdx]
-			p.ExpenseMinor += expenseAmount
-			p.IncomeMinor += incomeAmount
-			p.NetMinor = p.ExpenseMinor - p.IncomeMinor
-		}
-
-		localCount++
-		expenses += expenseAmount
-		income += incomeAmount
-		entries[r.ID] = r
-		entryIDs = append(entryIDs, r.ID)
-
-		addGroup(catMap, r.Category, r.Category, r)
-
-		aKey := "unassigned"
-		if r.AccountID != nil && *r.AccountID != "" {
-			aKey = *r.AccountID
-		}
-		aLabel := "Unassigned"
-		if r.AccountName != nil && *r.AccountName != "" {
-			aLabel = *r.AccountName
-		}
-		addGroup(acctMap, aKey, aLabel, r)
+		tagMap = aggregateTagGroups(agg.entryIDs, agg.entries, tagsByTx)
 	}
 
-	if len(entryIDs) > 0 {
-		tagsByTx, err := loadTransactionTagsByTxID(gdb, entryIDs)
-		if err != nil {
-			return nil, err
-		}
-		for _, txID := range entryIDs {
-			tags := tagsByTx[txID]
-			if len(tags) == 0 {
-				addGroup(tagMap, "untagged", "Untagged", entries[txID])
-				continue
-			}
-			for _, tg := range tags {
-				addGroup(tagMap, tg.ID, tg.Name, entries[txID])
-			}
-		}
-	}
-
-	sortGroups := func(m map[string]*SpendingGroupRow) []SpendingGroupRow {
-		res := make([]SpendingGroupRow, 0, len(m))
-		for _, g := range m {
-			res = append(res, *g)
-		}
-		sort.Slice(res, func(i, j int) bool {
-			if res[i].TotalMinor != res[j].TotalMinor {
-				return res[i].TotalMinor > res[j].TotalMinor
-			}
-			if res[i].Label != res[j].Label {
-				return res[i].Label < res[j].Label
-			}
-			return res[i].Key < res[j].Key
-		})
-		return res
-	}
-
+	startUtc := window.startUtc
+	endUtc := window.endUtc
 	return &MonthlySpendingSummary{
 		Configured:              true,
 		Month:                   &month,
@@ -394,18 +482,18 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 		Currency:                &currency,
 		StartUtc:                &startUtc,
 		EndUtc:                  &endUtc,
-		TotalSpentMinor:         expenses,
-		IncomeMinor:             income,
-		NetSpentMinor:           expenses - income,
-		CardPaymentsMinor:       cardPayments,
-		ForeignCardPaymentCount: foreignPayments,
-		TransactionCount:        localCount + foreignCount,
-		ForeignCurrencyCount:    foreignCount,
-		ByCategory:              sortGroups(catMap),
-		ByTag:                   sortGroups(tagMap),
-		ByAccount:               sortGroups(acctMap),
-		DailySeries:             daily,
-		MonthlyTrend:            trend,
+		TotalSpentMinor:         agg.expenses,
+		IncomeMinor:             agg.income,
+		NetSpentMinor:           agg.expenses - agg.income,
+		CardPaymentsMinor:       agg.cardPayments,
+		ForeignCardPaymentCount: agg.foreignPayments,
+		TransactionCount:        agg.localCount + agg.foreignCount,
+		ForeignCurrencyCount:    agg.foreignCount,
+		ByCategory:              sortSpendingGroups(agg.catMap),
+		ByTag:                   sortSpendingGroups(tagMap),
+		ByAccount:               sortSpendingGroups(agg.acctMap),
+		DailySeries:             agg.daily,
+		MonthlyTrend:            agg.trend,
 	}, nil
 }
 
@@ -561,102 +649,100 @@ func buildTransactionFilterClause(params ListTransactionsParams, tz string) (ran
 	return rangeConds, rangeArgs, conds, args, nil
 }
 
-func ListTransactions(gdb *gorm.DB, params ListTransactionsParams) (*PaginatedTransactionsResponse, error) {
-	return listTransactionsAt(gdb, params, time.Now())
+type transactionListQuery struct {
+	rangeWhere  string
+	rangeArgs   []any
+	whereClause string
+	args        []any
 }
 
-func listTransactionsAt(gdb *gorm.DB, params ListTransactionsParams, now time.Time) (*PaginatedTransactionsResponse, error) {
-	var ledger *LedgerScope
-	if params.LedgerRange != "" {
-		ledger = &LedgerScope{}
-	}
-	page := params.Page
+type rangeStatsRow struct {
+	TotalInRange      int64 `gorm:"column:total_in_range"`
+	UnreviewedInRange int64 `gorm:"column:unreviewed_in_range"`
+}
+
+func normalizePagination(page, pageSize int) (int, int) {
 	if page < 1 {
 		page = 1
 	}
-	pageSize := params.PageSize
 	if pageSize <= 0 {
 		pageSize = 25
 	}
 	if pageSize > 100 {
 		pageSize = 100
 	}
+	return page, pageSize
+}
 
-	tzPtr, curPtr, err := getLocaleConfig(gdb)
+func resolveLedgerScope(params *ListTransactionsParams, tz string, now time.Time) (*LedgerScope, error) {
+	if params.LedgerRange == "" {
+		return nil, nil
+	}
+	loc, err := LoadTimezone(tz)
 	if err != nil {
 		return nil, err
 	}
-	if tzPtr == nil || *tzPtr == "" || curPtr == nil || *curPtr == "" {
-		return &PaginatedTransactionsResponse{
-			Ledger:   ledger,
-			Items:    []TransactionListItem{},
-			Page:     page,
-			PageSize: pageSize,
-		}, nil
+	local := now.In(loc)
+	nextDay := localDayStart(local.Year(), local.Month(), local.Day()+1, loc)
+	ledger := &LedgerScope{
+		Configured: true,
+		Timezone:   tz,
+		Today:      local.Format(time.DateOnly),
+		NextDayUtc: ToUtcIsoSeconds(nextDay),
 	}
-	tz := *tzPtr
-	currency := *curPtr
-	if ledger != nil {
-		loc, err := LoadTimezone(tz)
-		if err != nil {
-			return nil, err
+	if params.LedgerRange == "dates" {
+		if params.StartDate == "" {
+			params.StartDate = ledger.Today
 		}
-		local := now.In(loc)
-		nextDay := localDayStart(local.Year(), local.Month(), local.Day()+1, loc)
-		ledger.Configured = true
-		ledger.Timezone = tz
-		ledger.Today = local.Format(time.DateOnly)
-		ledger.NextDayUtc = ToUtcIsoSeconds(nextDay)
-		if params.LedgerRange == "dates" {
-			if params.StartDate == "" {
-				params.StartDate = ledger.Today
-			}
-			if params.EndDate == "" {
-				params.EndDate = params.StartDate
-			}
-			ledger.StartDate, ledger.EndDate = params.StartDate, params.EndDate
+		if params.EndDate == "" {
+			params.EndDate = params.StartDate
 		}
+		ledger.StartDate, ledger.EndDate = params.StartDate, params.EndDate
 	}
+	return ledger, nil
+}
 
+func buildTransactionListQuery(params ListTransactionsParams, tz string) (transactionListQuery, error) {
 	rangeConds, rangeArgs, conds, args, err := buildTransactionFilterClause(params, tz)
 	if err != nil {
-		return nil, err
+		return transactionListQuery{}, err
 	}
-
-	rangeWhere := ""
+	q := transactionListQuery{
+		rangeArgs: rangeArgs,
+		args:      args,
+	}
 	if len(rangeConds) > 0 {
-		rangeWhere = "WHERE " + strings.Join(rangeConds, " AND ")
+		q.rangeWhere = "WHERE " + strings.Join(rangeConds, " AND ")
 	}
-	whereClause := ""
 	if len(conds) > 0 {
-		whereClause = "WHERE " + strings.Join(conds, " AND ")
+		q.whereClause = "WHERE " + strings.Join(conds, " AND ")
 	}
+	return q, nil
+}
 
-	type rangeStatsRow struct {
-		TotalInRange      int64 `gorm:"column:total_in_range"`
-		UnreviewedInRange int64 `gorm:"column:unreviewed_in_range"`
-	}
+func fetchTransactionCounts(gdb *gorm.DB, q transactionListQuery) (rangeStatsRow, int64, error) {
 	var rangeStats rangeStatsRow
 	if err := gdb.Raw(`
 		SELECT
 			COUNT(*) AS total_in_range,
 			COALESCE(SUM(CASE WHEN t.reviewed = 0 THEN 1 ELSE 0 END), 0) AS unreviewed_in_range
 		FROM transactions t
-		`+rangeWhere, rangeArgs...,
+		`+q.rangeWhere, q.rangeArgs...,
 	).Scan(&rangeStats).Error; err != nil {
-		return nil, err
+		return rangeStatsRow{}, 0, err
 	}
 
 	totalCount := rangeStats.TotalInRange
-	if whereClause != rangeWhere {
-		if err := gdb.Raw(`SELECT COUNT(*) FROM transactions t `+whereClause, args...).Scan(&totalCount).Error; err != nil {
-			return nil, err
+	if q.whereClause != q.rangeWhere {
+		if err := gdb.Raw(`SELECT COUNT(*) FROM transactions t `+q.whereClause, q.args...).Scan(&totalCount).Error; err != nil {
+			return rangeStatsRow{}, 0, err
 		}
 	}
+	return rangeStats, totalCount, nil
+}
 
-	offset := (page - 1) * pageSize
-	pageArgs := append(append([]any{}, args...), pageSize, offset)
-
+func fetchTransactionPageRows(gdb *gorm.DB, q transactionListQuery, limit, offset int) ([]transactionLedgerRow, error) {
+	pageArgs := append(append([]any{}, q.args...), limit, offset)
 	var rows []transactionLedgerRow
 	query := `
 		SELECT
@@ -666,58 +752,60 @@ func listTransactionsAt(gdb *gorm.DB, params ListTransactionsParams, now time.Ti
 		JOIN categories c ON c.id = t.category_id
 		LEFT JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN accounts destination ON destination.id = t.destination_account_id
-		` + whereClause + `
+		` + q.whereClause + `
 		ORDER BY t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC
 		LIMIT ? OFFSET ?`
 
 	if err := gdb.Raw(query, pageArgs...).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
+	return rows, nil
+}
 
+func loadTransactionSourcesByTxID(gdb *gorm.DB, txIDs []string) (map[string][]string, map[string]*string, error) {
 	rolesByTx := map[string][]string{}
 	pmByTx := map[string]*string{}
+	if len(txIDs) == 0 {
+		return rolesByTx, pmByTx, nil
+	}
+	type pageSourceRow struct {
+		TransactionID    string  `gorm:"column:transaction_id"`
+		Role             string  `gorm:"column:role"`
+		PaymentMethodRaw *string `gorm:"column:payment_method_raw"`
+	}
+	var srcRows []pageSourceRow
+	if err := gdb.Raw(`
+		SELECT ts.transaction_id, ts.role, ee.payment_method_raw
+		FROM transaction_sources ts
+		LEFT JOIN email_extractions ee ON ee.email_id = ts.email_id
+		WHERE ts.transaction_id IN ?
+		ORDER BY ts.rowid ASC`, txIDs).Scan(&srcRows).Error; err != nil {
+		return nil, nil, err
+	}
 	pmIsReceiptByTx := map[string]bool{}
-	tagsByTx := map[string][]TransactionTagItem{}
-	if len(rows) > 0 {
-		txIDs := make([]string, len(rows))
-		for i, r := range rows {
-			txIDs[i] = r.ID
-		}
-		type pageSourceRow struct {
-			TransactionID    string  `gorm:"column:transaction_id"`
-			Role             string  `gorm:"column:role"`
-			PaymentMethodRaw *string `gorm:"column:payment_method_raw"`
-		}
-		var srcRows []pageSourceRow
-		if err := gdb.Raw(`
-			SELECT ts.transaction_id, ts.role, ee.payment_method_raw
-			FROM transaction_sources ts
-			LEFT JOIN email_extractions ee ON ee.email_id = ts.email_id
-			WHERE ts.transaction_id IN ?
-			ORDER BY ts.rowid ASC`, txIDs).Scan(&srcRows).Error; err != nil {
-			return nil, err
-		}
-		for _, s := range srcRows {
-			rolesByTx[s.TransactionID] = append(rolesByTx[s.TransactionID], s.Role)
-			if s.PaymentMethodRaw != nil {
-				if s.Role == "receipt" && !pmIsReceiptByTx[s.TransactionID] {
-					v := *s.PaymentMethodRaw
-					pmByTx[s.TransactionID] = &v
-					pmIsReceiptByTx[s.TransactionID] = true
-				} else if _, exists := pmByTx[s.TransactionID]; !exists {
-					v := *s.PaymentMethodRaw
-					pmByTx[s.TransactionID] = &v
-				}
+	for _, s := range srcRows {
+		rolesByTx[s.TransactionID] = append(rolesByTx[s.TransactionID], s.Role)
+		if s.PaymentMethodRaw != nil {
+			if s.Role == "receipt" && !pmIsReceiptByTx[s.TransactionID] {
+				v := *s.PaymentMethodRaw
+				pmByTx[s.TransactionID] = &v
+				pmIsReceiptByTx[s.TransactionID] = true
+			} else if _, exists := pmByTx[s.TransactionID]; !exists {
+				v := *s.PaymentMethodRaw
+				pmByTx[s.TransactionID] = &v
 			}
 		}
-
-		var err error
-		tagsByTx, err = loadTransactionTagsByTxID(gdb, txIDs)
-		if err != nil {
-			return nil, err
-		}
 	}
+	return rolesByTx, pmByTx, nil
+}
 
+func mapTransactionListItems(
+	rows []transactionLedgerRow,
+	rolesByTx map[string][]string,
+	pmByTx map[string]*string,
+	tagsByTx map[string][]TransactionTagItem,
+	currency string,
+) []TransactionListItem {
 	out := make([]TransactionListItem, 0, len(rows))
 	for _, r := range rows {
 		roles := rolesByTx[r.ID]
@@ -730,8 +818,77 @@ func listTransactionsAt(gdb *gorm.DB, params ListTransactionsParams, now time.Ti
 		}
 		out = append(out, r.listItem(pmByTx[r.ID], tags, roles, r.Currency != currency))
 	}
+	return out
+}
+
+func ListTransactions(gdb *gorm.DB, params ListTransactionsParams) (*PaginatedTransactionsResponse, error) {
+	return listTransactionsAt(gdb, params, time.Now())
+}
+
+func listTransactionsAt(gdb *gorm.DB, params ListTransactionsParams, now time.Time) (*PaginatedTransactionsResponse, error) {
+	page, pageSize := normalizePagination(params.Page, params.PageSize)
+
+	tzPtr, curPtr, err := getLocaleConfig(gdb)
+	if err != nil {
+		return nil, err
+	}
+	if tzPtr == nil || *tzPtr == "" || curPtr == nil || *curPtr == "" {
+		var ledger *LedgerScope
+		if params.LedgerRange != "" {
+			ledger = &LedgerScope{}
+		}
+		return &PaginatedTransactionsResponse{
+			Ledger:   ledger,
+			Items:    []TransactionListItem{},
+			Page:     page,
+			PageSize: pageSize,
+		}, nil
+	}
+	tz := *tzPtr
+	currency := *curPtr
+
+	ledger, err := resolveLedgerScope(&params, tz, now)
+	if err != nil {
+		return nil, err
+	}
+
+	listQuery, err := buildTransactionListQuery(params, tz)
+	if err != nil {
+		return nil, err
+	}
+
+	rangeStats, totalCount, err := fetchTransactionCounts(gdb, listQuery)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := fetchTransactionPageRows(gdb, listQuery, pageSize, (page-1)*pageSize)
+	if err != nil {
+		return nil, err
+	}
+
+	var rolesByTx map[string][]string
+	var pmByTx map[string]*string
+	var tagsByTx map[string][]TransactionTagItem
+	if len(rows) > 0 {
+		txIDs := make([]string, len(rows))
+		for i, r := range rows {
+			txIDs[i] = r.ID
+		}
+		rolesByTx, pmByTx, err = loadTransactionSourcesByTxID(gdb, txIDs)
+		if err != nil {
+			return nil, err
+		}
+		tagsByTx, err = loadTransactionTagsByTxID(gdb, txIDs)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	out := mapTransactionListItems(rows, rolesByTx, pmByTx, tagsByTx, currency)
+
 	var skippedCount int64
-	if err := gdb.Raw(`SELECT COUNT(*) ` + eligibleGhostBase).Scan(&skippedCount).Error; err != nil {
+	if err := gdb.Raw(`SELECT COUNT(*) ` + eligibleSkippedDraftBase).Scan(&skippedCount).Error; err != nil {
 		return nil, err
 	}
 

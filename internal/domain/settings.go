@@ -85,7 +85,10 @@ func settingsModelBaseURL(raw string) string {
 func GetSavedSettings(gdb *gorm.DB) (*SavedSettingsView, error) {
 	var row db.AppSetting
 	if err := gdb.First(&row, 1).Error; err != nil {
-		return nil, errors.New("Application settings row is missing")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, &NotFoundError{Message: "Application settings row is missing"}
+		}
+		return nil, err
 	}
 	return &SavedSettingsView{
 		AppLocaleView:  AppLocaleView{Timezone: row.Timezone, Currency: row.Currency},
@@ -124,7 +127,10 @@ func GetModelDiscovery(ctx context.Context, gdb *gorm.DB, baseURL string) (Model
 	if target == "" {
 		var row db.AppSetting
 		if err := gdb.Select("llm_base_url").First(&row, 1).Error; err != nil {
-			return ModelDiscoveryView{}, errors.New("Application settings row is missing")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ModelDiscoveryView{}, &NotFoundError{Message: "Application settings row is missing"}
+			}
+			return ModelDiscoveryView{}, err
 		}
 		target = settingsModelBaseURL(row.LlmBaseURL)
 	}
@@ -152,7 +158,7 @@ type UpdateLocaleInput struct {
 func UpdateLocaleSettings(gdb *gorm.DB, input UpdateLocaleInput) (map[string]string, error) {
 	country := FindCountryByCode(input.CountryCode)
 	if country == nil {
-		return nil, fmt.Errorf("Unsupported country code: %s", input.CountryCode)
+		return nil, &ValidationError{Message: fmt.Sprintf("Unsupported country code: %s", input.CountryCode)}
 	}
 
 	tz := country.DefaultTimezone
@@ -178,7 +184,7 @@ func UpdateLocaleSettings(gdb *gorm.DB, input UpdateLocaleInput) (map[string]str
 			return err
 		}
 		if current.Currency != nil && *current.Currency != currency && IsCurrencyLocked(tx) {
-			return errors.New("Currency cannot be changed once accounts or transactions exist.")
+			return &ConflictError{Message: "Currency cannot be changed once accounts or transactions exist."}
 		}
 		return tx.Model(&db.AppSetting{}).Where("id = 1").Updates(map[string]any{
 			"country_code": country.Code,
@@ -226,7 +232,7 @@ func UpdateLlmSettings(gdb *gorm.DB, input UpdateLlmInput) (map[string]any, erro
 		timeoutMs = *input.LlmTimeoutMs
 	}
 	if timeoutMs < 1000 || timeoutMs > 600000 {
-		return nil, errors.New("Timeout must be an integer between 1000 and 600000 ms.")
+		return nil, &ValidationError{Message: "Timeout must be an integer between 1000 and 600000 ms."}
 	}
 
 	if err := gdb.Model(&db.AppSetting{}).Where("id = 1").Updates(map[string]any{
@@ -248,7 +254,7 @@ func UpdateLlmSettings(gdb *gorm.DB, input UpdateLlmInput) (map[string]any, erro
 
 func UpdateSyncSettings(gdb *gorm.DB, syncBatchLimit int) (map[string]int, error) {
 	if syncBatchLimit < 1 || syncBatchLimit > 500 {
-		return nil, errors.New("Sync batch limit must be an integer between 1 and 500.")
+		return nil, &ValidationError{Message: "Sync batch limit must be an integer between 1 and 500."}
 	}
 	if err := gdb.Model(&db.AppSetting{}).Where("id = 1").Update("sync_batch_limit", syncBatchLimit).Error; err != nil {
 		return nil, err
@@ -279,7 +285,7 @@ type CreateSenderInput struct {
 func CreateSender(gdb *gorm.DB, input CreateSenderInput) (*db.Sender, error) {
 	email := strings.ToLower(strings.TrimSpace(input.Email))
 	if !strictEmailRe.MatchString(email) {
-		return nil, errors.New("Enter a valid sender email address.")
+		return nil, &ValidationError{Message: "Enter a valid sender email address."}
 	}
 
 	roleHint := "auto"
@@ -287,7 +293,7 @@ func CreateSender(gdb *gorm.DB, input CreateSenderInput) (*db.Sender, error) {
 		roleHint = *input.RoleHint
 	}
 	if !isValidRoleHint(roleHint) {
-		return nil, fmt.Errorf("Invalid sender role hint: %s", roleHint)
+		return nil, &ValidationError{Message: fmt.Sprintf("Invalid sender role hint: %s", roleHint)}
 	}
 
 	var settings db.AppSetting
@@ -310,7 +316,7 @@ func CreateSender(gdb *gorm.DB, input CreateSenderInput) (*db.Sender, error) {
 		}
 	}
 	if !IsValidUtcIsoSeconds(backfillFromUtc) {
-		return nil, errors.New("Backfill date must be a valid UTC ISO-8601 timestamp.")
+		return nil, &ValidationError{Message: "Backfill date must be a valid UTC ISO-8601 timestamp."}
 	}
 
 	var defaultAccountID *string
@@ -327,7 +333,7 @@ func CreateSender(gdb *gorm.DB, input CreateSenderInput) (*db.Sender, error) {
 		return nil, err
 	}
 	if dupCount > 0 {
-		return nil, fmt.Errorf("Sender %s is already configured.", email)
+		return nil, &ConflictError{Message: fmt.Sprintf("Sender %s is already configured.", email)}
 	}
 
 	enabled := 1
@@ -363,7 +369,10 @@ func UpdateSender(gdb *gorm.DB, id string, patch UpdateSenderInput) (*db.Sender,
 	err := gdb.Transaction(func(tx *gorm.DB) error {
 		var current db.Sender
 		if err := tx.Where("id = ?", id).First(&current).Error; err != nil {
-			return errors.New("Sender not found.")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &NotFoundError{Message: "Sender not found."}
+			}
+			return err
 		}
 
 		email := current.Email
@@ -371,7 +380,7 @@ func UpdateSender(gdb *gorm.DB, id string, patch UpdateSenderInput) (*db.Sender,
 			email = strings.ToLower(strings.TrimSpace(*patch.Email))
 		}
 		if !strictEmailRe.MatchString(email) {
-			return errors.New("Enter a valid sender email address.")
+			return &ValidationError{Message: "Enter a valid sender email address."}
 		}
 		if email != current.Email {
 			var dupCnt int64
@@ -379,7 +388,7 @@ func UpdateSender(gdb *gorm.DB, id string, patch UpdateSenderInput) (*db.Sender,
 				return err
 			}
 			if dupCnt > 0 {
-				return fmt.Errorf("Sender %s is already configured.", email)
+				return &ConflictError{Message: fmt.Sprintf("Sender %s is already configured.", email)}
 			}
 		}
 
@@ -388,7 +397,7 @@ func UpdateSender(gdb *gorm.DB, id string, patch UpdateSenderInput) (*db.Sender,
 			roleHint = *patch.RoleHint
 		}
 		if !isValidRoleHint(roleHint) {
-			return fmt.Errorf("Invalid sender role hint: %s", roleHint)
+			return &ValidationError{Message: fmt.Sprintf("Invalid sender role hint: %s", roleHint)}
 		}
 
 		defaultAccountID := current.DefaultAccountID
@@ -418,7 +427,7 @@ func UpdateSender(gdb *gorm.DB, id string, patch UpdateSenderInput) (*db.Sender,
 			backfillFromUtc = strings.TrimSpace(*patch.BackfillFromUtc)
 		}
 		if !IsValidUtcIsoSeconds(backfillFromUtc) {
-			return errors.New("Backfill date must be a valid UTC ISO-8601 timestamp.")
+			return &ValidationError{Message: "Backfill date must be a valid UTC ISO-8601 timestamp."}
 		}
 
 		nextCursorMs := current.LastInternalDateMs
@@ -456,7 +465,7 @@ func DeleteSender(gdb *gorm.DB, id string) error {
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return errors.New("Sender not found.")
+		return &NotFoundError{Message: "Sender not found."}
 	}
 	return nil
 }

@@ -25,7 +25,7 @@ func validateTransactionCategoryID(tx *gorm.DB, rawCategory string) (string, err
 	cat, err := lookupCategoryByName(tx, rawCategory)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", errors.New("Selected category does not exist.")
+			return "", &ValidationError{Message: "Selected category does not exist."}
 		}
 		return "", err
 	}
@@ -41,9 +41,45 @@ func validateSelectedTagIDs(tx *gorm.DB, tagIDs []string) error {
 		return err
 	}
 	if int(existingCount) != len(tagIDs) {
-		return errors.New("One or more selected tags do not exist.")
+		return &ValidationError{Message: "One or more selected tags do not exist."}
 	}
 	return nil
+}
+
+func validatePositiveAmount(amountMinor int64) error {
+	if amountMinor <= 0 {
+		return &ValidationError{Message: "Amount must be greater than zero."}
+	}
+	return nil
+}
+
+func validateOccurredAtUtc(raw string) (string, error) {
+	occurred := strings.TrimSpace(raw)
+	if !IsValidUtcIsoSeconds(occurred) {
+		return "", &ValidationError{Message: "Transaction date must be a valid UTC ISO-8601 timestamp."}
+	}
+	return occurred, nil
+}
+
+func trimOptionalNote(raw *string) *string {
+	if raw != nil && strings.TrimSpace(*raw) != "" {
+		trimmed := strings.TrimSpace(*raw)
+		return &trimmed
+	}
+	return nil
+}
+
+func resolveOptionalAccountID(tx *gorm.DB, raw *string, verifyExists bool) (*string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	accountID := strPtrOrNil(*raw)
+	if accountID != nil && verifyExists {
+		if err := AssertAccountExists(tx, *accountID, ""); err != nil {
+			return nil, err
+		}
+	}
+	return accountID, nil
 }
 
 func setTransactionTags(tx *gorm.DB, transactionID string, tagIDs []string, nowUtc string) error {
@@ -159,16 +195,74 @@ func copyTransactionTags(tx *gorm.DB, targetTxID string, sourceTxIDs []string, n
 	).Error
 }
 
+func applyTransactionTags(tx *gorm.DB, txID string, hasTagIDs bool, tagIDs, tagNames, absorbedIDs []string, nowUtc string) error {
+	if hasTagIDs {
+		return resolveAndReplaceTransactionTags(tx, txID, tagIDs, tagNames, nowUtc)
+	}
+	if len(absorbedIDs) > 0 {
+		if err := copyTransactionTags(tx, txID, absorbedIDs, nowUtc); err != nil {
+			return err
+		}
+	}
+	if len(tagNames) > 0 {
+		return appendTransactionTagNames(tx, txID, tagNames, nowUtc)
+	}
+	return nil
+}
+
 func incomeReceivingCurrency(tx *gorm.DB, accountID *string, selected bool) (string, error) {
 	if accountID == nil {
-		return "", errors.New("Select a receiving account for income.")
+		return "", &ValidationError{Message: "Select a receiving account for income."}
 	}
 	var account db.Account
 	err := tx.Select("currency").First(&account, "id = ?", *accountID).Error
 	if selected && errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", errors.New("Selected account does not exist.")
+		return "", &ValidationError{Message: "Selected account does not exist."}
 	}
 	return account.Currency, err
+}
+
+type validatedManualTransaction struct {
+	kind     string
+	occurred string
+	remark   string
+	category string
+	note     *string
+}
+
+func validateManualTransactionInput(input CreateManualTransactionInput) (validatedManualTransaction, error) {
+	kind := strings.TrimSpace(input.Kind)
+	if kind == "" {
+		kind = "expense"
+	}
+	if kind != "expense" && kind != "income" {
+		return validatedManualTransaction{}, &ValidationError{Message: "Manual transactions must be an expense or income."}
+	}
+	if err := validatePositiveAmount(input.AmountMinor); err != nil {
+		return validatedManualTransaction{}, err
+	}
+	occurred, err := validateOccurredAtUtc(input.OccurredAtUtc)
+	if err != nil {
+		return validatedManualTransaction{}, err
+	}
+	remark := strings.TrimSpace(input.Remark)
+	if kind == "income" && remark == "" {
+		remark = "Income"
+	}
+	if remark == "" {
+		return validatedManualTransaction{}, &ValidationError{Message: "Remark is required."}
+	}
+	category := DefaultCategory
+	if input.Category != nil && strings.TrimSpace(*input.Category) != "" {
+		category = strings.TrimSpace(*input.Category)
+	}
+	return validatedManualTransaction{
+		kind:     kind,
+		occurred: occurred,
+		remark:   remark,
+		category: category,
+		note:     trimOptionalNote(input.Note),
+	}, nil
 }
 
 func CreateManualTransaction(gdb *gorm.DB, input CreateManualTransactionInput) (*TransactionListItem, error) {
@@ -177,59 +271,28 @@ func CreateManualTransaction(gdb *gorm.DB, input CreateManualTransactionInput) (
 		return nil, err
 	}
 	if curPtr == nil || *curPtr == "" {
-		return nil, errors.New("Configure your country and currency in Settings before adding transactions.")
+		return nil, &ValidationError{Message: "Configure your country and currency in Settings before adding transactions."}
 	}
-	kind := strings.TrimSpace(input.Kind)
-	if kind == "" {
-		kind = "expense"
-	}
-	if kind != "expense" && kind != "income" {
-		return nil, errors.New("Manual transactions must be an expense or income.")
-	}
-	if input.AmountMinor <= 0 {
-		return nil, errors.New("Amount must be greater than zero.")
-	}
-	occurred := strings.TrimSpace(input.OccurredAtUtc)
-	if !IsValidUtcIsoSeconds(occurred) {
-		return nil, errors.New("Transaction date must be a valid UTC ISO-8601 timestamp.")
-	}
-	remark := strings.TrimSpace(input.Remark)
-	if kind == "income" && remark == "" {
-		remark = "Income"
-	}
-	if remark == "" {
-		return nil, errors.New("Remark is required.")
-	}
-	category := DefaultCategory
-	if input.Category != nil && strings.TrimSpace(*input.Category) != "" {
-		category = strings.TrimSpace(*input.Category)
-	}
-
-	var note *string
-	if input.Note != nil && strings.TrimSpace(*input.Note) != "" {
-		trimmed := strings.TrimSpace(*input.Note)
-		note = &trimmed
+	v, err := validateManualTransactionInput(input)
+	if err != nil {
+		return nil, err
 	}
 
 	var created TransactionListItem
 	err = gdb.Transaction(func(tx *gorm.DB) error {
-		categoryID, err := validateTransactionCategoryID(tx, category)
+		categoryID, err := validateTransactionCategoryID(tx, v.category)
 		if err != nil {
 			return err
 		}
-		var accountID *string
-		if input.AccountID != nil {
-			accountID = strPtrOrNil(*input.AccountID)
+		accountID, err := resolveOptionalAccountID(tx, input.AccountID, v.kind != "income")
+		if err != nil {
+			return err
 		}
 
 		currency := *curPtr
-		if kind == "income" {
+		if v.kind == "income" {
 			currency, err = incomeReceivingCurrency(tx, accountID, true)
 			if err != nil {
-				return err
-			}
-		} else if accountID != nil {
-			if err := AssertAccountExists(tx, *accountID, ""); err != nil {
 				return err
 			}
 		}
@@ -238,16 +301,16 @@ func CreateManualTransaction(gdb *gorm.DB, input CreateManualTransactionInput) (
 		if err := tx.Create(&db.Transaction{
 			ID:             id,
 			SourceType:     "manual",
-			Kind:           kind,
+			Kind:           v.kind,
 			AccountID:      accountID,
 			AmountMinor:    input.AmountMinor,
 			Currency:       currency,
-			OccurredAtUtc:  occurred,
-			Remark:         remark,
+			OccurredAtUtc:  v.occurred,
+			Remark:         v.remark,
 			CategoryID:     categoryID,
 			ManualOverride: 0,
 			Reviewed:       1,
-			Note:           note,
+			Note:           v.note,
 			CreatedAtUtc:   nowUtc,
 			UpdatedAtUtc:   nowUtc,
 		}).Error; err != nil {
@@ -294,33 +357,37 @@ func UpdateTransaction(gdb *gorm.DB, id string, patch UpdateTransactionInput) (*
 		}
 		var current db.Transaction
 		if err := tx.Where("id = ?", id).First(&current).Error; err != nil {
-			return errors.New("Transaction not found.")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &NotFoundError{Message: "Transaction not found."}
+			}
+			return err
 		}
 
 		if current.Kind == "transfer" {
-			return errors.New("Open the transfer editor to change this transfer.")
+			return &ConflictError{Message: "Open the transfer editor to change this transfer."}
 		}
 		amountMinor := current.AmountMinor
 		if patch.AmountMinor != nil {
 			amountMinor = *patch.AmountMinor
 		}
-		if amountMinor <= 0 {
-			return errors.New("Amount must be greater than zero.")
+		if err := validatePositiveAmount(amountMinor); err != nil {
+			return err
 		}
 
 		occurred := current.OccurredAtUtc
 		if patch.OccurredAtUtc != nil {
-			occurred = strings.TrimSpace(*patch.OccurredAtUtc)
+			occurred = *patch.OccurredAtUtc
 		}
-		if !IsValidUtcIsoSeconds(occurred) {
-			return errors.New("Transaction date must be a valid UTC ISO-8601 timestamp.")
+		occurred, err = validateOccurredAtUtc(occurred)
+		if err != nil {
+			return err
 		}
 
 		categoryID := current.CategoryID
 		if patch.Category != nil {
 			rawCat := strings.TrimSpace(*patch.Category)
 			if rawCat == "" {
-				return errors.New("Category is required.")
+				return &ValidationError{Message: "Category is required."}
 			}
 			selectedID, err := validateTransactionCategoryID(tx, rawCat)
 			if err != nil {
@@ -331,25 +398,15 @@ func UpdateTransaction(gdb *gorm.DB, id string, patch UpdateTransactionInput) (*
 
 		accountID := current.AccountID
 		if patch.HasAccountID {
-			accountID = nil
-			if patch.AccountID != nil {
-				accountID = strPtrOrNil(*patch.AccountID)
-			}
-			if accountID != nil && current.Kind != "income" {
-				if err := AssertAccountExists(tx, *accountID, ""); err != nil {
-					return err
-				}
+			accountID, err = resolveOptionalAccountID(tx, patch.AccountID, current.Kind != "income")
+			if err != nil {
+				return err
 			}
 		}
 
 		note := current.Note
 		if patch.HasNote {
-			if patch.Note != nil && strings.TrimSpace(*patch.Note) != "" {
-				trimmed := strings.TrimSpace(*patch.Note)
-				note = &trimmed
-			} else {
-				note = nil
-			}
+			note = trimOptionalNote(patch.Note)
 		}
 
 		convertToLocal := patch.AmountMinor != nil
@@ -367,7 +424,7 @@ func UpdateTransaction(gdb *gorm.DB, id string, patch UpdateTransactionInput) (*
 				return err
 			}
 			if receivingCurrency != current.Currency && patch.AmountMinor == nil {
-				return errors.New("Enter an amount in the receiving account's currency.")
+				return &ValidationError{Message: "Enter an amount in the receiving account's currency."}
 			}
 			nextCurrency = receivingCurrency
 		}
@@ -397,14 +454,8 @@ func UpdateTransaction(gdb *gorm.DB, id string, patch UpdateTransactionInput) (*
 			return err
 		}
 
-		if patch.HasTagIDs {
-			if err := resolveAndReplaceTransactionTags(tx, id, patch.TagIDs, patch.TagNames, nowUtc); err != nil {
-				return err
-			}
-		} else if len(patch.TagNames) > 0 {
-			if err := appendTransactionTagNames(tx, id, patch.TagNames, nowUtc); err != nil {
-				return err
-			}
+		if err := applyTransactionTags(tx, id, patch.HasTagIDs, patch.TagIDs, patch.TagNames, nil, nowUtc); err != nil {
+			return err
 		}
 
 		updated, err := getTransactionItem(tx, id, nil)
@@ -455,7 +506,7 @@ func DeleteTransaction(gdb *gorm.DB, id string) error {
 			return err
 		}
 		if deleted == 0 {
-			return errors.New("Transaction not found.")
+			return &NotFoundError{Message: "Transaction not found."}
 		}
 		return nil
 	})
@@ -464,7 +515,7 @@ func DeleteTransaction(gdb *gorm.DB, id string) error {
 func DeleteTransactions(gdb *gorm.DB, transactionIDs []string) (int64, error) {
 	ids := normalizeTransactionIDs(transactionIDs)
 	if len(ids) == 0 {
-		return 0, errors.New("Select at least one transaction to delete.")
+		return 0, &ValidationError{Message: "Select at least one transaction to delete."}
 	}
 
 	var deletedCount int64
@@ -474,7 +525,7 @@ func DeleteTransactions(gdb *gorm.DB, transactionIDs []string) (int64, error) {
 			return err
 		}
 		if int(deleted) != len(ids) {
-			return errors.New("Cannot delete: one or more selected transactions no longer exist.")
+			return &NotFoundError{Message: "Cannot delete: one or more selected transactions no longer exist."}
 		}
 		deletedCount = deleted
 		return nil
@@ -498,7 +549,7 @@ func nullableStringEqual(a, b *string) bool {
 func MarkTransactionsReviewed(gdb *gorm.DB, transactionIDs []string) (int64, error) {
 	ids := normalizeTransactionIDs(transactionIDs)
 	if len(ids) == 0 {
-		return 0, errors.New("Select at least one transaction to mark reviewed.")
+		return 0, &ValidationError{Message: "Select at least one transaction to mark reviewed."}
 	}
 
 	res := gdb.Model(&db.Transaction{}).Where("id IN ?", ids).Updates(map[string]any{
@@ -515,26 +566,32 @@ func DuplicateMergeTransactions(gdb *gorm.DB, keepID, dropID string) (*Transacti
 	keepID = strings.TrimSpace(keepID)
 	dropID = strings.TrimSpace(dropID)
 	if keepID == "" || dropID == "" || keepID == dropID {
-		return nil, errors.New("Duplicate merge requires exactly 2 distinct transactions.")
+		return nil, &ValidationError{Message: "Duplicate merge requires exactly 2 distinct transactions."}
 	}
 
 	var result TransactionListItem
 	err := gdb.Transaction(func(tx *gorm.DB) error {
 		var keepTx, dropTx db.Transaction
 		if err := tx.Where("id = ?", keepID).First(&keepTx).Error; err != nil {
-			return errors.New("Cannot merge: one or both transactions no longer exist.")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &NotFoundError{Message: "Cannot merge: one or both transactions no longer exist."}
+			}
+			return err
 		}
 		if err := tx.Where("id = ?", dropID).First(&dropTx).Error; err != nil {
-			return errors.New("Cannot merge: one or both transactions no longer exist.")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &NotFoundError{Message: "Cannot merge: one or both transactions no longer exist."}
+			}
+			return err
 		}
 		if keepTx.Kind != "expense" || dropTx.Kind != "expense" {
-			return errors.New("Only expenses can be merged as duplicates.")
+			return &ConflictError{Message: "Only expenses can be merged as duplicates."}
 		}
 		if keepTx.Currency != dropTx.Currency || !nullableStringEqual(keepTx.AccountID, dropTx.AccountID) {
-			return errors.New("Duplicate merge requires transactions with the same currency and account.")
+			return &ConflictError{Message: "Duplicate merge requires transactions with the same currency and account."}
 		}
 		if keepTx.AmountMinor != dropTx.AmountMinor {
-			return errors.New("Duplicate merge requires transactions with equal amounts.")
+			return &ConflictError{Message: "Duplicate merge requires transactions with equal amounts."}
 		}
 
 		if err := tx.Model(&db.TransactionSource{}).Where("transaction_id = ?", dropID).Updates(map[string]any{
@@ -601,7 +658,7 @@ func applyTransactionRemark(current db.Transaction, input *string, userEdited *b
 		if current.Kind == "income" {
 			return "Income", false, nil
 		}
-		return "", false, errors.New("Remark is required.")
+		return "", false, &ValidationError{Message: "Remark is required."}
 	}
 	if userEdited != nil && !*userEdited {
 		return remark, false, nil
@@ -612,19 +669,50 @@ func applyTransactionRemark(current db.Transaction, input *string, userEdited *b
 	return remark, userEdited == nil || *userEdited, nil
 }
 
+func loadValidatedCombineSources(tx *gorm.DB, ids []string) (db.Transaction, int64, error) {
+	var rows []db.Transaction
+	if err := tx.Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return db.Transaction{}, 0, err
+	}
+	for _, row := range rows {
+		if row.Kind != "expense" {
+			return db.Transaction{}, 0, &ConflictError{Message: "Only expenses can be combined."}
+		}
+	}
+	if len(rows) != len(ids) {
+		return db.Transaction{}, 0, &NotFoundError{Message: "Cannot combine: one or more selected transactions no longer exist."}
+	}
+
+	survivorID := ids[0]
+	baseCurrency := rows[0].Currency
+	baseAccountID := rows[0].AccountID
+	var survivor db.Transaction
+	var totalAmount int64
+	for _, row := range rows {
+		if row.Currency != baseCurrency || !nullableStringEqual(row.AccountID, baseAccountID) {
+			return db.Transaction{}, 0, &ConflictError{Message: "Combine transactions requires all selected transactions to share the same currency and account."}
+		}
+		if row.ID == survivorID {
+			survivor = row
+		}
+		totalAmount += row.AmountMinor
+	}
+	return survivor, totalAmount, nil
+}
+
 func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*TransactionListItem, error) {
 	ids := normalizeTransactionIDs(input.TransactionIDs)
 	if len(ids) < 2 {
-		return nil, errors.New("Combine transactions requires at least 2 distinct transactions.")
+		return nil, &ValidationError{Message: "Combine transactions requires at least 2 distinct transactions."}
 	}
 
 	remarkInput := strings.TrimSpace(input.Remark)
 	if remarkInput == "" {
-		return nil, errors.New("Remark is required.")
+		return nil, &ValidationError{Message: "Remark is required."}
 	}
-	occurred := strings.TrimSpace(input.OccurredAtUtc)
-	if !IsValidUtcIsoSeconds(occurred) {
-		return nil, errors.New("Transaction date must be a valid UTC ISO-8601 timestamp.")
+	occurred, err := validateOccurredAtUtc(input.OccurredAtUtc)
+	if err != nil {
+		return nil, err
 	}
 	category := DefaultCategory
 	if input.Category != nil && strings.TrimSpace(*input.Category) != "" {
@@ -632,33 +720,10 @@ func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*Transac
 	}
 
 	var result TransactionListItem
-	err := gdb.Transaction(func(tx *gorm.DB) error {
-		var rows []db.Transaction
-		if err := tx.Where("id IN ?", ids).Find(&rows).Error; err != nil {
+	err = gdb.Transaction(func(tx *gorm.DB) error {
+		survivor, totalAmount, err := loadValidatedCombineSources(tx, ids)
+		if err != nil {
 			return err
-		}
-		for _, row := range rows {
-			if row.Kind != "expense" {
-				return errors.New("Only expenses can be combined.")
-			}
-		}
-		if len(rows) != len(ids) {
-			return errors.New("Cannot combine: one or more selected transactions no longer exist.")
-		}
-
-		survivorID := ids[0]
-		baseCurrency := rows[0].Currency
-		baseAccountID := rows[0].AccountID
-		var survivor db.Transaction
-		var totalAmount int64
-		for _, row := range rows {
-			if row.Currency != baseCurrency || !nullableStringEqual(row.AccountID, baseAccountID) {
-				return errors.New("Combine transactions requires all selected transactions to share the same currency and account.")
-			}
-			if row.ID == survivorID {
-				survivor = row
-			}
-			totalAmount += row.AmountMinor
 		}
 
 		remark, remarkUserEdited, err := applyTransactionRemark(survivor, &remarkInput, input.RemarkUserEdited)
@@ -666,25 +731,17 @@ func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*Transac
 			return err
 		}
 
-		accountID := baseAccountID
+		accountID := survivor.AccountID
 		if input.HasAccountID {
-			if input.AccountID != nil && strings.TrimSpace(*input.AccountID) != "" {
-				trimmed := strings.TrimSpace(*input.AccountID)
-				if err := AssertAccountExists(tx, trimmed, ""); err != nil {
-					return err
-				}
-				accountID = &trimmed
-			} else {
-				accountID = nil
+			accountID, err = resolveOptionalAccountID(tx, input.AccountID, true)
+			if err != nil {
+				return err
 			}
 		}
 
 		var note *string
 		if input.HasNote {
-			if input.Note != nil && strings.TrimSpace(*input.Note) != "" {
-				trimmed := strings.TrimSpace(*input.Note)
-				note = &trimmed
-			}
+			note = trimOptionalNote(input.Note)
 		}
 
 		categoryID, err := validateTransactionCategoryID(tx, category)
@@ -692,22 +749,12 @@ func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*Transac
 			return err
 		}
 
+		survivorID := ids[0]
 		absorbedIDs := ids[1:]
-
 		nowUtc := NowUtcIsoSeconds()
-		if input.HasTagIDs {
-			if err := resolveAndReplaceTransactionTags(tx, survivorID, input.TagIDs, input.TagNames, nowUtc); err != nil {
-				return err
-			}
-		} else {
-			if err := copyTransactionTags(tx, survivorID, absorbedIDs, nowUtc); err != nil {
-				return err
-			}
-			if len(input.TagNames) > 0 {
-				if err := appendTransactionTagNames(tx, survivorID, input.TagNames, nowUtc); err != nil {
-					return err
-				}
-			}
+
+		if err := applyTransactionTags(tx, survivorID, input.HasTagIDs, input.TagIDs, input.TagNames, absorbedIDs, nowUtc); err != nil {
+			return err
 		}
 
 		if err := tx.Model(&db.TransactionSource{}).Where("transaction_id IN ?", absorbedIDs).Updates(map[string]any{

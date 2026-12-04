@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { CheckCircle2Icon, Clock3Icon } from "lucide-react"
 import dynamic from "next/dynamic"
 import {
   parseAsBoolean,
@@ -25,7 +26,10 @@ import {
   TransactionLedgerDialogs,
 } from "@/components/transactions/transaction-ledger-dialogs"
 import { TransactionList } from "@/components/transactions/transaction-list"
-import type { TransactionSourceFilter } from "@/components/transactions/transaction-list-filters"
+import {
+  TransactionListFilters,
+  type TransactionSourceFilter,
+} from "@/components/transactions/transaction-list-filters"
 import type { TransferTarget } from "@/components/transfer/transfer-draft"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -35,7 +39,9 @@ import { useLedgerFreshnessPolling } from "@/hooks/use-ledger-freshness-polling"
 import { useTransactionReview } from "@/hooks/use-transaction-review"
 import { useTriageVerdict } from "@/hooks/use-triage-verdict"
 import { accountOptionsQuery } from "@/lib/api/accounts"
+import { categoriesQuery } from "@/lib/api/categories"
 import { localeQuery } from "@/lib/api/settings"
+import { tagsQuery } from "@/lib/api/tags"
 import {
   deleteTransactionsApi,
   invalidateTransactionRelatedQueries,
@@ -44,6 +50,7 @@ import {
 } from "@/lib/api/transactions"
 import { triageSkippedTransactionsQuery } from "@/lib/api/triage"
 import type { AccountOption } from "@/lib/api/types.generated"
+import { buildCategoryIconMap } from "@/lib/categories"
 import { shiftDateRange, yearMonthToDateRange } from "@/lib/format"
 import {
   buildLedgerParams,
@@ -55,6 +62,11 @@ import {
   toggleSelectedId,
   TRANSACTION_SOURCE_VALUES,
 } from "@/lib/transaction-ledger"
+import {
+  buildAccountFilterItems,
+  buildCategoryFilterItems,
+  buildTagFilterItems,
+} from "@/lib/transaction-list"
 
 function getErrorMessage(
   isError: boolean,
@@ -85,6 +97,9 @@ export function TransactionsView() {
   const queryClient = useQueryClient()
   const settingsDataQuery = useQuery(localeQuery())
   const accountsListQuery = useQuery(accountOptionsQuery())
+  const catListQuery = useQuery(categoriesQuery())
+  const tagListQuery = useQuery(tagsQuery())
+  const accounts = accountsListQuery.data ?? EMPTY_ACCOUNTS
 
   const timezone = settingsDataQuery.data?.timezone
   const currency = settingsDataQuery.data?.currency ?? "USD"
@@ -347,6 +362,31 @@ export function TransactionsView() {
   const allInRangeReviewed =
     !txQuery.isLoading && totalInRangeCount > 0 && unreviewedInRangeCount === 0
 
+  const categoryIconMap = useMemo(
+    () => buildCategoryIconMap(catListQuery.data),
+    [catListQuery.data]
+  )
+  const categoryFilterItems = useMemo(
+    () => buildCategoryFilterItems(catListQuery.data, filters.category),
+    [catListQuery.data, filters.category]
+  )
+  const tagFilterItems = useMemo(
+    () => buildTagFilterItems(tagListQuery.data, filters.tag),
+    [tagListQuery.data, filters.tag]
+  )
+  const accountFilterItems = useMemo(
+    () => buildAccountFilterItems(accounts, filters.accountId, items),
+    [accounts, filters.accountId, items]
+  )
+  const hasActiveFilters = Boolean(
+    filters.search ||
+      filters.category ||
+      filters.tag ||
+      filters.accountId !== "all" ||
+      filters.source !== "all" ||
+      filters.unreviewed
+  )
+
   return (
     <PageLayout
       title="Transactions"
@@ -419,7 +459,7 @@ export function TransactionsView() {
             <TransactionList
               data={{
                 transactions: items,
-                accounts: accountsListQuery.data ?? EMPTY_ACCOUNTS,
+                accounts,
                 timezone,
                 isLoading:
                   txQuery.isLoading || (!displayLedger && !txQuery.isError),
@@ -429,31 +469,105 @@ export function TransactionsView() {
                   "Failed to load transactions."
                 ),
                 onRetry: () => void txQuery.refetch(),
-                isAllDates,
-                allInRangeReviewed,
-                unreviewedInRangeCount,
               }}
-              filters={{
-                search: filters.search,
-                searchResetKey,
-                onSearchChange: handleSearchChange,
-                category: filters.category,
-                onCategoryChange: handleCategoryChange,
-                tag: filters.tag,
-                onTagChange: handleTagChange,
-                accountId: filters.accountId,
-                onAccountIdChange: handleAccountIdChange,
-                source: filters.source,
-                onSourceChange: handleSourceChange,
-                unreviewedOnly: filters.unreviewed,
-                onUnreviewedOnlyChange: handleUnreviewedOnlyChange,
-                onResetFilters: handleResetFilters,
-                onViewThisMonth: () => {
-                  const range = yearMonthToDateRange(todayStr.slice(0, 7))
-                  if (range) updateRange(range)
-                },
-                onShowAllDates: handleToggleAllDates,
-              }}
+              filters={
+                <TransactionListFilters
+                  values={{
+                    search: filters.search,
+                    searchResetKey,
+                    category: filters.category,
+                    tag: filters.tag,
+                    accountId: filters.accountId,
+                    source: filters.source,
+                    unreviewedOnly: filters.unreviewed,
+                  }}
+                  options={{
+                    categoryFilterItems,
+                    tagFilterItems,
+                    accountFilterItems,
+                    categoryIconMap,
+                  }}
+                  actions={{
+                    onSearchChange: handleSearchChange,
+                    onCategoryChange: handleCategoryChange,
+                    onTagChange: handleTagChange,
+                    onAccountIdChange: handleAccountIdChange,
+                    onSourceChange: handleSourceChange,
+                    onResetFilters: handleResetFilters,
+                  }}
+                />
+              }
+              toolbarEnd={
+                <Button
+                  type="button"
+                  variant={filters.unreviewed ? "secondary" : "ghost"}
+                  size="sm"
+                  aria-pressed={filters.unreviewed}
+                  onClick={() =>
+                    handleUnreviewedOnlyChange(!filters.unreviewed)
+                  }
+                  className="h-8 gap-1.5 px-3 hover:bg-card/70"
+                >
+                  {allInRangeReviewed ? (
+                    <>
+                      <CheckCircle2Icon
+                        className="size-3.5 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span>All reviewed</span>
+                    </>
+                  ) : unreviewedInRangeCount > 0 ? (
+                    <>
+                      <Clock3Icon
+                        className="size-3.5 text-credit-foreground"
+                        aria-hidden="true"
+                      />
+                      <span>{unreviewedInRangeCount} need review</span>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">Needs review</span>
+                  )}
+                </Button>
+              }
+              emptyActions={
+                <>
+                  {!isAllDates && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const range = yearMonthToDateRange(
+                          todayStr.slice(0, 7)
+                        )
+                        if (range) updateRange(range)
+                      }}
+                    >
+                      View this month
+                    </Button>
+                  )}
+                  {!isAllDates && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleToggleAllDates}
+                    >
+                      Show all dates
+                    </Button>
+                  )}
+                  {hasActiveFilters && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleResetFilters}
+                    >
+                      Reset filters
+                    </Button>
+                  )}
+                </>
+              }
               pagination={{
                 page: effectivePage,
                 pageSize: TRANSACTIONS_PAGE_SIZE,

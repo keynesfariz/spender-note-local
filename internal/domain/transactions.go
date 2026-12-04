@@ -888,7 +888,7 @@ func listTransactionsAt(gdb *gorm.DB, params ListTransactionsParams, now time.Ti
 	out := mapTransactionListItems(rows, rolesByTx, pmByTx, tagsByTx, currency)
 
 	var skippedCount int64
-	if err := gdb.Raw(`SELECT COUNT(*) ` + eligibleGhostBase).Scan(&skippedCount).Error; err != nil {
+	if err := gdb.Raw(`SELECT COUNT(*) ` + eligibleSkippedDraftBase).Scan(&skippedCount).Error; err != nil {
 		return nil, err
 	}
 

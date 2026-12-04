@@ -34,15 +34,12 @@ const ignoredEmailBase = `
 	  AND ee.triage_state = '` + string(TriageStateIgnored) + `'`
 
 func ListIgnoredEmails(gdb *gorm.DB, params ListIgnoredEmailsParams) (*PaginatedIgnoredEmailsResponse, error) {
-	pageSize := params.PageSize
-	if pageSize <= 0 {
-		pageSize = 25
-	}
+	page, pageSize := normalizePagination(params.Page, params.PageSize)
 
 	result := PaginatedIgnoredEmailsResponse{
 		Items:            []IgnoredEmailItem{},
-		Page:             max(1, params.Page),
-		PageSize:         min(100, pageSize),
+		Page:             page,
+		PageSize:         pageSize,
 		AvailableSenders: []string{},
 	}
 	base := ignoredEmailBase

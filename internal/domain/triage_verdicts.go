@@ -35,17 +35,16 @@ func validateTriageVerdictInput(gdb *gorm.DB, input ApplyTriageVerdictInput) (va
 		return validatedTriageVerdict{}, &ValidationError{Message: "action must be 'promote' or 'ignore'."}
 	}
 
-	tzPtr, _, err := getLocaleConfig(gdb)
-	if err != nil {
-		return validatedTriageVerdict{}, err
-	}
-	tz := "UTC"
-	if tzPtr != nil && strings.TrimSpace(*tzPtr) != "" {
-		tz = strings.TrimSpace(*tzPtr)
-	}
-
 	var rangeStartUtc, rangeEndUtc string
 	if strings.TrimSpace(input.StartDate) != "" || strings.TrimSpace(input.EndDate) != "" {
+		tzPtr, _, err := getLocaleConfig(gdb)
+		if err != nil {
+			return validatedTriageVerdict{}, err
+		}
+		tz := "UTC"
+		if tzPtr != nil && strings.TrimSpace(*tzPtr) != "" {
+			tz = strings.TrimSpace(*tzPtr)
+		}
 		rangeStartUtc, rangeEndUtc, err = GetDateRangeUtcBounds(input.StartDate, input.EndDate, tz)
 		if err != nil {
 			return validatedTriageVerdict{}, &ValidationError{Message: err.Error()}
@@ -196,11 +195,6 @@ func applyVerdictToSiblingsInTx(
 		outcome.affectedEmailIDs = append(outcome.affectedEmailIDs, sib.EmailID)
 
 		if action == TriageActionIgnore {
-			if err := tx.Model(&db.EmailExtraction{}).
-				Where("email_id = ?", sib.EmailID).
-				Update("triage_state", string(TriageStateIgnored)).Error; err != nil {
-				return siblingVerdictOutcome{}, err
-			}
 			effOcc := resolveAdmissionOccurredAt(sib.OccurredAtUtc, sib.ReceivedAtUtc)
 			if !isWithinRangeUtc(effOcc, rangeStartUtc, rangeEndUtc) {
 				outcome.outOfRangeCount++
@@ -219,6 +213,14 @@ func applyVerdictToSiblingsInTx(
 		outcome.createdTxIDs = append(outcome.createdTxIDs, admitted.TransactionID)
 		if !isWithinRangeUtc(occurredAt, rangeStartUtc, rangeEndUtc) {
 			outcome.outOfRangeCount++
+		}
+	}
+
+	if action == TriageActionIgnore && len(outcome.affectedEmailIDs) > 0 {
+		if err := tx.Model(&db.EmailExtraction{}).
+			Where("email_id IN ?", outcome.affectedEmailIDs).
+			Update("triage_state", string(TriageStateIgnored)).Error; err != nil {
+			return siblingVerdictOutcome{}, err
 		}
 	}
 
@@ -273,7 +275,7 @@ func ApplyTriageVerdict(gdb *gorm.DB, input ApplyTriageVerdictInput) (*TriageVer
 			AffectedCount:         len(applied.affectedEmailIDs),
 			OutOfRangeCount:       applied.outOfRangeCount,
 			UndoPayload: TriageUndoPayload{
-				Action:                       input.Action,
+				Action:                       string(v.action),
 				SenderEmail:                  sig.SenderEmail,
 				SignatureKey:                 sig.SignatureKey,
 				SubjectPattern:               sig.SubjectPattern,

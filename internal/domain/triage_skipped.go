@@ -12,9 +12,6 @@ const eligibleSkippedDraftBase = `
 		  AND ` + nonStatementExtractionSQL + `
 		  AND ` + validTriageDraftSQL
 
-// eligibleGhostBase is retained as a package-internal alias for callers in other files.
-const eligibleGhostBase = eligibleSkippedDraftBase
-
 type rawSkippedDraftRow struct {
 	EmailID              string  `gorm:"column:email_id"`
 	SenderID             *string `gorm:"column:sender_id"`
@@ -115,11 +112,7 @@ func mapSkippedDraftRows(gdb *gorm.DB, rawRows []rawSkippedDraftRow, appCurrency
 }
 
 func ListSkippedTransactions(gdb *gorm.DB, page, pageSize int) (*PaginatedSkippedTransactionsResponse, error) {
-	page = max(1, page)
-	if pageSize <= 0 {
-		pageSize = 25
-	}
-	pageSize = min(pageSize, maxSkippedDraftRowsPerPage)
+	page, pageSize = normalizePagination(page, pageSize)
 
 	result := PaginatedSkippedTransactionsResponse{
 		Items: []GhostRowItem{}, Page: page, PageSize: pageSize,

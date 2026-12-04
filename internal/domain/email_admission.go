@@ -757,11 +757,7 @@ const paymentRecoveryBase = `
 const withoutPaymentDraft = ` AND NOT ` + validTriageDraftSQL
 
 func ListSkippedPaymentEmails(gdb *gorm.DB, page, pageSize int) (*PaginatedSkippedTransactionsResponse, error) {
-	page = max(1, page)
-	if pageSize <= 0 {
-		pageSize = 25
-	}
-	pageSize = min(pageSize, maxSkippedDraftRowsPerPage)
+	page, pageSize = normalizePagination(page, pageSize)
 	result := PaginatedSkippedTransactionsResponse{
 		Items: []GhostRowItem{}, Page: page, PageSize: pageSize,
 	}

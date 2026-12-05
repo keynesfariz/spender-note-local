@@ -231,9 +231,12 @@ export function SyncToast() {
         details: (
           <>
             <div className="space-y-1 border-t pt-2 text-xs text-muted-foreground">
-              <p className="tabular-nums">
-                {run.fetched_count} fetched · {run.cleaned_count} cleaned ·{" "}
-                {run.imported_count} imported
+              <p className="flex items-center space-x-2">
+                <span>{run.fetched_count} fetched</span>{" "}
+                <span aria-hidden="true">→</span>
+                <span>{run.cleaned_count} cleaned</span>{" "}
+                <span aria-hidden="true">→</span>
+                <span>{run.imported_count} imported</span>
               </p>
               {run.llm_model && (
                 <p className="font-mono wrap-break-word">{run.llm_model}</p>

@@ -1,8 +1,8 @@
 "use client"
 
-import { GmailConnectionCard } from "./gmail-connection-card"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useMemo, useState, type SubmitEvent } from "react"
+import { GmailConnectionCard } from "./gmail-connection-card"
 
 import { DatePicker } from "@/components/date-picker"
 import { DestructiveConfirmationContent } from "@/components/destructive-confirmation-content"
@@ -208,7 +208,7 @@ export function GmailSendersTab({
   }
 
   return (
-    <>
+    <div className="space-y-6">
       <GmailConnectionCard
         gmail={gmail.data}
         gmailError={feedback.gmailError}
@@ -426,6 +426,6 @@ export function GmailSendersTab({
           )}
         </CardContent>
       </Card>
-    </>
+    </div>
   )
 }

@@ -1,11 +1,13 @@
-import { defineConfig, globalIgnores } from "eslint/config";
-import betterTailwindcss from "eslint-plugin-better-tailwindcss";
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import nextVitals from "eslint-config-next/core-web-vitals"
+import nextTs from "eslint-config-next/typescript"
+import eslintConfigPrettier from "eslint-config-prettier/flat"
+import betterTailwindcss from "eslint-plugin-better-tailwindcss"
+import { defineConfig, globalIgnores } from "eslint/config"
 
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  ...eslintConfigPrettier,
   {
     files: ["**/*.{ts,tsx}"],
     plugins: { "better-tailwindcss": betterTailwindcss },
@@ -25,16 +27,20 @@ const eslintConfig = defineConfig([
       "no-restricted-syntax": [
         "error",
         {
-          selector: 'ImportDeclaration[source.value="react"] > ImportSpecifier[imported.name="FormEvent"]',
-          message: "Use React's SubmitEvent<HTMLFormElement> for form submissions, or the event type specific to the handler.",
+          selector:
+            'ImportDeclaration[source.value="react"] > ImportSpecifier[imported.name="FormEvent"]',
+          message:
+            "Use React's SubmitEvent<HTMLFormElement> for form submissions, or the event type specific to the handler.",
         },
         {
           selector: 'JSXOpeningElement[name.name="select"]',
           message: "Use the shared shadcn Select from @/components/ui/select.",
         },
         {
-          selector: 'JSXOpeningElement[name.name=/^(input|Input)$/] > JSXAttribute[name.name="type"][value.value=/^(date|datetime-local)$/]',
-          message: "Use DatePicker from @/components/date-picker for calendar fields.",
+          selector:
+            'JSXOpeningElement[name.name=/^(input|Input)$/] > JSXAttribute[name.name="type"][value.value=/^(date|datetime-local)$/]',
+          message:
+            "Use DatePicker from @/components/date-picker for calendar fields.",
         },
       ],
     },
@@ -49,6 +55,6 @@ const eslintConfig = defineConfig([
 
     "components/ui/",
   ]),
-]);
+])
 
-export default eslintConfig;
+export default eslintConfig

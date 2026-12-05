@@ -17,7 +17,7 @@ export function TriageRulesTab({
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null)
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {recoveryMessage && (
         <Alert>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">

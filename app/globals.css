@@ -203,17 +203,50 @@
   }
 }
 
-.monthly-summary-balance {
+.monthly-summary {
   background-color: color-mix(in oklab, var(--primary) 20%, var(--card));
 }
 
 .monthly-summary-amount {
-  font-size: clamp(1.5rem, 8vw, 2.25rem);
+  font-size: clamp(1.5rem, 7vw, 2.5rem);
   line-height: 1.1;
   overflow-wrap: anywhere;
 }
 
 .monthly-summary-totals {
-  column-gap: clamp(0.5rem, 2vw, 1.5rem);
+  column-gap: clamp(0.5rem, 2vw, 1.25rem);
   overflow-wrap: anywhere;
+}
+
+@media (width < 48rem), (width >= 64rem) {
+  .gmail-connection-card [data-slot="card-header"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gmail-connection-card [data-slot="card-action"] {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+  }
+}
+
+@media (width >= 64rem) {
+  .gmail-connection-card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+  }
+
+  .gmail-connection-card [data-slot="card-action"] {
+    padding-block-start: 0.5rem;
+  }
+
+  .gmail-connection-card [data-slot="card-content"] {
+    align-content: center;
+    border-inline-start: 1px solid var(--border);
+  }
+
+  .gmail-connection-card [data-slot="separator"] {
+    display: none;
+  }
 }

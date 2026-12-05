@@ -48,17 +48,19 @@ export function GmailConnectionCard({
   syncSettingsMessage: string | null
 }) {
   return (
-    <Card>
+    <Card className="gmail-connection-card">
       <CardHeader>
         <CardTitle>Gmail Connection</CardTitle>
         <CardDescription>
           Read-only access (gmail.readonly) to fetch alerts and receipts from
           configured senders.
         </CardDescription>
-        <CardAction className="flex items-center gap-2">
+        <CardAction className="flex min-w-0 flex-wrap items-center gap-2">
           {gmail?.status === "connected" ? (
             <>
-              <Badge>Connected: {gmail.email_address}</Badge>
+              <Badge className="h-auto max-w-full min-w-0 wrap-anywhere whitespace-normal">
+              Connected: {gmail.email_address}
+            </Badge>
               <AlertDialog>
                 <AlertDialogTrigger
                   render={
@@ -138,7 +140,7 @@ export function GmailConnectionCard({
               onChange={(e) => setBatchLimitDraft(Number(e.target.value))}
             />
           </Field>
-          <Button type="submit" size="sm" disabled={batchLimitPending}>
+          <Button type="submit" disabled={batchLimitPending}>
             {batchLimitPending ? "Saving..." : "Save batch limit"}
           </Button>
           {syncSettingsMessage && (

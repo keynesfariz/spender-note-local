@@ -24,9 +24,9 @@ export function MonthlySummary({
       : ""
 
   return (
-    <Card className="ring-foreground/15">
-      <CardContent className="grid gap-6 sm:grid-cols-[1fr_auto] sm:items-stretch">
-        <div className="monthly-summary-balance min-w-0 space-y-1.5 rounded-xl p-4">
+    <Card className="monthly-summary ring-foreground/15">
+      <CardContent className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+        <div className="min-w-0 space-y-2">
           <p className="text-sm text-foreground">
             Net spending · {monthLabel}
             {filterSuffix}
@@ -53,12 +53,12 @@ export function MonthlySummary({
           </div>
         </div>
 
-        <dl className="monthly-summary-totals grid grid-cols-3 content-center gap-y-2 border-t pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6">
+        <dl className="monthly-summary-totals grid grid-cols-3 border-t pt-4 lg:rounded-xl lg:border lg:bg-card lg:p-4">
           <div>
-            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <dt className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
               <span
                 aria-hidden="true"
-                className="size-2 rounded-full bg-credit"
+                className="size-2 shrink-0 rounded-full bg-credit"
               />
               Expenses
             </dt>
@@ -67,10 +67,10 @@ export function MonthlySummary({
             </dd>
           </div>
           <div>
-            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <dt className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
               <span
                 aria-hidden="true"
-                className="size-2 rounded-full bg-wallet"
+                className="size-2 shrink-0 rounded-full bg-wallet"
               />
               Income
             </dt>
@@ -79,10 +79,10 @@ export function MonthlySummary({
             </dd>
           </div>
           <div>
-            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <dt className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
               <span
                 aria-hidden="true"
-                className="size-2 rounded-full bg-primary/70"
+                className="size-2 shrink-0 rounded-full bg-primary/70"
               />
               Card payments
             </dt>

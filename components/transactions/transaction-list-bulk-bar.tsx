@@ -94,7 +94,7 @@ export function TransactionListBulkBar({
         type="button"
         variant="ghost"
         size="sm"
-        className="h-8"
+        className="h-9"
         disabled={
           !selectedTransactions.some((tx) => tx.reviewed === 0) ||
           isMarkingReviewed ||
@@ -109,7 +109,7 @@ export function TransactionListBulkBar({
         type="button"
         variant="ghost"
         size="sm"
-        className="h-8"
+        className="h-9"
         disabled={
           isMarkingReviewed ||
           isDeleting ||
@@ -133,7 +133,7 @@ export function TransactionListBulkBar({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8"
+              className="h-9"
               disabled={isDeleting}
             />
           }
@@ -186,7 +186,7 @@ export function TransactionListBulkBar({
               type="button"
               variant="destructive"
               size="sm"
-              className="h-8"
+              className="h-9"
               disabled={isDeleting || isMarkingReviewed}
             />
           }

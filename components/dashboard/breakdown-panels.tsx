@@ -174,6 +174,19 @@ function BreakdownColumn({
   )
 }
 
+export function getTagBreakdownHref(
+  row: Pick<SpendingGroupRow, "key">,
+  buildTransactionsHref: (overrides?: {
+    category?: string
+    tag?: string
+    accountId?: string
+  }) => string
+): string {
+  return row.key && row.key !== "untagged"
+    ? buildTransactionsHref({ tag: row.key })
+    : buildTransactionsHref()
+}
+
 export const BreakdownPanels = memo(function BreakdownPanels({
   summary,
   buildTransactionsHref,
@@ -196,9 +209,7 @@ export const BreakdownPanels = memo(function BreakdownPanels({
       ? buildTransactionsHref({ category: row.label })
       : buildTransactionsHref()
   const tagHref = (row: SpendingGroupRow) =>
-    row.key && row.key !== "__untagged__"
-      ? buildTransactionsHref({ tag: row.key })
-      : buildTransactionsHref()
+    getTagBreakdownHref(row, buildTransactionsHref)
   const accountHref = (row: SpendingGroupRow) =>
     row.key && row.key !== "__unassigned__"
       ? buildTransactionsHref({ accountId: row.key })

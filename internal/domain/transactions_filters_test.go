@@ -518,8 +518,6 @@ func TestMonthlySpending_ByTagMultiTagUntaggedAndNoCap(t *testing.T) {
 		}
 	}
 
-	// ListTransactions with __untagged__ returns only untagged transactions,
-	// while filtering by "Untagged" matches the user tag literally named "Untagged".
 	untaggedList, err := ListTransactions(gdb, ListTransactionsParams{
 		Month: "2026-11",
 		Tag:   "__untagged__",

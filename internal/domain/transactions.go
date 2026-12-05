@@ -533,14 +533,22 @@ func transactionTaxonomyFilters(category, tag string) ([]string, []any) {
 		args = append(args, category)
 	}
 	if t := strings.TrimSpace(tag); t != "" {
-		conds = append(conds, `EXISTS (
+		if t == "__untagged__" {
+			conds = append(conds, `NOT EXISTS (
+			SELECT 1
+			FROM transaction_tags tt
+			WHERE tt.transaction_id = t.id
+		)`)
+		} else {
+			conds = append(conds, `EXISTS (
 			SELECT 1
 			FROM transaction_tags tt
 			JOIN tags tg ON tg.id = tt.tag_id
 			WHERE tt.transaction_id = t.id
 			  AND (tg.normalized_name = ? OR tg.id = ?)
 		)`)
-		args = append(args, strings.ToLower(t), t)
+			args = append(args, strings.ToLower(t), t)
+		}
 	}
 	return conds, args
 }

@@ -1,22 +1,21 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { getTagBreakdownHref } from "./breakdown-panels"
+import {
+  getTagBreakdownHref,
+  type BuildTransactionsHref,
+} from "./breakdown-panels"
 
-const buildHref = (overrides?: {
-  category?: string
-  tag?: string
-  accountId?: string
-}) => {
+const buildHref: BuildTransactionsHref = (overrides) => {
   const params = new URLSearchParams({ from: "2026-11-01", to: "2026-11-30" })
   if (overrides?.tag) params.set("tag", overrides.tag)
   return `/transactions?${params.toString()}`
 }
 
-test("getTagBreakdownHref omits tag param for synthetic untagged row", () => {
+test("getTagBreakdownHref passes untagged sentinel for synthetic untagged row", () => {
   assert.equal(
     getTagBreakdownHref({ key: "untagged" }, buildHref),
-    "/transactions?from=2026-11-01&to=2026-11-30"
+    "/transactions?from=2026-11-01&to=2026-11-30&tag=__untagged__"
   )
 })
 

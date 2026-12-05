@@ -517,6 +517,30 @@ func TestMonthlySpending_ByTagMultiTagUntaggedAndNoCap(t *testing.T) {
 			t.Fatalf("filtered by real tag should exclude synthetic untagged row: %+v", row)
 		}
 	}
+
+	// ListTransactions with __untagged__ returns only untagged transactions,
+	// while filtering by "Untagged" matches the user tag literally named "Untagged".
+	untaggedList, err := ListTransactions(gdb, ListTransactionsParams{
+		Month: "2026-11",
+		Tag:   "__untagged__",
+	})
+	if err != nil {
+		t.Fatalf("ListTransactions __untagged__: %v", err)
+	}
+	if untaggedList.TotalCount != 1 || len(untaggedList.Items) != 1 || untaggedList.Items[0].Remark != "Loose cash" {
+		t.Fatalf("expected only untagged 'Loose cash' tx, got %+v", untaggedList.Items)
+	}
+
+	userUntaggedList, err := ListTransactions(gdb, ListTransactionsParams{
+		Month: "2026-11",
+		Tag:   "Untagged",
+	})
+	if err != nil {
+		t.Fatalf("ListTransactions user 'Untagged' tag: %v", err)
+	}
+	if userUntaggedList.TotalCount != 1 || len(userUntaggedList.Items) != 1 || userUntaggedList.Items[0].Remark == "Loose cash" {
+		t.Fatalf("expected only user-tagged 'Untagged' tx, got %+v", userUntaggedList.Items)
+	}
 }
 
 func TestListTransactions_SearchMatchesRemarkAndNote(t *testing.T) {

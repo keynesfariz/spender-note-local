@@ -38,7 +38,7 @@ test("buildCategoryFilterItems prepends All categories and preserves missing sel
   ])
 })
 
-test("buildTagFilterItems prepends All tags and preserves unknown selected tag", () => {
+test("buildTagFilterItems prepends All tags and Untagged, and preserves unknown selected tag", () => {
   const tags = [
     { id: "1", name: "work", color: null },
     { id: "2", name: "reimbursable", color: null },
@@ -46,18 +46,28 @@ test("buildTagFilterItems prepends All tags and preserves unknown selected tag",
 
   assert.deepEqual(buildTagFilterItems(tags, ""), [
     { value: "", label: "All tags" },
+    { value: "__untagged__", label: "Untagged" },
+    { value: "work", label: "work" },
+    { value: "reimbursable", label: "reimbursable" },
+  ])
+
+  assert.deepEqual(buildTagFilterItems(tags, "__untagged__"), [
+    { value: "", label: "All tags" },
+    { value: "__untagged__", label: "Untagged" },
     { value: "work", label: "work" },
     { value: "reimbursable", label: "reimbursable" },
   ])
 
   assert.deepEqual(buildTagFilterItems(tags, "work"), [
     { value: "", label: "All tags" },
+    { value: "__untagged__", label: "Untagged" },
     { value: "work", label: "work" },
     { value: "reimbursable", label: "reimbursable" },
   ])
 
   assert.deepEqual(buildTagFilterItems(tags, "archived-tag"), [
     { value: "", label: "All tags" },
+    { value: "__untagged__", label: "Untagged" },
     { value: "work", label: "work" },
     { value: "reimbursable", label: "reimbursable" },
     { value: "archived-tag", label: "archived-tag" },
@@ -65,6 +75,7 @@ test("buildTagFilterItems prepends All tags and preserves unknown selected tag",
 
   assert.deepEqual(buildTagFilterItems(undefined, "solo"), [
     { value: "", label: "All tags" },
+    { value: "__untagged__", label: "Untagged" },
     { value: "solo", label: "solo" },
   ])
 })

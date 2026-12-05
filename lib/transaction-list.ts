@@ -16,12 +16,15 @@ export function buildCategoryFilterItems(
   ]
 }
 
+export const UNTAGGED_TAG_FILTER = "__untagged__"
+
 export function buildTagFilterItems(
   tags: readonly { name: string }[] | undefined,
   selectedTag: string
 ): FilterSelectItem[] {
   const items: FilterSelectItem[] = [
     { value: "", label: "All tags" },
+    { value: UNTAGGED_TAG_FILTER, label: "Untagged" },
     ...(tags ?? []).map((t) => ({
       value: t.name,
       label: t.name,

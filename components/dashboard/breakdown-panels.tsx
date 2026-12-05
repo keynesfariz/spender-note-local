@@ -12,6 +12,7 @@ import type {
   SpendingGroupRow,
 } from "@/lib/api/types.generated"
 import { formatMinorCurrency } from "@/lib/format"
+import { UNTAGGED_TAG_FILTER } from "@/lib/transaction-list"
 
 type BreakdownMode = "combined" | "expenses" | "incomes"
 
@@ -174,17 +175,20 @@ function BreakdownColumn({
   )
 }
 
+export type BuildTransactionsHref = (overrides?: {
+  category?: string
+  tag?: string
+  accountId?: string
+}) => string
+
 export function getTagBreakdownHref(
   row: Pick<SpendingGroupRow, "key">,
-  buildTransactionsHref: (overrides?: {
-    category?: string
-    tag?: string
-    accountId?: string
-  }) => string
+  buildTransactionsHref: BuildTransactionsHref
 ): string {
-  return row.key && row.key !== "untagged"
-    ? buildTransactionsHref({ tag: row.key })
-    : buildTransactionsHref()
+  if (!row.key) return buildTransactionsHref()
+  return buildTransactionsHref({
+    tag: row.key === "untagged" ? UNTAGGED_TAG_FILTER : row.key,
+  })
 }
 
 export const BreakdownPanels = memo(function BreakdownPanels({
@@ -193,11 +197,7 @@ export const BreakdownPanels = memo(function BreakdownPanels({
   accountTypesById,
 }: {
   summary: MonthlySpendingSummary
-  buildTransactionsHref: (overrides?: {
-    category?: string
-    tag?: string
-    accountId?: string
-  }) => string
+  buildTransactionsHref: BuildTransactionsHref
   accountTypesById?: Record<string, string>
 }) {
   const [mode, setMode] = useState<BreakdownMode>("combined")

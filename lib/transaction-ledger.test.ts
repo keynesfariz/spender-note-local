@@ -31,12 +31,20 @@ test("clampPage bounds page numbers between 1 and totalPages", () => {
 
 test("deriveEffectivePage preserves requested page before totalCount loads and clamps once loaded", () => {
   assert.deepEqual(
-    deriveEffectivePage({ requestedPage: 3, totalCount: undefined, pageSize: 25 }),
+    deriveEffectivePage({
+      requestedPage: 3,
+      totalCount: undefined,
+      pageSize: 25,
+    }),
     { page: 3, totalPages: 1, wasClamped: false }
   )
 
   assert.deepEqual(
-    deriveEffectivePage({ requestedPage: 0, totalCount: undefined, pageSize: 25 }),
+    deriveEffectivePage({
+      requestedPage: 0,
+      totalCount: undefined,
+      pageSize: 25,
+    }),
     { page: 1, totalPages: 1, wasClamped: false }
   )
 

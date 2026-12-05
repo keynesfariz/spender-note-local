@@ -194,10 +194,7 @@ export function IgnoredEmailsSection({
                             {item.subject || "Untitled email"}
                           </span>
                           {hasDraftAmount && item.currency ? (
-                            <Badge
-                              variant="secondary"
-                              className="tabular-nums"
-                            >
+                            <Badge variant="secondary" className="tabular-nums">
                               {formatMinorCurrency(
                                 item.amount_minor!,
                                 item.currency
@@ -250,10 +247,7 @@ export function IgnoredEmailsSection({
               <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
                 <span>
                   Showing {(clampedPage - 1) * IGNORED_PAGE_SIZE + 1}–
-                  {Math.min(
-                    clampedPage * IGNORED_PAGE_SIZE,
-                    ignoredTotalCount
-                  )}{" "}
+                  {Math.min(clampedPage * IGNORED_PAGE_SIZE, ignoredTotalCount)}{" "}
                   of {ignoredTotalCount} ignored{" "}
                   {ignoredTotalCount === 1 ? "email" : "emails"}
                 </span>

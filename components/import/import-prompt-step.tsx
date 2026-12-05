@@ -235,18 +235,12 @@ export function ImportPromptStep({
                 >
                   {copied ? (
                     <>
-                      <CheckIcon
-                        className="mr-1 size-3.5"
-                        aria-hidden="true"
-                      />
+                      <CheckIcon className="mr-1 size-3.5" aria-hidden="true" />
                       Copied prompt
                     </>
                   ) : (
                     <>
-                      <CopyIcon
-                        className="mr-1 size-3.5"
-                        aria-hidden="true"
-                      />
+                      <CopyIcon className="mr-1 size-3.5" aria-hidden="true" />
                       Copy prompt
                     </>
                   )}

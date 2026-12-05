@@ -29,7 +29,10 @@ test("getErrorMessage handles strings", () => {
 test("getErrorMessage falls back for null, undefined, and unknown objects", () => {
   assert.equal(getErrorMessage(null, "Fallback"), "Fallback")
   assert.equal(getErrorMessage(undefined, "Fallback"), "Fallback")
-  assert.equal(getErrorMessage({ message: "Not an Error" }, "Fallback"), "Fallback")
+  assert.equal(
+    getErrorMessage({ message: "Not an Error" }, "Fallback"),
+    "Fallback"
+  )
   assert.equal(getErrorMessage(404, "Fallback"), "Fallback")
   assert.equal(getErrorMessage(false, "Fallback"), "Fallback")
 })

@@ -62,7 +62,9 @@ type TransactionLedgerDialogsProps = {
   isUndoing: boolean
   isVerdictPending: boolean
   undoError: string | null
-  onUndoVerdict: (undoPayload: ActiveTriageUndo["verdict"]["undoPayload"]) => void
+  onUndoVerdict: (
+    undoPayload: ActiveTriageUndo["verdict"]["undoPayload"]
+  ) => void
   onClearActiveUndo: () => void
 }
 

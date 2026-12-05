@@ -314,11 +314,7 @@ export function GmailSendersTab({
                   ariaLabel="Backfill start date"
                 />
               </Field>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={createSenderMutation.isPending}
-              >
+              <Button type="submit" disabled={createSenderMutation.isPending}>
                 Add
               </Button>
             </div>

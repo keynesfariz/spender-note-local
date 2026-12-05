@@ -122,7 +122,7 @@ export function TransactionListFilters({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div ref={searchWrapRef} className="min-w-56 flex-1">
+      <div ref={searchWrapRef} className="min-w-0 flex-[1_1_14rem]">
         <DebouncedSearchInput
           key={searchResetKey}
           label="Search transactions"
@@ -137,7 +137,10 @@ export function TransactionListFilters({
         value={category}
         onValueChange={(value) => onCategoryChange(value ?? "")}
       >
-        <SelectTrigger className="w-44" aria-label="Filter by category">
+        <SelectTrigger
+          className="w-44 border-transparent bg-transparent shadow-none"
+          aria-label="Filter by category"
+        >
           <SelectValue placeholder="All categories" />
         </SelectTrigger>
         <SelectContent>
@@ -160,9 +163,7 @@ export function TransactionListFilters({
       </Select>
 
       <Popover>
-        <PopoverTrigger
-          render={<Button type="button" variant="outline" size="default" />}
-        >
+        <PopoverTrigger render={<Button type="button" variant="ghost" />}>
           <SlidersHorizontalIcon className="size-4" aria-hidden="true" />
           <span>Filters</span>
           {extraFilterCount > 0 && (
@@ -212,12 +213,7 @@ export function TransactionListFilters({
       </Popover>
 
       {hasAnyFilter && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onResetFilters}
-        >
+        <Button type="button" variant="ghost" onClick={onResetFilters}>
           <RotateCcwIcon aria-hidden="true" />
           Reset
         </Button>

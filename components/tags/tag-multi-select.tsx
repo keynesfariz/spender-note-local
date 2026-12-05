@@ -240,7 +240,6 @@ export function TagMultiSelect({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={disabled}
               className="w-full justify-start font-normal text-muted-foreground"
             />

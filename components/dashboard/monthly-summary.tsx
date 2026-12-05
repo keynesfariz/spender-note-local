@@ -24,14 +24,14 @@ export function MonthlySummary({
       : ""
 
   return (
-    <Card className="bg-summary ring-transparent">
-      <CardContent className="grid gap-6 sm:grid-cols-[1fr_auto] sm:items-center">
-        <div className="space-y-1.5">
-          <p className="text-sm text-muted-foreground">
+    <Card className="ring-foreground/15">
+      <CardContent className="grid gap-6 sm:grid-cols-[1fr_auto] sm:items-stretch">
+        <div className="monthly-summary-balance min-w-0 space-y-1.5 rounded-xl p-4">
+          <p className="text-sm text-foreground">
             Net spending · {monthLabel}
             {filterSuffix}
           </p>
-          <p className="font-heading text-4xl font-semibold tracking-tight text-foreground tabular-nums">
+          <p className="monthly-summary-amount font-heading font-semibold tracking-tight text-foreground tabular-nums">
             {formatMinorCurrency(summary.netSpentMinor, currency)}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-1 text-sm">
@@ -53,7 +53,7 @@ export function MonthlySummary({
           </div>
         </div>
 
-        <dl className="grid grid-cols-3 gap-x-6 gap-y-2 border-t pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6">
+        <dl className="monthly-summary-totals grid grid-cols-3 content-center gap-y-2 border-t pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6">
           <div>
             <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span

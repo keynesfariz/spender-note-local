@@ -170,10 +170,11 @@ export function ImportPreviewStep({
         </div>
         {accounts.length > 0 && (
           <div className="flex items-center gap-2">
-            {selectedAccount && (() => {
-              const badge = getAccountTypeBadge(selectedAccount.type)
-              return <Badge className={badge.className}>{badge.label}</Badge>
-            })()}
+            {selectedAccount &&
+              (() => {
+                const badge = getAccountTypeBadge(selectedAccount.type)
+                return <Badge className={badge.className}>{badge.label}</Badge>
+              })()}
             <Label htmlFor="preview-account" className="sr-only">
               Target account
             </Label>

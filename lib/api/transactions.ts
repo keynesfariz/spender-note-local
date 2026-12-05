@@ -70,13 +70,15 @@ export function appendTransactionFilterParams(
   if (params.unreviewedOnly) sp.set("unreviewedOnly", "true")
 }
 
-export const transactionsQuery = (params?: TransactionFilterParams & {
-  ledgerRange?: "all" | "dates"
-  startDate?: string
-  endDate?: string
-  page?: number
-  pageSize?: number
-}) =>
+export const transactionsQuery = (
+  params?: TransactionFilterParams & {
+    ledgerRange?: "all" | "dates"
+    startDate?: string
+    endDate?: string
+    page?: number
+    pageSize?: number
+  }
+) =>
   queryOptions({
     queryKey: ["transactions", "list", params ?? {}] as const,
     queryFn: ({ signal }) => {

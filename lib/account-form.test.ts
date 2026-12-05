@@ -153,10 +153,7 @@ test("parseAccountFormPayload includes as-of date on edit when changed", () => {
 
   assert.equal(result.ok, true)
   if (!result.ok) return
-  assert.equal(
-    result.payload.initial_balance_as_of_utc,
-    "2026-02-01T00:00:00Z"
-  )
+  assert.equal(result.payload.initial_balance_as_of_utc, "2026-02-01T00:00:00Z")
 })
 
 test("parseAccountFormPayload validates required name", () => {

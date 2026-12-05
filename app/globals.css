@@ -175,3 +175,45 @@
     font-variant-numeric: tabular-nums;
   }
 }
+.transaction-view-tabs {
+  gap: 0.875rem;
+}
+
+.transaction-list-toolbar {
+  background-color: color-mix(in oklab, var(--secondary) 30%, var(--card));
+  border-color: color-mix(in oklab, var(--border) 75%, var(--muted-foreground));
+}
+
+@media (min-width: 48rem) {
+  .transaction-view-tabs:has(.transaction-date-navigation) {
+    position: relative;
+  }
+
+  .transaction-view-tabs:has(.transaction-date-navigation) > [data-slot="tabs-list"] {
+    min-height: 2.875rem;
+    max-width: 50%;
+  }
+
+  .transaction-view-tabs .transaction-date-navigation {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    justify-content: end;
+    max-inline-size: 50%;
+  }
+}
+
+.monthly-summary-balance {
+  background-color: color-mix(in oklab, var(--primary) 20%, var(--card));
+}
+
+.monthly-summary-amount {
+  font-size: clamp(1.5rem, 8vw, 2.25rem);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.monthly-summary-totals {
+  column-gap: clamp(0.5rem, 2vw, 1.5rem);
+  overflow-wrap: anywhere;
+}

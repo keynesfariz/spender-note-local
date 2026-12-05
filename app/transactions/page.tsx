@@ -1,12 +1,11 @@
 import { Suspense } from "react"
 
 import { TransactionsView } from "@/components/transactions/transactions-view"
+import { Skeleton } from "@/components/ui/skeleton"
 
 export default function TransactionsPage() {
   return (
-    <Suspense
-      fallback={<div className="h-48 animate-pulse rounded-lg bg-muted/40" />}
-    >
+    <Suspense fallback={<Skeleton className="h-48" />}>
       <TransactionsView />
     </Suspense>
   )

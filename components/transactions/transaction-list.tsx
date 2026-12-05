@@ -76,14 +76,8 @@ export function TransactionList({
   selection: TransactionListSelectionProps
   actions: TransactionListActionProps
 }) {
-  const {
-    transactions,
-    accounts,
-    timezone,
-    isLoading,
-    errorMessage,
-    onRetry,
-  } = data
+  const { transactions, accounts, timezone, isLoading, errorMessage, onRetry } =
+    data
   const { page, pageSize, totalCount, onPageChange } = pagination
   const {
     onSelectTransaction,
@@ -129,10 +123,7 @@ export function TransactionList({
     () => onOpenMerge("duplicate"),
     [onOpenMerge]
   )
-  const onOpenCombine = useCallback(
-    () => onOpenMerge("combine"),
-    [onOpenMerge]
-  )
+  const onOpenCombine = useCallback(() => onOpenMerge("combine"), [onOpenMerge])
   const onMarkAsTransfer = useCallback(
     () => onMarkAsTransferWithSelection(selectedTransactions),
     [onMarkAsTransferWithSelection, selectedTransactions]
@@ -212,7 +203,7 @@ export function TransactionList({
             onDeleteSelected={onDeleteSelected}
           />
         ) : (
-          <div className="flex flex-wrap items-center gap-2 rounded-4xl border border-border bg-summary p-1 [&_[data-slot=popover-trigger]]:h-8 [&_[data-slot=popover-trigger]]:border-transparent [&_[data-slot=popover-trigger]]:bg-transparent [&_[data-slot=popover-trigger]]:shadow-none [&_[data-slot=popover-trigger]:hover]:bg-card/70 [&_[data-slot=select-trigger]]:h-8 [&_[data-slot=select-trigger]]:border-transparent [&_[data-slot=select-trigger]]:bg-transparent [&_[data-slot=select-trigger]]:shadow-none [&_[data-slot=select-trigger]:hover]:bg-card/70 [&_input]:h-8 [&_input]:border-transparent [&_input]:bg-transparent [&_input]:shadow-none">
+          <div className="transaction-list-toolbar flex flex-wrap items-center gap-2 rounded-4xl border border-border bg-card p-1 **:data-[slot=input]:bg-transparent **:data-[slot=input]:not-focus-visible:border-transparent">
             <IconTooltip label="Select all on page (Shift+Click for range)">
               <Checkbox
                 aria-label="Select all on page"

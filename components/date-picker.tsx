@@ -219,8 +219,7 @@ export function DateRangePicker({
         render={
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="ghost"
             disabled={disabled}
             aria-label={ariaLabel}
             className={cn("justify-start text-left font-normal", className)}

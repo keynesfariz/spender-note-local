@@ -1,16 +1,22 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  noop,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { MoonIcon, SunIcon, WalletIcon } from "lucide-react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import { IconTooltip } from "@/components/icon-tooltip"
 import { SyncToast } from "@/components/sync/sync-toast"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { toast } from "@/components/ui/toast"
 import { accountOptionsQuery, accountsQuery } from "@/lib/api/accounts"
 import { categoriesQuery } from "@/lib/api/categories"
 import {
@@ -29,7 +35,6 @@ import type { SyncStatusView } from "@/lib/api/types.generated"
 
 const NAV_ITEMS = [
   { href: "/transactions", label: "Transactions" },
-  { href: "/import", label: "Import" },
   { href: "/accounts", label: "Accounts" },
   { href: "/categories", label: "Categories & Tags" },
   { href: "/settings", label: "Settings" },
@@ -41,7 +46,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const { resolvedTheme, setTheme } = useTheme()
   const queryClient = useQueryClient()
-  const [syncError, setSyncError] = useState<string | null>(null)
 
   const gmailQuery = useQuery(gmailStatusQuery())
   const { data: isSyncRunning } = useQuery({
@@ -52,40 +56,56 @@ export function AppShell({ children }: { children: ReactNode }) {
   function prefetchRoute(path: string) {
     switch (path) {
       case "/":
-        void queryClient.prefetchQuery(monthlySummaryQuery())
+        void queryClient.query(monthlySummaryQuery()).catch(noop)
         break
       case "/transactions":
-        void queryClient.prefetchQuery(localeQuery())
-        void queryClient.prefetchQuery(transactionsQuery(DEFAULT_LEDGER_PARAMS))
+        void queryClient.query(localeQuery()).catch(noop)
+        void queryClient
+          .query(transactionsQuery(DEFAULT_LEDGER_PARAMS))
+          .catch(noop)
         break
       case "/import":
-        void queryClient.prefetchQuery(localeQuery())
-        void queryClient.prefetchQuery(accountOptionsQuery())
-        void queryClient.prefetchQuery(categoriesQuery())
-        void queryClient.prefetchQuery(tagsQuery())
+        void queryClient.query(localeQuery()).catch(noop)
+        void queryClient.query(accountOptionsQuery()).catch(noop)
+        void queryClient.query(categoriesQuery()).catch(noop)
+        void queryClient.query(tagsQuery()).catch(noop)
         break
       case "/accounts":
-        void queryClient.prefetchQuery(localeQuery())
-        void queryClient.prefetchQuery(accountsQuery())
+        void queryClient.query(localeQuery()).catch(noop)
+        void queryClient.query(accountsQuery()).catch(noop)
         break
       case "/categories":
-        void queryClient.prefetchQuery(categoriesQuery())
-        void queryClient.prefetchQuery(tagsQuery())
+        void queryClient.query(categoriesQuery()).catch(noop)
+        void queryClient.query(tagsQuery()).catch(noop)
         break
       case "/settings":
-        void queryClient.prefetchQuery(settingsQuery())
+        void queryClient.query(settingsQuery()).catch(noop)
         break
     }
   }
 
   const syncMutation = useMutation({
     mutationFn: () => triggerSyncApi(),
-    onMutate: () => setSyncError(null),
+    onMutate: () => toast.close("sync-start-error"),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
     },
     onError: (err) => {
-      setSyncError(err instanceof Error ? err.message : "Could not start sync.")
+      toast.add({
+        id: "sync-start-error",
+        title: "Could not start sync",
+        type: "error",
+        priority: "high",
+        timeout: 0,
+        description: err instanceof Error ? err.message : undefined,
+        data: {
+          details: (
+            <Link href="/settings" className="text-sm text-link underline">
+              Open Settings
+            </Link>
+          ),
+        },
+      })
     },
   })
 
@@ -183,26 +203,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 Reconnect Gmail
               </a>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {syncError && (
-          <Alert variant="destructive">
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span>{syncError}</span>
-                <Link href="/settings" className="text-link underline">
-                  Open Settings
-                </Link>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setSyncError(null)}
-              >
-                Dismiss
-              </Button>
             </AlertDescription>
           </Alert>
         )}

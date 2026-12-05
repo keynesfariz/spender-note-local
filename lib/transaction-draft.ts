@@ -39,9 +39,7 @@ export function shouldSyncInspectorDraft(
   { isEnriching }: { isEnriching: boolean }
 ): boolean {
   return (
-    state.edits.size === 0 &&
-    !isEnriching &&
-    state.baseline?.key !== sourceKey
+    state.edits.size === 0 && !isEnriching && state.baseline?.key !== sourceKey
   )
 }
 

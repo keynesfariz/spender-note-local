@@ -1,12 +1,11 @@
 import { Suspense } from "react"
 
 import { CategoriesTagsView } from "@/components/categories/categories-tags-view"
+import { Skeleton } from "@/components/ui/skeleton"
 
 export default function CategoriesPage() {
   return (
-    <Suspense
-      fallback={<div className="h-48 animate-pulse rounded-lg bg-muted/40" />}
-    >
+    <Suspense fallback={<Skeleton className="h-48" />}>
       <CategoriesTagsView />
     </Suspense>
   )

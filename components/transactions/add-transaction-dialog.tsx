@@ -145,7 +145,11 @@ export function AddTransactionDialog({
     patchForm({ formError: null })
     try {
       const amountMinor = parseDecimalToMinorClient(form.amount, entryCurrency)
-      const occurredAtUtc = dateTimeInputToUtcIso(form.date, form.time, timezone)
+      const occurredAtUtc = dateTimeInputToUtcIso(
+        form.date,
+        form.time,
+        timezone
+      )
       const trimmedRemark = form.remark.trim()
       if (form.kind !== "income" && !trimmedRemark) {
         throw new Error("Remark is required.")

@@ -110,7 +110,9 @@ export function useTransactionReview({
       const capturedNextId = nextId
       pendingId.current = currentId
       setSession((prev) =>
-        prev?.id === currentId ? { ...prev, pending: true, error: undefined } : prev
+        prev?.id === currentId
+          ? { ...prev, pending: true, error: undefined }
+          : prev
       )
 
       try {

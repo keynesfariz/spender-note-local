@@ -1,4 +1,3 @@
-import { type SubmitEvent } from "react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
   AlertDialog,
@@ -25,6 +24,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import type { GmailStatusView } from "@/lib/api/types.generated"
+import { type SubmitEvent } from "react"
 
 export function GmailConnectionCard({
   gmail,
@@ -58,9 +58,7 @@ export function GmailConnectionCard({
         <CardAction className="flex items-center gap-2">
           {gmail?.status === "connected" ? (
             <>
-              <Badge variant="secondary">
-                Connected: {gmail.email_address}
-              </Badge>
+              <Badge>Connected: {gmail.email_address}</Badge>
               <AlertDialog>
                 <AlertDialogTrigger
                   render={

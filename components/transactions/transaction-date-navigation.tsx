@@ -16,16 +16,16 @@ export function TransactionDateNavigation({
   handleToggleAllDates: () => void
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="transaction-date-navigation flex flex-wrap items-center gap-2">
       <div
         role="group"
         aria-label="Date range"
-        className="flex flex-wrap items-center gap-1 rounded-4xl border border-border bg-summary p-1"
+        className="flex flex-wrap items-center gap-1 rounded-4xl border border-border bg-card p-1"
       >
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           disabled={isAllDates}
           aria-label="Previous date range"
           onClick={() => handleShiftRange(-1)}
@@ -37,13 +37,12 @@ export function TransactionDateNavigation({
           from={activeRange.from}
           to={activeRange.to}
           onChange={updateRange}
-          className="h-8 border-transparent bg-transparent px-3 shadow-none hover:bg-card/70"
         />
 
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           disabled={isAllDates}
           aria-label="Next date range"
           onClick={() => handleShiftRange(1)}
@@ -55,14 +54,8 @@ export function TransactionDateNavigation({
 
         <Button
           type="button"
-          variant="ghost"
-          size="sm"
+          variant={isAllDates ? "secondary" : "ghost"}
           aria-pressed={isAllDates}
-          className={
-            isAllDates
-              ? "bg-card px-3 text-foreground hover:bg-card"
-              : "px-3 text-muted-foreground"
-          }
           onClick={handleToggleAllDates}
         >
           All dates

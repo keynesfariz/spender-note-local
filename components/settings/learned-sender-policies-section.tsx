@@ -130,8 +130,7 @@ export function LearnedSenderPoliciesSection({
         ) : (
           <div className="space-y-3">
             {policies.map((policy, idx) => {
-              const nextAction =
-                policy.action === "ignore" ? "admit" : "ignore"
+              const nextAction = policy.action === "ignore" ? "admit" : "ignore"
               const switchLabel =
                 policy.action === "ignore"
                   ? "Switch to Always import"

@@ -80,7 +80,8 @@ export function LlmSettingsTab({
     queueMessage: null,
   })
 
-  const baseUrl = draft.baseUrl ?? settings?.llm_base_url ?? DEFAULT_LLM_BASE_URL
+  const baseUrl =
+    draft.baseUrl ?? settings?.llm_base_url ?? DEFAULT_LLM_BASE_URL
   const llmModel = draft.model ?? settings?.llm_model ?? ""
   const timeoutMs = draft.timeoutMs ?? settings?.llm_timeout_ms ?? 60000
 
@@ -347,7 +348,9 @@ export function LlmSettingsTab({
           </div>
         </form>
 
-        {feedback.llmMessage && <p className="text-sm">{feedback.llmMessage}</p>}
+        {feedback.llmMessage && (
+          <p className="text-sm">{feedback.llmMessage}</p>
+        )}
         {feedback.modelTestResult && (
           <Alert>
             <AlertDescription>{feedback.modelTestResult}</AlertDescription>

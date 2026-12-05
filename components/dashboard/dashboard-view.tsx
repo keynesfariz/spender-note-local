@@ -198,15 +198,14 @@ export function DashboardView() {
             <div
               role="group"
               aria-label="Spending period"
-              className="flex items-center gap-0.5"
+              className="flex max-w-full items-center gap-0.5"
             >
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 disabled={!activeMonth}
                 aria-label="Previous month"
-                className="size-7"
                 onClick={() =>
                   void setUrlState({
                     month: shiftYearMonth(activeMonth, -1),
@@ -228,7 +227,7 @@ export function DashboardView() {
                 }}
               >
                 <SelectTrigger
-                  className="h-7 w-32 border-transparent bg-transparent px-2 shadow-none"
+                  className="w-32 min-w-0 border-transparent bg-transparent px-2 shadow-none"
                   aria-label="Select month"
                 >
                   <SelectValue placeholder="Month" />
@@ -254,7 +253,7 @@ export function DashboardView() {
                 }}
               >
                 <SelectTrigger
-                  className="h-7 w-20 border-transparent bg-transparent px-2 tabular-nums shadow-none"
+                  className="w-20 min-w-0 border-transparent bg-transparent px-2 tabular-nums shadow-none"
                   aria-label="Select year"
                 >
                   <SelectValue placeholder="Year" />
@@ -271,10 +270,9 @@ export function DashboardView() {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 disabled={!activeMonth}
                 aria-label="Next month"
-                className="size-7"
                 onClick={() =>
                   void setUrlState({
                     month: shiftYearMonth(activeMonth, 1),
@@ -294,7 +292,7 @@ export function DashboardView() {
               value={category?.id}
               unavailable={!categories.data}
               onValueChange={(value) => void setUrlState({ category: value })}
-              triggerClassName="h-7 min-w-32 border-transparent bg-transparent px-2.5 shadow-none"
+              triggerClassName="min-w-32 border-transparent bg-transparent px-2.5 shadow-none"
             />
 
             <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
@@ -306,7 +304,7 @@ export function DashboardView() {
               value={tag?.id}
               unavailable={!tags.data}
               onValueChange={(value) => void setUrlState({ tag: value })}
-              triggerClassName="h-7 min-w-28 border-transparent bg-transparent px-2.5 shadow-none"
+              triggerClassName="min-w-28 border-transparent bg-transparent px-2.5 shadow-none"
             />
           </div>
 
@@ -314,7 +312,6 @@ export function DashboardView() {
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               onClick={() => void setUrlState({ month: null })}
             >
               This month
@@ -325,7 +322,6 @@ export function DashboardView() {
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               onClick={() => void setUrlState({ category: "", tag: "" })}
             >
               Clear filters

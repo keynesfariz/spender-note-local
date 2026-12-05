@@ -5,14 +5,8 @@ import { IconTooltip } from "@/components/icon-tooltip"
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { TransferFormDialog } from "@/components/transfer/transfer-form-dialog"
 import { useHasOpened } from "@/hooks/use-has-opened"
-import { useTemporaryMessage } from "@/hooks/use-toast-timer"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  AlertCircleIcon,
-  CheckCircle2Icon,
-  RotateCwIcon,
-  XIcon,
-} from "lucide-react"
+import { AlertCircleIcon, RotateCwIcon } from "lucide-react"
 import dynamic from "next/dynamic"
 import { useCallback, useMemo, useRef, useState } from "react"
 
@@ -31,6 +25,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { DrawerTrigger } from "@/components/ui/drawer"
 import { Skeleton } from "@/components/ui/skeleton"
+import { toast } from "@/components/ui/toast"
 import {
   accountsQuery,
   confirmAccountApi,
@@ -99,22 +94,6 @@ export function AccountsView() {
   const hasOpenedForm = useHasOpened(formOpen)
   const hasOpenedReconcile = useHasOpened(reconcilingAccount !== null)
   const hasOpenedMerge = useHasOpened(mergingAccount !== null)
-  const {
-    message: toast,
-    show: showToastMessage,
-    clear: clearToast,
-  } = useTemporaryMessage<{
-    kind: "success" | "error"
-    message: string
-  }>(4500)
-
-  const showToast = useCallback(
-    (kind: "success" | "error", message: string) => {
-      showToastMessage({ kind, message }, kind === "success" ? 4500 : null)
-    },
-    [showToastMessage]
-  )
-
   const primaryCurrency = settings.data?.currency ?? ""
   const hasCurrency = Boolean(primaryCurrency)
   const provisionalCount = (accounts.data ?? []).reduce(
@@ -165,12 +144,20 @@ export function AccountsView() {
     mutationFn: confirmAccountApi,
     onSuccess: (_data, accountId) => {
       const name = accounts.data?.find((a) => a.id === accountId)?.name
-      showToast("success", name ? `Confirmed ${name}.` : "Account confirmed.")
+      toast.add({
+        type: "success",
+        title: name ? `Confirmed ${name}.` : "Account confirmed.",
+      })
       void queryClient.invalidateQueries({ queryKey: ["accounts"] })
       void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
     },
     onError: (err) => {
-      showToast("error", getErrorMessage(err, "Could not confirm account."))
+      toast.add({
+        type: "error",
+        title: getErrorMessage(err, "Could not confirm account."),
+        timeout: 0,
+        priority: "high",
+      })
     },
   })
 
@@ -179,11 +166,11 @@ export function AccountsView() {
     onSuccess: (_data, accountId) => {
       const name = accounts.data?.find((a) => a.id === accountId)?.name
       setDeletingAccount(null)
-      showToast("success", name ? `Deleted ${name}.` : "Account deleted.")
+      toast.add({
+        type: "success",
+        title: name ? `Deleted ${name}.` : "Account deleted.",
+      })
       invalidateAccountRelatedQueries(queryClient)
-    },
-    onError: (err) => {
-      showToast("error", getErrorMessage(err, "Could not delete account."))
     },
   })
 
@@ -422,7 +409,7 @@ export function AccountsView() {
           currency={settings.data?.currency ?? "USD"}
           timezone={settings.data?.timezone}
           formTrigger={formTriggerRef}
-          onSaved={(message) => showToast("success", message)}
+          onSaved={(message) => toast.add({ type: "success", title: message })}
         />
       )}
 
@@ -434,7 +421,9 @@ export function AccountsView() {
           }}
           account={reconcilingAccount}
           timezone={settings.data?.timezone}
-          onReconciled={(message) => showToast("success", message)}
+          onReconciled={(message) =>
+            toast.add({ type: "success", title: message })
+          }
         />
       )}
 
@@ -446,7 +435,7 @@ export function AccountsView() {
           }}
           sourceAccount={mergingAccount}
           allAccounts={accounts.data ?? []}
-          onMerged={(message) => showToast("success", message)}
+          onMerged={(message) => toast.add({ type: "success", title: message })}
         />
       )}
 
@@ -498,36 +487,6 @@ export function AccountsView() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {toast && (
-        <div
-          role={toast.kind === "error" ? "alert" : "status"}
-          aria-live={toast.kind === "error" ? "assertive" : "polite"}
-          className={`fixed top-20 right-4 left-4 z-50 flex max-w-sm items-center gap-2.5 rounded-4xl border px-4 py-2.5 text-sm sm:right-6 sm:left-auto ${
-            toast.kind === "error"
-              ? "border-destructive/30 bg-card text-destructive"
-              : "border-border bg-card text-foreground"
-          }`}
-        >
-          {toast.kind === "error" ? (
-            <AlertCircleIcon className="size-4 shrink-0" aria-hidden="true" />
-          ) : (
-            <CheckCircle2Icon
-              className="size-4 shrink-0 text-primary"
-              aria-hidden="true"
-            />
-          )}
-          <span className="min-w-0 flex-1">{toast.message}</span>
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={clearToast}
-            className="rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <XIcon className="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      )}
     </PageLayout>
   )
 }

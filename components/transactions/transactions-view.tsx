@@ -32,7 +32,7 @@ import {
 } from "@/components/transactions/transaction-list-filters"
 import type { TransferTarget } from "@/components/transfer/transfer-draft"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useLedgerFreshnessPolling } from "@/hooks/use-ledger-freshness-polling"
@@ -67,6 +67,7 @@ import {
   buildCategoryFilterItems,
   buildTagFilterItems,
 } from "@/lib/transaction-list"
+import Link from "next/link"
 
 function getErrorMessage(
   isError: boolean,
@@ -194,15 +195,16 @@ export function TransactionsView() {
     [refreshLocaleQuery]
   )
 
-  const { txQuery, displayLedger, todayStr, items } =
-    useLedgerFreshnessPolling({
+  const { txQuery, displayLedger, todayStr, items } = useLedgerFreshnessPolling(
+    {
       ledgerParams,
       activePage,
       isSkippedTab,
       isRelativeRange,
       timezone,
       onRefreshLocale: handleRefreshLocale,
-    })
+    }
+  )
 
   const activeRange = {
     from: filters.from ?? todayStr,
@@ -235,7 +237,9 @@ export function TransactionsView() {
   const unreviewedInRangeCount = txQuery.data?.unreviewedInRangeCount ?? 0
   const { page: effectivePage, totalPages } = deriveEffectivePage({
     requestedPage: activePage,
-    totalCount: txQuery.isPlaceholderData ? undefined : txQuery.data?.totalCount,
+    totalCount: txQuery.isPlaceholderData
+      ? undefined
+      : txQuery.data?.totalCount,
     pageSize: TRANSACTIONS_PAGE_SIZE,
   })
 
@@ -380,11 +384,11 @@ export function TransactionsView() {
   )
   const hasActiveFilters = Boolean(
     filters.search ||
-      filters.category ||
-      filters.tag ||
-      filters.accountId !== "all" ||
-      filters.source !== "all" ||
-      filters.unreviewed
+    filters.category ||
+    filters.tag ||
+    filters.accountId !== "all" ||
+    filters.source !== "all" ||
+    filters.unreviewed
   )
 
   return (
@@ -393,15 +397,26 @@ export function TransactionsView() {
       subtitle="Review daily spending, merge duplicate emails, or combine related charges."
       actions={
         isConfigured ? (
-          <Button
-            type="button"
-            size="sm"
-            onPointerEnter={preloadAddTransactionDialog}
-            onFocus={preloadAddTransactionDialog}
-            onClick={() => setAddDialogOpen(true)}
-          >
-            Add transaction
-          </Button>
+          <>
+            <Link
+              href="/import"
+              className={buttonVariants({
+                variant: "secondary",
+                size: "sm",
+              })}
+            >
+              Manual Import
+            </Link>
+            <Button
+              type="button"
+              size="sm"
+              onPointerEnter={preloadAddTransactionDialog}
+              onFocus={preloadAddTransactionDialog}
+              onClick={() => setAddDialogOpen(true)}
+            >
+              Add transaction
+            </Button>
+          </>
         ) : null
       }
     >
@@ -417,7 +432,7 @@ export function TransactionsView() {
         </LocaleSetupAlert>
       ) : (
         <Tabs
-          className="gap-4"
+          className="transaction-view-tabs"
           value={filters.tab}
           onValueChange={(value) => {
             if (value === "transactions" || value === "skipped") {
@@ -501,12 +516,10 @@ export function TransactionsView() {
                 <Button
                   type="button"
                   variant={filters.unreviewed ? "secondary" : "ghost"}
-                  size="sm"
                   aria-pressed={filters.unreviewed}
                   onClick={() =>
                     handleUnreviewedOnlyChange(!filters.unreviewed)
                   }
-                  className="h-8 gap-1.5 px-3 hover:bg-card/70"
                 >
                   {allInRangeReviewed ? (
                     <>
@@ -537,9 +550,7 @@ export function TransactionsView() {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        const range = yearMonthToDateRange(
-                          todayStr.slice(0, 7)
-                        )
+                        const range = yearMonthToDateRange(todayStr.slice(0, 7))
                         if (range) updateRange(range)
                       }}
                     >

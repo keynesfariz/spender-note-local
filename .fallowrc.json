@@ -32,7 +32,6 @@
   },
   "baselines": {
     "deadCode": "fallow-baselines/dead-code.json",
-    "health": "fallow-baselines/health.json",
-    "dupes": "fallow-baselines/dupes.json"
+    "health": "fallow-baselines/health.json"
   }
 }

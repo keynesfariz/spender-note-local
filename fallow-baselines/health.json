@@ -1,0 +1,560 @@
+{
+  "kind": "health",
+  "finding_counts": {
+    "components/accounts/account-billing-drawer.tsx": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/accounts/account-card.tsx": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/accounts/account-details-tab.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/accounts/account-form-dialog.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/accounts/accounts-view.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 4
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/accounts/merge-account-dialog.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "components/accounts/reconcile-account-dialog.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 3
+      },
+      "crap_moderate": {
+        "count": 5
+      }
+    },
+    "components/app-shell.tsx": {
+      "crap_high": {
+        "count": 2
+      }
+    },
+    "components/categories/categories-tags-view.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/categories/category-editor.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/dashboard/breakdown-panels.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/dashboard/dashboard-charts.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/dashboard/dashboard-view.tsx": {
+      "crap_high": {
+        "count": 4
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/dashboard/monthly-summary.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/date-picker.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/import/import-json-input.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/import/import-preview-helpers.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/import/import-preview-row.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/import/import-preview-step.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/import/import-prompt-step.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/import/import-validation-helpers.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/import/manual-import-view.tsx": {
+      "crap_moderate": {
+        "count": 9
+      }
+    },
+    "components/settings/gmail-connection-card.tsx": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/settings/gmail-senders-tab.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/settings/ignored-emails-section.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 3
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/settings/learned-sender-policies-section.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/settings/llm-settings-tab.tsx": {
+      "crap_high": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "components/settings/locale-settings-tab.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "components/settings/settings-view.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/sync/sync-toast.tsx": {
+      "crap_high": {
+        "count": 5
+      },
+      "crap_moderate": {
+        "count": 4
+      }
+    },
+    "components/tags/tag-editor.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/tags/tag-multi-select.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/theme-provider.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transactions/add-transaction-dialog.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 4
+      }
+    },
+    "components/transactions/duplicate-transaction-picker.tsx": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transactions/inspector-review-actions.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/transactions/manual-merge-dialog.tsx": {
+      "complexity_high": {
+        "count": 2
+      },
+      "crap_high": {
+        "count": 4
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transactions/skipped-transactions-list.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "components/transactions/transaction-form.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transactions/transaction-inspector-drawer.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/transactions/transaction-inspector-form.tsx": {
+      "crap_high": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/transactions/transaction-ledger-dialogs.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/transactions/transaction-list-bulk-bar.tsx": {
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transactions/transaction-list-filters.tsx": {
+      "crap_high": {
+        "count": 2
+      }
+    },
+    "components/transactions/transaction-list.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transactions/transaction-row.tsx": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/transactions/transactions-view.tsx": {
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/transactions/triage-undo-toast.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transfer/transfer-draft.ts": {
+      "crap_high": {
+        "count": 3
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transfer/transfer-fields.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 5
+      }
+    },
+    "components/transfer/transfer-form-dialog.tsx": {
+      "crap_high": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/transfer/transfer-match-picker.tsx": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/ui/calendar.tsx": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/ui/chart.tsx": {
+      "crap_high": {
+        "count": 3
+      },
+      "crap_moderate": {
+        "count": 5
+      }
+    },
+    "components/ui/drawer.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/ui/field.tsx": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "components/ui/toast.tsx": {
+      "crap_high": {
+        "count": 2
+      }
+    },
+    "hooks/use-ledger-freshness-polling.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "hooks/use-transaction-draft.ts": {
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "hooks/use-transaction-review.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "hooks/use-triage-verdict.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "lib/account-form.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "lib/api/client.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "lib/api/tags.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "lib/api/transactions.ts": {
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "lib/api/triage.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "lib/errors.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "lib/format.ts": {
+      "crap_high": {
+        "count": 4
+      },
+      "crap_moderate": {
+        "count": 5
+      }
+    },
+    "lib/manual-import.ts": {
+      "crap_high": {
+        "count": 4
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "lib/transaction-draft.ts": {
+      "crap_high": {
+        "count": 5
+      },
+      "crap_moderate": {
+        "count": 5
+      }
+    },
+    "lib/transaction-ledger.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "lib/transaction-list.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "lib/transaction-merge.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "stores/manual-import-store.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    }
+  },
+  "runtime_coverage_findings": [],
+  "target_keys": [
+    "components/ui/collapsible.tsx:dead code",
+    "components/ui/button-group.tsx:dead code",
+    "components/ui/field.tsx:dead code",
+    "components/settings/gmail-senders-tab.tsx:hidden coupling",
+    "components/date-picker.tsx:hidden coupling",
+    "components/ui/select.tsx:dead code",
+    "components/ui/toast.tsx:dead code",
+    "components/app-shell.tsx:hidden coupling",
+    "components/transactions/transaction-list.tsx:hidden coupling",
+    "components/accounts/merge-account-dialog.tsx:hidden coupling",
+    "components/ui/dropdown-menu.tsx:dead code",
+    "components/transactions/transaction-form.tsx:hidden coupling",
+    "components/transactions/transaction-list-filters.tsx:hidden coupling",
+    "components/transactions/transactions-view.tsx:hidden coupling",
+    "components/transactions/manual-merge-dialog.tsx:hidden coupling",
+    "components/ui/dialog.tsx:hidden coupling",
+    "components/ui/popover.tsx:dead code",
+    "components/settings/llm-settings-tab.tsx:hidden coupling",
+    "components/transactions/transaction-inspector-form.tsx:hidden coupling",
+    "components/accounts/reconcile-account-dialog.tsx:hidden coupling",
+    "components/ui/checkbox.tsx:hidden coupling",
+    "components/ui/calendar.tsx:hidden coupling"
+  ],
+  "file_lines_categories": true
+}

@@ -70,7 +70,7 @@ The same pattern applies to plain `<a>` elements (such as full-page OAuth redire
 
 Updated all 6 affected link-button call sites across:
 - `components/app-shell.tsx` (`AppShell` primary nav links and expired-Gmail reconnect link)
-- `components/accounts/accounts-view.tsx` (`AccountsView` setup link to `/settings`)
+- `components/locale/locale-setup-alert.tsx` (`LocaleSetupAlert` setup link to `/settings`, shared across views such as Accounts and Dashboard)
 - `components/dashboard/dashboard-view.tsx` (`DashboardView` setup link to `/settings`)
 - `components/settings/gmail-connection-card.tsx` (`GmailConnectionCard` Gmail OAuth connect/reconnect link)
 - `components/sync/sync-toast.tsx` (`SyncToast` link to `/settings`)
@@ -84,7 +84,7 @@ Updated all 6 affected link-button call sites across:
 
 ## Prevention
 - **Standing rule for button-styled links:** Never pass `<Link>` or `<a>` to `<Button render={...}>` (with or without `nativeButton={false}`). Always render `<Link>` or `<a>` directly with `className={buttonVariants({ variant, size })}`.
-- **Recommended automated check:** Once the repo's ESLint setup supports the installed TypeScript version (or once a frontend component test runner is added), add either an ESLint `no-restricted-syntax` rule rejecting `Button` JSX elements whose `render` prop contains `<Link>` or `<a>`, or a component smoke test mounting `AppShell` and asserting zero `console.error` calls and `role="link"` on nav items.
+- **Recommended automated check:** Add an ESLint `no-restricted-syntax` rule in `eslint.config.mjs` rejecting `Button` JSX elements whose `render` prop contains `<Link>` or `<a>`, or add a component smoke test mounting `AppShell` and asserting zero `console.error` calls and `role="link"` on nav items.
 
 ## Related Issues
 - None.

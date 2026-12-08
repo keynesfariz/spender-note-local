@@ -19,9 +19,9 @@ The initial warm dark palette used espresso surfaces and cream primary buttons. 
 
 ## Guidance
 
-Define shared accent colors in [the global stylesheet](../../../app/globals.css) and let each theme set their intensity through semantic tokens. Cream marks the spending summary and selection, mint identifies wallets, and peach identifies credit cards. In dark mode, mix each accent into the card surface to keep the hue visible without making the surface bright. Keep primary actions near-neutral in both modes and reserve blue for links and focus.
+Define shared accent colors in [the global stylesheet](../../../app/globals.css) and let each theme set their intensity through semantic tokens. The primary accent marks primary actions, selection, and the monthly summary tint, mint identifies wallets, and peach identifies credit cards. In dark mode, mix each accent into the card surface (`color-mix`) to keep the hue visible without making the surface bright.
 
-For example, the monthly summary uses `bg-summary` in [MonthlySummary](../../../components/dashboard/monthly-summary.tsx). The stylesheet maps `--summary` to `--secondary` in both modes. That token uses cream directly in light mode and a cream tint over the dark card surface in dark mode. Account icons follow the same approach through `bg-wallet` and `bg-credit` in [AccountsView](../../../components/accounts/accounts-view.tsx).
+For example, [MonthlySummary](../../../components/dashboard/monthly-summary.tsx) applies `.monthly-summary`, which mixes `--primary` into `--card`, while secondary summary surfaces use `--summary` (mapped to `--secondary` in both modes). Account icons follow the same approach through `bg-wallet` and `bg-credit` in [AccountCard](../../../components/accounts/account-card.tsx) and [AccountsViewSections](../../../components/accounts/accounts-view-sections.tsx).
 
 ## When to apply
 

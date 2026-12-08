@@ -22,14 +22,14 @@ When a sender has more unfetched Gmail messages than `app_settings.sync_batch_li
 
 ## Symptoms
 - Multiple `sync_runs` finish with `status = 'completed'`, `fetched_count > 0`, and `has_more_emails = 1`, yet `senders.last_sync_at_utc` and `senders.last_internal_date_ms` remain `NULL`.
-- The Settings UI (`components/settings/settings-view.tsx`) shows `Never synced` for a sender that already has extracted `raw_emails`.
+- The Settings UI (`components/settings/gmail-senders-tab.tsx`) shows `Never synced` for a sender that already has extracted `raw_emails`.
 - When `sync_batch_limit` is small (e.g., `5`), the first enabled sender alphabetically (`runFullSyncJob` orders enabled senders by `email ASC`) consumes the entire run's `remainingBudget`, so later senders are not reached until earlier ones catch up.
 
 ## What Didn't Work
 - **Naively removing the `!result.HasMore` guard for both columns:** Gmail's `messages.list` API returns messages in reverse chronological order (newest first). Advancing `last_internal_date_ms` to the first batch's `maxInternalDateMs` while `result.HasMore` is `true` would set the next sync's `after:` filter (`overlapStartMs = *sender.LastInternalDateMs - cursorOverlapMs`) past all older unfetched emails between `backfill_from_utc` and the first batch, permanently skipping them.
 
 ## Solution
-Decouple `last_sync_at_utc` from `last_internal_date_ms` in `updateSenderSyncState` (`internal/syncrunner/runner.go`), called from `runFullSyncJob` after a sender fetch succeeds without cancellation or error:
+Decouple `last_sync_at_utc` from `last_internal_date_ms` in `updateSenderSyncState` (`internal/syncrunner/runner.go`), called from `runFetchWorker` (delegated by `runFullSyncJob`) after a sender fetch succeeds without cancellation or error:
 
 1. Always update `last_sync_at_utc` to `domain.NowUtcIsoSeconds()`, even when `hasMore` is `true`.
 2. Keep `last_internal_date_ms` gated on `!hasMore` so multi-batch backfills never skip older emails.
@@ -86,7 +86,7 @@ func updateSenderSyncState(gdb *gorm.DB, sender db.Sender, hasMore bool) error {
 ```
 
 ## Why This Works
-- **`last_sync_at_utc` vs. `last_internal_date_ms` have different invariants:** `last_sync_at_utc` records when the sender was last successfully synced (safe to update on every completed sender fetch, including partial batches). `last_internal_date_ms` is a high-water mark cursor used to compute the `after:` epoch second filter in `runFullSyncJob` (`internal/syncrunner/runner.go`), so it can only advance once `gmail.FetchSenderMessages` (`internal/gmail/client.go`) exhausts all unseen messages (`HasMore == false`).
+- **`last_sync_at_utc` vs. `last_internal_date_ms` have different invariants:** `last_sync_at_utc` records when the sender was last successfully synced (safe to update on every completed sender fetch, including partial batches). `last_internal_date_ms` is a high-water mark cursor used to compute the `after:` epoch second filter in `runFetchWorker` (`internal/syncrunner/runner.go`), so it can only advance once `gmail.FetchSenderMessages` (`internal/gmail/client.go`) exhausts all unseen messages (`HasMore == false`).
 - **Newest-first pagination requires querying stored `raw_emails` on completion:** Because `gmail.FetchSenderMessages` pages newest-first and skips already-known `gmail_message_id` values via `KnownMessageIDs`, earlier batch-capped runs persist the newest emails while the final `!HasMore` run persists the oldest remaining emails (or zero emails if the previous run hit the exact boundary). Taking `MAX(internal_date_ms)` from `raw_emails` for that `sender_id` ensures the cursor advances to the true newest message across the entire backfill, including after a user moves `backfill_from_utc` earlier (which resets `last_internal_date_ms` to `nil` in `domain.UpdateSender` in `internal/domain/settings.go`).
 
 ## Prevention

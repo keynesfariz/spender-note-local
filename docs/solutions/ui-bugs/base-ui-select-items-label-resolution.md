@@ -30,7 +30,7 @@ Every `<Select>` in the app displayed its raw underlying value (enum keys like `
 
 ## Solution
 
-1. **Require `items` on the shared `Select` wrapper** in `components/ui/select.tsx` so omitting label data fails `bun run typecheck` at compile time while preserving `<Value, Multiple>` generic inference:
+1. **Require `items` on the shared `Select` wrapper** in `components/ui/select.tsx` (note: on `main`, `components/ui/select.tsx` was regenerated back to `const Select = SelectPrimitive.Root`, so compile-time enforcement is not currently active unless this typed wrapper is re-applied):
 
 ```tsx
 function Select<Value, Multiple extends boolean | undefined = false>(
@@ -69,7 +69,7 @@ const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{
 ```
 
 3. **Handle async/missing IDs and empty states:**
-   - In `components/transactions/transaction-inspector-form.tsx` and `components/transactions/manual-merge-dialog.tsx`, append a fallback entry to `accountItems` using the transaction's `account_name` (or `'Unknown account'`) whenever `accountId` is neither `UNASSIGNED_ACCOUNT` nor present in `accounts`.
+   - In `components/transactions/transaction-form.tsx` (used by transaction inspector and manual merge), append a fallback entry to `accountItems` using the transaction's `account_name` (or `'Unknown account'`) whenever `accountId` is neither `UNASSIGNED_ACCOUNT` nor present in `accounts`.
    - Normalize empty unselected values to `null` (`value={countryCode || null}`, `value={targetId || null}`, etc.) to match Base UI's `null` empty-value convention, and provide `placeholder` on `<SelectValue />` where an empty state is reachable (such as `components/accounts/merge-account-dialog.tsx`).
 
 ## Why This Works

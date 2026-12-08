@@ -6,15 +6,16 @@ import (
 )
 
 type AppSetting struct {
-	ID             int     `gorm:"column:id;primaryKey" json:"id"`
-	CountryCode    *string `gorm:"column:country_code" json:"country_code"`
-	Timezone       *string `gorm:"column:timezone" json:"timezone"`
-	Currency       *string `gorm:"column:currency" json:"currency"`
-	LlmProvider    string  `gorm:"column:llm_provider;not null;default:openai_compatible" json:"llm_provider"`
-	LlmBaseURL     string  `gorm:"column:llm_base_url;not null;default:http://localhost:9931/v1" json:"llm_base_url"`
-	LlmModel       *string `gorm:"column:llm_model" json:"llm_model"`
-	LlmTimeoutMs   int     `gorm:"column:llm_timeout_ms;not null;default:60000" json:"llm_timeout_ms"`
-	SyncBatchLimit int     `gorm:"column:sync_batch_limit;not null;default:50" json:"sync_batch_limit"`
+	ID                int     `gorm:"column:id;primaryKey" json:"id"`
+	CountryCode       *string `gorm:"column:country_code" json:"country_code"`
+	Timezone          *string `gorm:"column:timezone" json:"timezone"`
+	Currency          *string `gorm:"column:currency" json:"currency"`
+	LlmProvider       string  `gorm:"column:llm_provider;not null;default:openai_compatible" json:"llm_provider"`
+	LlmBaseURL        string  `gorm:"column:llm_base_url;not null;default:http://localhost:9931/v1" json:"llm_base_url"`
+	LlmModel          *string `gorm:"column:llm_model" json:"llm_model"`
+	LlmAssistantModel string  `gorm:"column:llm_assistant_model;not null;default:" json:"llm_assistant_model"`
+	LlmTimeoutMs      int     `gorm:"column:llm_timeout_ms;not null;default:60000" json:"llm_timeout_ms"`
+	SyncBatchLimit    int     `gorm:"column:sync_batch_limit;not null;default:50" json:"sync_batch_limit"`
 }
 
 func (AppSetting) TableName() string { return "app_settings" }
@@ -230,3 +231,23 @@ type TransactionTag struct {
 }
 
 func (TransactionTag) TableName() string { return "transaction_tags" }
+
+type AssistantThread struct {
+	ID        string `gorm:"column:id;primaryKey" json:"id"`
+	Title     string `gorm:"column:title;not null" json:"title"`
+	CreatedAt string `gorm:"column:created_at;not null" json:"created_at"`
+	UpdatedAt string `gorm:"column:updated_at;not null" json:"updated_at"`
+}
+
+func (AssistantThread) TableName() string { return "assistant_threads" }
+
+type AssistantMessage struct {
+	ID            string `gorm:"column:id;primaryKey" json:"id"`
+	ThreadID      string `gorm:"column:thread_id;not null" json:"thread_id"`
+	Role          string `gorm:"column:role;not null" json:"role"`
+	Content       string `gorm:"column:content;not null" json:"content"`
+	ArtifactsJSON string `gorm:"column:artifacts_json;not null;default:" json:"artifacts_json"`
+	CreatedAt     string `gorm:"column:created_at;not null" json:"created_at"`
+}
+
+func (AssistantMessage) TableName() string { return "assistant_messages" }

@@ -9,9 +9,9 @@ import (
 	"sync"
 	"testing"
 
+	_ "github.com/glebarez/sqlite"
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
-	_ "github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -42,8 +42,8 @@ func TestOpenDatabase_FreshSchemaDefaultsAndIndexes(t *testing.T) {
 	if err := gdb.Raw(`SELECT version, dirty FROM schema_migrations`).Scan(&mig).Error; err != nil {
 		t.Fatalf("read schema_migrations: %v", err)
 	}
-	if mig.Version != 2 || mig.Dirty {
-		t.Fatalf("expected schema_migrations version=2 dirty=false, got version=%d dirty=%v", mig.Version, mig.Dirty)
+	if mig.Version != 3 || mig.Dirty {
+		t.Fatalf("expected schema_migrations version=3 dirty=false, got version=%d dirty=%v", mig.Version, mig.Dirty)
 	}
 
 	for _, idxName := range []string{
@@ -465,7 +465,7 @@ func TestOpenDatabase_MigratesV1RemoveMerchantPreservingForeignKeysAndDown(t *te
 		t.Fatal(err)
 	}
 
-	// Exercise down migration v2 -> v1.
+	// Exercise down migrations v3 -> v2 -> v1.
 	srcDriver2, err := iofs.New(migrationsFS, "migrations")
 	if err != nil {
 		t.Fatal(err)
@@ -478,8 +478,8 @@ func TestOpenDatabase_MigratesV1RemoveMerchantPreservingForeignKeysAndDown(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m2.Steps(-1); err != nil {
-		t.Fatalf("down migration v2->v1 failed: %v", err)
+	if err := m2.Steps(-2); err != nil {
+		t.Fatalf("down migrations v3->v1 failed: %v", err)
 	}
 	var restoredMerchant string
 	if err := gdb2.Raw(`SELECT merchant FROM transactions WHERE id = 'tx-edited'`).Scan(&restoredMerchant).Error; err != nil {

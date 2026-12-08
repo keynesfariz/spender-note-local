@@ -42,6 +42,119 @@ type TransactionListBulkBarProps = {
   onDeleteSelected: (ids: string[]) => void
 }
 
+function isDisallowedForTransfer(tx: TransactionListItem): boolean {
+  return (
+    tx.kind === "transfer" || tx.kind === "income" || tx.sourceCount === 0
+  )
+}
+
+function BulkMergeDropdown({
+  eligibility,
+  disabled,
+  onOpenDuplicateMerge,
+  onOpenCombine,
+}: {
+  eligibility: ReturnType<typeof getMergeEligibility>
+  disabled: boolean
+  onOpenDuplicateMerge: () => void
+  onOpenCombine: () => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-9"
+            disabled={disabled}
+          />
+        }
+      >
+        <MergeIcon aria-hidden="true" />
+        <span>Merge</span>
+        <ChevronDownIcon className="size-3.5" aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuItem
+          disabled={!eligibility.canDuplicate}
+          onClick={onOpenDuplicateMerge}
+          className="flex flex-col items-start gap-0.5 py-2"
+        >
+          <span className="flex items-center gap-1.5 font-medium">
+            <CopyIcon className="size-3.5" aria-hidden="true" />
+            Duplicate merge
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {eligibility.duplicateReason ??
+              "Same charge reported by multiple emails"}
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={!eligibility.canCombine}
+          onClick={onOpenCombine}
+          className="flex flex-col items-start gap-0.5 py-2"
+        >
+          <span className="flex items-center gap-1.5 font-medium">
+            <MergeIcon className="size-3.5" aria-hidden="true" />
+            Combine transactions
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {eligibility.combineReason ??
+              "Sum multiple charges into one entry"}
+          </span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function BulkDeleteDialog({
+  selectedCount,
+  isDeleting,
+  disabled,
+  open,
+  onOpenChange,
+  onConfirm,
+}: {
+  selectedCount: number
+  isDeleting: boolean
+  disabled: boolean
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onConfirm: () => void
+}) {
+  const noun = selectedCount === 1 ? "transaction" : "transactions"
+
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogTrigger
+        render={
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            className="h-9"
+            disabled={disabled}
+          />
+        }
+      >
+        <Trash2Icon aria-hidden="true" />
+        <span>{isDeleting ? "Deleting..." : "Delete"}</span>
+      </AlertDialogTrigger>
+      <DestructiveConfirmationContent
+        title={`Delete ${selectedCount} ${noun}?`}
+        description={`This permanently deletes the selected ${noun} and marks any linked source emails as dismissed.`}
+        confirmLabel={isDeleting ? "Deleting..." : "Delete forever"}
+        confirmDisabled={isDeleting}
+        cancelDisabled={isDeleting}
+        onConfirm={onConfirm}
+      />
+    </AlertDialog>
+  )
+}
+
 export function TransactionListBulkBar({
   selectedTransactions,
   hasTransactions,
@@ -63,9 +176,11 @@ export function TransactionListBulkBar({
     () => getMergeEligibility(selectedTransactions),
     [selectedTransactions]
   )
-
-  const selectedTransactionNoun =
-    selectedTransactions.length === 1 ? "transaction" : "transactions"
+  const isBusy = isMarkingReviewed || isDeleting
+  const hasUnreviewed = selectedTransactions.some((tx) => tx.reviewed === 0)
+  const transferDisabled =
+    isBusy || selectedTransactions.some(isDisallowedForTransfer)
+  const selectedIds = selectedTransactions.map((tx) => tx.id)
 
   return (
     <div
@@ -95,12 +210,8 @@ export function TransactionListBulkBar({
         variant="ghost"
         size="sm"
         className="h-9"
-        disabled={
-          !selectedTransactions.some((tx) => tx.reviewed === 0) ||
-          isMarkingReviewed ||
-          isDeleting
-        }
-        onClick={() => onMarkReviewed(selectedTransactions.map((tx) => tx.id))}
+        disabled={!hasUnreviewed || isBusy}
+        onClick={() => onMarkReviewed(selectedIds)}
       >
         <CheckCircle2Icon aria-hidden="true" />
         <span>{isMarkingReviewed ? "Marking..." : "Mark reviewed"}</span>
@@ -110,101 +221,30 @@ export function TransactionListBulkBar({
         variant="ghost"
         size="sm"
         className="h-9"
-        disabled={
-          isMarkingReviewed ||
-          isDeleting ||
-          selectedTransactions.some(
-            (tx) =>
-              tx.kind === "transfer" ||
-              tx.kind === "income" ||
-              tx.sourceCount === 0
-          )
-        }
+        disabled={transferDisabled}
         onClick={onMarkAsTransfer}
       >
         <ArrowRightLeftIcon aria-hidden="true" />
         <span>Mark as transfer</span>
       </Button>
 
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-9"
-              disabled={isDeleting}
-            />
-          }
-        >
-          <MergeIcon aria-hidden="true" />
-          <span>Merge</span>
-          <ChevronDownIcon className="size-3.5" aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64">
-          <DropdownMenuItem
-            disabled={!eligibility.canDuplicate}
-            onClick={onOpenDuplicateMerge}
-            className="flex flex-col items-start gap-0.5 py-2"
-          >
-            <span className="flex items-center gap-1.5 font-medium">
-              <CopyIcon className="size-3.5" aria-hidden="true" />
-              Duplicate merge
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {eligibility.duplicateReason ??
-                "Same charge reported by multiple emails"}
-            </span>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!eligibility.canCombine}
-            onClick={onOpenCombine}
-            className="flex flex-col items-start gap-0.5 py-2"
-          >
-            <span className="flex items-center gap-1.5 font-medium">
-              <MergeIcon className="size-3.5" aria-hidden="true" />
-              Combine transactions
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {eligibility.combineReason ??
-                "Sum multiple charges into one entry"}
-            </span>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <BulkMergeDropdown
+        eligibility={eligibility}
+        disabled={isDeleting}
+        onOpenDuplicateMerge={onOpenDuplicateMerge}
+        onOpenCombine={onOpenCombine}
+      />
 
       <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
 
-      <AlertDialog
+      <BulkDeleteDialog
+        selectedCount={selectedTransactions.length}
+        isDeleting={isDeleting}
+        disabled={isBusy}
         open={deleteDialogOpen}
         onOpenChange={onDeleteDialogOpenChange}
-      >
-        <AlertDialogTrigger
-          render={
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              className="h-9"
-              disabled={isDeleting || isMarkingReviewed}
-            />
-          }
-        >
-          <Trash2Icon aria-hidden="true" />
-          <span>{isDeleting ? "Deleting..." : "Delete"}</span>
-        </AlertDialogTrigger>
-        <DestructiveConfirmationContent
-          title={`Delete ${selectedTransactions.length} ${selectedTransactionNoun}?`}
-          description={`This permanently deletes the selected ${selectedTransactionNoun} and marks any linked source emails as dismissed.`}
-          confirmLabel={isDeleting ? "Deleting..." : "Delete forever"}
-          confirmDisabled={isDeleting}
-          cancelDisabled={isDeleting}
-          onConfirm={() =>
-            onDeleteSelected(selectedTransactions.map((tx) => tx.id))
-          }
-        />
-      </AlertDialog>
+        onConfirm={() => onDeleteSelected(selectedIds)}
+      />
     </div>
   )
 }

@@ -5,7 +5,7 @@ import { type ReactNode, useCallback, useMemo, useRef } from "react"
 
 import { IconTooltip } from "@/components/icon-tooltip"
 import { PaginationControls } from "@/components/pagination-controls"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { TransactionListErrorAlert } from "@/components/transactions/transaction-list-error-alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -57,6 +57,134 @@ type TransactionListSelectionProps = {
   onToggleRow: (id: string, checked: boolean) => void
   onToggleSelectAll: (ids: string[], checked: boolean) => void
   onOpenMerge: (mode: ManualMergeMode) => void
+}
+
+function TransactionListBody({
+  transactions,
+  accountTypesById,
+  categoryIconMap,
+  timezone,
+  selectedSet,
+  isLoading,
+  errorMessage,
+  actionsDisabled,
+  emptyActions,
+  onRetry,
+  onToggleRow,
+  onSelectTransaction,
+  onMarkReviewed,
+}: {
+  transactions: TransactionListItem[]
+  accountTypesById: Record<string, string>
+  categoryIconMap: Map<string, string>
+  timezone: string | null | undefined
+  selectedSet: ReadonlySet<string>
+  isLoading: boolean
+  errorMessage: string | null
+  actionsDisabled: boolean
+  emptyActions?: ReactNode
+  onRetry?: () => void
+  onToggleRow: (id: string, checked: boolean, shiftKey?: boolean) => void
+  onSelectTransaction: (id: string) => void
+  onMarkReviewed: (ids: string[]) => void
+}) {
+  if (isLoading) {
+    return (
+      <div className="space-y-3 py-2">
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-full" />
+      </div>
+    )
+  }
+
+  if (errorMessage) {
+    return (
+      <TransactionListErrorAlert message={errorMessage} onRetry={onRetry} />
+    )
+  }
+
+  if (transactions.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-10 text-center">
+        <p className="text-sm text-muted-foreground">
+          No transactions match the current date range and filters.
+        </p>
+        {emptyActions && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {emptyActions}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <ul className="space-y-1">
+      {transactions.map((tx, idx) => (
+        <TransactionRow
+          key={tx.id}
+          tx={tx}
+          accountType={
+            tx.account_id ? accountTypesById[tx.account_id] : undefined
+          }
+          categoryIcon={categoryIconMap.get(tx.category)}
+          timezone={timezone}
+          isSelected={selectedSet.has(tx.id)}
+          separated={idx > 0}
+          actionsDisabled={actionsDisabled}
+          onToggleRow={onToggleRow}
+          onSelectTransaction={onSelectTransaction}
+          onMarkReviewed={onMarkReviewed}
+        />
+      ))}
+    </ul>
+  )
+}
+
+function TransactionListDefaultToolbar({
+  hasTransactions,
+  isLoading,
+  allOnPageSelected,
+  someOnPageSelected,
+  filters,
+  toolbarEnd,
+  onToggleSelectAllPage,
+}: {
+  hasTransactions: boolean
+  isLoading: boolean
+  allOnPageSelected: boolean
+  someOnPageSelected: boolean
+  filters?: ReactNode
+  toolbarEnd?: ReactNode
+  onToggleSelectAllPage: (checked: boolean) => void
+}) {
+  return (
+    <div className="transaction-list-toolbar flex flex-wrap items-center gap-2 rounded-4xl border border-border bg-card p-1 **:data-[slot=input]:bg-transparent **:data-[slot=input]:not-focus-visible:border-transparent">
+      <IconTooltip label="Select all on page (Shift+Click for range)">
+        <Checkbox
+          aria-label="Select all on page"
+          className="ml-2"
+          disabled={!hasTransactions || isLoading}
+          checked={allOnPageSelected}
+          indeterminate={someOnPageSelected}
+          onCheckedChange={(checked) => onToggleSelectAllPage(Boolean(checked))}
+        />
+      </IconTooltip>
+      {filters && (
+        <>
+          <span aria-hidden="true" className="h-4 w-px bg-border" />
+          <div className="min-w-0 flex-1">{filters}</div>
+        </>
+      )}
+      {toolbarEnd && (
+        <>
+          <span aria-hidden="true" className="h-4 w-px bg-border" />
+          {toolbarEnd}
+        </>
+      )}
+    </div>
+  )
 }
 
 export function TransactionList({
@@ -181,6 +309,8 @@ export function TransactionList({
     [transactions, onToggleRow]
   )
 
+  const errorBanner = reviewErrorMessage ?? deleteErrorMessage
+
   return (
     <Card>
       <CardHeader className="-mb-3 gap-2">
@@ -203,101 +333,40 @@ export function TransactionList({
             onDeleteSelected={onDeleteSelected}
           />
         ) : (
-          <div className="transaction-list-toolbar flex flex-wrap items-center gap-2 rounded-4xl border border-border bg-card p-1 **:data-[slot=input]:bg-transparent **:data-[slot=input]:not-focus-visible:border-transparent">
-            <IconTooltip label="Select all on page (Shift+Click for range)">
-              <Checkbox
-                aria-label="Select all on page"
-                className="ml-2"
-                disabled={transactions.length === 0 || isLoading}
-                checked={allOnPageSelected}
-                indeterminate={someOnPageSelected}
-                onCheckedChange={(checked) =>
-                  onToggleSelectAllPage(Boolean(checked))
-                }
-              />
-            </IconTooltip>
-            {filters && (
-              <>
-                <span aria-hidden="true" className="h-4 w-px bg-border" />
-                <div className="min-w-0 flex-1">{filters}</div>
-              </>
-            )}
-            {toolbarEnd && (
-              <>
-                <span aria-hidden="true" className="h-4 w-px bg-border" />
-                {toolbarEnd}
-              </>
-            )}
-          </div>
+          <TransactionListDefaultToolbar
+            hasTransactions={transactions.length > 0}
+            isLoading={isLoading}
+            allOnPageSelected={allOnPageSelected}
+            someOnPageSelected={someOnPageSelected}
+            filters={filters}
+            toolbarEnd={toolbarEnd}
+            onToggleSelectAllPage={onToggleSelectAllPage}
+          />
         )}
 
-        {reviewErrorMessage && (
+        {errorBanner && (
           <Alert variant="destructive">
-            <AlertDescription>{reviewErrorMessage}</AlertDescription>
-          </Alert>
-        )}
-        {deleteErrorMessage && (
-          <Alert variant="destructive">
-            <AlertDescription>{deleteErrorMessage}</AlertDescription>
+            <AlertDescription>{errorBanner}</AlertDescription>
           </Alert>
         )}
       </CardHeader>
 
       <CardContent>
-        {isLoading ? (
-          <div className="space-y-3 py-2">
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
-          </div>
-        ) : errorMessage ? (
-          <Alert variant="destructive">
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-              <span>{errorMessage}</span>
-              {onRetry && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={onRetry}
-                >
-                  Retry
-                </Button>
-              )}
-            </AlertDescription>
-          </Alert>
-        ) : transactions.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 py-10 text-center">
-            <p className="text-sm text-muted-foreground">
-              No transactions match the current date range and filters.
-            </p>
-            {emptyActions && (
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {emptyActions}
-              </div>
-            )}
-          </div>
-        ) : (
-          <ul className="space-y-1">
-            {transactions.map((tx, idx) => (
-              <TransactionRow
-                key={tx.id}
-                tx={tx}
-                accountType={
-                  tx.account_id ? accountTypesById[tx.account_id] : undefined
-                }
-                categoryIcon={categoryIconMap.get(tx.category)}
-                timezone={timezone}
-                isSelected={selectedSet.has(tx.id)}
-                separated={idx > 0}
-                actionsDisabled={isMarkingReviewed || isDeleting}
-                onToggleRow={handleRowToggle}
-                onSelectTransaction={onSelectTransaction}
-                onMarkReviewed={onMarkReviewed}
-              />
-            ))}
-          </ul>
-        )}
+        <TransactionListBody
+          transactions={transactions}
+          accountTypesById={accountTypesById}
+          categoryIconMap={categoryIconMap}
+          timezone={timezone}
+          selectedSet={selectedSet}
+          isLoading={isLoading}
+          errorMessage={errorMessage}
+          actionsDisabled={isMarkingReviewed || isDeleting}
+          emptyActions={emptyActions}
+          onRetry={onRetry}
+          onToggleRow={handleRowToggle}
+          onSelectTransaction={onSelectTransaction}
+          onMarkReviewed={onMarkReviewed}
+        />
       </CardContent>
 
       {totalCount > 0 && (

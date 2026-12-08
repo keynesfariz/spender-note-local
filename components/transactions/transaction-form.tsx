@@ -77,6 +77,146 @@ type TransactionFormFieldsProps = {
   meta: TransactionFormMeta
 }
 
+function TransactionAccountField({
+  accounts,
+  accountId,
+  receivingAccount,
+  missingAccountLabel,
+  paymentMethod,
+  fullWidth,
+  onAccountChange,
+}: {
+  accounts: AccountOption[]
+  accountId: string
+  receivingAccount?: boolean
+  missingAccountLabel?: string | null
+  paymentMethod?: string | null
+  fullWidth: boolean
+  onAccountChange: (value: string) => void
+}) {
+  const accountItems = useMemo(() => {
+    const items = [
+      {
+        value: UNASSIGNED_ACCOUNT,
+        label: receivingAccount ? "Choose an account" : "Unassigned",
+      },
+      ...accounts.map((account) => ({
+        value: account.id,
+        label: account.name,
+      })),
+    ]
+    if (!items.some((item) => item.value === accountId)) {
+      items.push({
+        value: accountId,
+        label: missingAccountLabel || "Unknown account",
+      })
+    }
+    return items
+  }, [accounts, accountId, missingAccountLabel, receivingAccount])
+
+  const label = receivingAccount ? "Receiving account" : "Account"
+
+  return (
+    <Field className={fullWidth ? "sm:col-span-2" : undefined}>
+      <FieldLabel>
+        <span>{label}</span>
+        {paymentMethod ? (
+          <IconTooltip label={`Extracted payment method: ${paymentMethod}`}>
+            <CircleExclamationPoint className="size-3.5" />
+          </IconTooltip>
+        ) : null}
+      </FieldLabel>
+      <Select
+        items={accountItems}
+        value={accountId}
+        onValueChange={(value) => onAccountChange(value ?? UNASSIGNED_ACCOUNT)}
+      >
+        <SelectTrigger className="w-full" aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {accountItems.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  )
+}
+
+function TransactionRemarkField({
+  value,
+  required,
+  placeholder,
+  error,
+  valid,
+  onChange,
+}: {
+  value: string
+  required?: boolean
+  placeholder?: string
+  error?: string | null
+  valid?: boolean
+  onChange: (value: string) => void
+}) {
+  const id = useId()
+  const isInvalid = Boolean(error) || undefined
+
+  return (
+    <Field
+      className="sm:col-span-2"
+      data-valid={valid || undefined}
+      data-invalid={isInvalid}
+    >
+      <FieldLabel htmlFor={id}>Remark</FieldLabel>
+      <Input
+        id={id}
+        type="text"
+        required={required}
+        aria-invalid={isInvalid}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {error ? <FieldError>{error}</FieldError> : null}
+    </Field>
+  )
+}
+
+function TransactionAmountField({
+  value,
+  currency,
+  inputProps,
+  onChange,
+}: {
+  value: string
+  currency?: string
+  inputProps?: Pick<
+    ComponentProps<typeof Input>,
+    "className" | "onBlur" | "placeholder"
+  >
+  onChange: (value: string) => void
+}) {
+  const id = useId()
+
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Amount ({currency})</FieldLabel>
+      <Input
+        {...inputProps}
+        id={id}
+        type="text"
+        inputMode="decimal"
+        required
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </Field>
+  )
+}
+
 export function TransactionFormFields({
   values,
   options,
@@ -108,110 +248,50 @@ export function TransactionFormFields({
     validFields,
   } = meta
 
-  const amountId = useId()
-  const descriptionId = useId()
   const dateId = useId()
-  const accountItems = useMemo(() => {
-    const items = [
-      {
-        value: UNASSIGNED_ACCOUNT,
-        label: receivingAccount ? "Choose an account" : "Unassigned",
-      },
-      ...accounts.map((account) => ({
-        value: account.id,
-        label: account.name,
-      })),
-    ]
-    if (!items.some((item) => item.value === accountId)) {
-      items.push({
-        value: accountId,
-        label: missingAccountLabel || "Unknown account",
-      })
-    }
-    return items
-  }, [accounts, accountId, missingAccountLabel, receivingAccount])
+  const dateValid =
+    validFields?.has("Date") || validFields?.has("Time") || undefined
+  const timeConfig =
+    time !== undefined && onTimeChange
+      ? { value: time, onChange: onTimeChange }
+      : undefined
 
   return (
     <div className="grid gap-4 sm:grid-cols-2" inert={inert}>
-      <Field
-        className="sm:col-span-2"
-        data-valid={validFields?.has("Remark") || undefined}
-        data-invalid={Boolean(remarkError) || undefined}
-      >
-        <FieldLabel htmlFor={descriptionId}>Remark</FieldLabel>
-        <Input
-          id={descriptionId}
-          type="text"
-          required={remarkRequired}
-          aria-invalid={Boolean(remarkError) || undefined}
-          value={remark}
-          placeholder={remarkPlaceholder}
-          onChange={(event) => onRemarkChange(event.target.value)}
-        />
-        {remarkError ? <FieldError>{remarkError}</FieldError> : null}
-      </Field>
+      <TransactionRemarkField
+        value={remark}
+        required={remarkRequired}
+        placeholder={remarkPlaceholder}
+        error={remarkError}
+        valid={validFields?.has("Remark")}
+        onChange={onRemarkChange}
+      />
       {amount !== undefined && onAmountChange ? (
-        <Field>
-          <FieldLabel htmlFor={amountId}>Amount ({currency})</FieldLabel>
-          <Input
-            {...amountInputProps}
-            id={amountId}
-            type="text"
-            inputMode="decimal"
-            required
-            value={amount}
-            onChange={(event) => onAmountChange(event.target.value)}
-          />
-        </Field>
+        <TransactionAmountField
+          value={amount}
+          currency={currency}
+          inputProps={amountInputProps}
+          onChange={onAmountChange}
+        />
       ) : null}
-      <Field className={amount === undefined ? "sm:col-span-2" : undefined}>
-        <FieldLabel>
-          <span>{receivingAccount ? "Receiving account" : "Account"}</span>
-          {paymentMethod ? (
-            <IconTooltip label={`Extracted payment method: ${paymentMethod}`}>
-              <CircleExclamationPoint className="size-3.5" />
-            </IconTooltip>
-          ) : null}
-        </FieldLabel>
-        <Select
-          items={accountItems}
-          value={accountId}
-          onValueChange={(value) =>
-            onAccountChange(value ?? UNASSIGNED_ACCOUNT)
-          }
-        >
-          <SelectTrigger
-            className="w-full"
-            aria-label={receivingAccount ? "Receiving account" : "Account"}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {accountItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
+      <TransactionAccountField
+        accounts={accounts}
+        accountId={accountId}
+        receivingAccount={receivingAccount}
+        missingAccountLabel={missingAccountLabel}
+        paymentMethod={paymentMethod}
+        fullWidth={amount === undefined}
+        onAccountChange={onAccountChange}
+      />
 
-      <Field
-        data-valid={
-          validFields?.has("Date") || validFields?.has("Time") || undefined
-        }
-      >
+      <Field data-valid={dateValid}>
         <FieldLabel htmlFor={dateId}>{dateLabel}</FieldLabel>
         <DatePicker
           id={dateId}
           value={date}
           onChange={onDateChange}
           ariaLabel={dateAriaLabel}
-          time={
-            time !== undefined && onTimeChange
-              ? { value: time, onChange: onTimeChange }
-              : undefined
-          }
+          time={timeConfig}
           disabled={inert}
         />
       </Field>

@@ -56,6 +56,16 @@ type TransactionListFilterActions = {
   onResetFilters: () => void
 }
 
+function isEditableElement(element: Element | null): boolean {
+  if (
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement
+  ) {
+    return true
+  }
+  return element instanceof HTMLElement && element.isContentEditable
+}
+
 export function TransactionListFilters({
   values,
   options,
@@ -97,10 +107,7 @@ export function TransactionListFilters({
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
-        document.activeElement instanceof HTMLInputElement ||
-        document.activeElement instanceof HTMLTextAreaElement ||
-        (document.activeElement instanceof HTMLElement &&
-          document.activeElement.isContentEditable)
+        isEditableElement(document.activeElement)
       ) {
         return
       }

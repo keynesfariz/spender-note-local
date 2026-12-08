@@ -21,6 +21,78 @@ function sourceBadgeLabel(tx: TransactionListItem): string {
   return "Imported"
 }
 
+function formatAccountLabel(tx: TransactionListItem): string {
+  if (tx.account_name) return tx.account_name
+  if (tx.payment_method_raw) return `Unassigned (${tx.payment_method_raw})`
+  return "Unassigned"
+}
+
+function TransactionAccountMeta({
+  tx,
+  accountType,
+  timezone,
+}: {
+  tx: TransactionListItem
+  accountType?: string
+  timezone: string | null | undefined
+}) {
+  const accountLabel = formatAccountLabel(tx)
+  const badgeClass =
+    accountType === "credit_card"
+      ? "bg-credit text-credit-foreground"
+      : "bg-wallet text-wallet-foreground"
+
+  return (
+    <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+      {tx.account_name ? (
+        <Badge className={badgeClass}>{accountLabel}</Badge>
+      ) : (
+        <Badge variant="outline" className="text-muted-foreground">
+          {accountLabel}
+        </Badge>
+      )}
+      {tx.kind === "transfer" && (
+        <span>→ {tx.destination_account_name ?? "Unknown account"}</span>
+      )}
+      <span>· {formatUtcInTimezone(tx.occurred_at_utc, timezone)}</span>
+    </span>
+  )
+}
+
+function TransactionReviewControl({
+  txId,
+  title,
+  reviewed,
+  actionsDisabled,
+  onMarkReviewed,
+}: {
+  txId: string
+  title: string
+  reviewed: number
+  actionsDisabled: boolean
+  onMarkReviewed: (ids: string[]) => void
+}) {
+  if (reviewed === 1) {
+    return <ReviewedIcon />
+  }
+
+  return (
+    <IconTooltip label="Needs review · Mark reviewed">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={`Mark ${title} as reviewed`}
+        disabled={actionsDisabled}
+        onClick={() => onMarkReviewed([txId])}
+        className="rounded-full bg-credit/70 text-credit-foreground hover:bg-credit"
+      >
+        <Clock3Icon className="size-4" aria-hidden="true" />
+      </Button>
+    </IconTooltip>
+  )
+}
+
 export const TransactionRow = memo(function TransactionRow({
   tx,
   accountType,
@@ -46,14 +118,10 @@ export const TransactionRow = memo(function TransactionRow({
 }) {
   const shiftKeyRef = useRef(false)
   const title = tx.remark
-  const isTransfer = tx.kind === "transfer"
   const kindLabel = transactionKindLabel(tx.kind)
   const formattedAmount = formatTransactionAmount(tx)
-  const accountLabel =
-    tx.account_name ??
-    (tx.payment_method_raw
-      ? `Unassigned (${tx.payment_method_raw})`
-      : "Unassigned")
+  const editedSuffix = tx.manual_override === 1 ? ", edited" : ""
+  const foreignSuffix = tx.isForeignCurrency ? ` · Foreign (${tx.currency})` : ""
 
   return (
     <li>
@@ -76,7 +144,7 @@ export const TransactionRow = memo(function TransactionRow({
         <Button
           type="button"
           variant="ghost"
-          aria-label={`Inspect ${kindLabel.toLowerCase()} ${title} (${formattedAmount})${tx.manual_override === 1 ? ", edited" : ""}`}
+          aria-label={`Inspect ${kindLabel.toLowerCase()} ${title} (${formattedAmount})${editedSuffix}`}
           onClick={() => onSelectTransaction(tx.id)}
           className="grid h-auto min-w-0 flex-1 grid-cols-1 items-center gap-x-4 gap-y-2 px-2 text-left font-normal whitespace-normal hover:bg-transparent sm:grid-cols-[minmax(0,1fr)_auto] dark:hover:bg-transparent"
         >
@@ -91,29 +159,11 @@ export const TransactionRow = memo(function TransactionRow({
                 </IconTooltip>
               )}
             </span>
-            <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              {tx.account_name ? (
-                <Badge
-                  className={
-                    accountType === "credit_card"
-                      ? "bg-credit text-credit-foreground"
-                      : "bg-wallet text-wallet-foreground"
-                  }
-                >
-                  {accountLabel}
-                </Badge>
-              ) : (
-                <Badge variant="outline" className="text-muted-foreground">
-                  {accountLabel}
-                </Badge>
-              )}
-              {isTransfer && (
-                <span>
-                  → {tx.destination_account_name ?? "Unknown account"}
-                </span>
-              )}
-              <span>· {formatUtcInTimezone(tx.occurred_at_utc, timezone)}</span>
-            </span>
+            <TransactionAccountMeta
+              tx={tx}
+              accountType={accountType}
+              timezone={timezone}
+            />
           </span>
           <span className="flex flex-wrap items-center gap-1.5 sm:col-start-1 sm:row-start-2">
             <Badge variant="outline">{kindLabel}</Badge>
@@ -134,27 +184,17 @@ export const TransactionRow = memo(function TransactionRow({
             </span>
             <span className="block text-xs text-muted-foreground">
               {sourceBadgeLabel(tx)}
-              {tx.isForeignCurrency ? ` · Foreign (${tx.currency})` : ""}
+              {foreignSuffix}
             </span>
           </span>
         </Button>
-        {tx.reviewed === 1 ? (
-          <ReviewedIcon />
-        ) : (
-          <IconTooltip label="Needs review · Mark reviewed">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={`Mark ${title} as reviewed`}
-              disabled={actionsDisabled}
-              onClick={() => onMarkReviewed([tx.id])}
-              className="rounded-full bg-credit/70 text-credit-foreground hover:bg-credit"
-            >
-              <Clock3Icon className="size-4" aria-hidden="true" />
-            </Button>
-          </IconTooltip>
-        )}
+        <TransactionReviewControl
+          txId={tx.id}
+          title={title}
+          reviewed={tx.reviewed}
+          actionsDisabled={actionsDisabled}
+          onMarkReviewed={onMarkReviewed}
+        />
       </div>
     </li>
   )

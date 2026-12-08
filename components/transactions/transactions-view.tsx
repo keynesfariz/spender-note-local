@@ -94,20 +94,483 @@ function preloadSkippedTransactionsList() {
 
 const EMPTY_ACCOUNTS: AccountOption[] = []
 
+function hasActiveTransactionFilters(filters: {
+  search: string
+  category: string
+  tag: string
+  accountId: string
+  source: TransactionSourceFilter
+  unreviewed: boolean
+}): boolean {
+  return Boolean(
+    filters.search ||
+      filters.category ||
+      filters.tag ||
+      filters.accountId !== "all" ||
+      filters.source !== "all" ||
+      filters.unreviewed
+  )
+}
+
+function ReviewStatusToggleButton({
+  unreviewedOnly,
+  allInRangeReviewed,
+  unreviewedInRangeCount,
+  onToggle,
+}: {
+  unreviewedOnly: boolean
+  allInRangeReviewed: boolean
+  unreviewedInRangeCount: number
+  onToggle: () => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant={unreviewedOnly ? "secondary" : "ghost"}
+      aria-pressed={unreviewedOnly}
+      onClick={onToggle}
+    >
+      {allInRangeReviewed ? (
+        <>
+          <CheckCircle2Icon
+            className="size-3.5 text-primary"
+            aria-hidden="true"
+          />
+          <span>All reviewed</span>
+        </>
+      ) : unreviewedInRangeCount > 0 ? (
+        <>
+          <Clock3Icon
+            className="size-3.5 text-credit-foreground"
+            aria-hidden="true"
+          />
+          <span>{unreviewedInRangeCount} need review</span>
+        </>
+      ) : (
+        <span className="text-muted-foreground">Needs review</span>
+      )}
+    </Button>
+  )
+}
+
+function EmptyLedgerActions({
+  isAllDates,
+  hasActiveFilters,
+  todayStr,
+  onSelectRange,
+  onToggleAllDates,
+  onResetFilters,
+}: {
+  isAllDates: boolean
+  hasActiveFilters: boolean
+  todayStr: string
+  onSelectRange: (range: { from: string; to: string }) => void
+  onToggleAllDates: () => void
+  onResetFilters: () => void
+}) {
+  return (
+    <>
+      {!isAllDates && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            const range = yearMonthToDateRange(todayStr.slice(0, 7))
+            if (range) onSelectRange(range)
+          }}
+        >
+          View this month
+        </Button>
+      )}
+      {!isAllDates && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onToggleAllDates}
+        >
+          Show all dates
+        </Button>
+      )}
+      {hasActiveFilters && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={onResetFilters}
+        >
+          Reset filters
+        </Button>
+      )}
+    </>
+  )
+}
+
+function TransactionsPageActions({
+  onOpenAddDialog,
+}: {
+  onOpenAddDialog: () => void
+}) {
+  return (
+    <>
+      <Link
+        href="/import"
+        className={buttonVariants({
+          variant: "secondary",
+          size: "sm",
+        })}
+      >
+        Manual Import
+      </Link>
+      <Button
+        type="button"
+        size="sm"
+        onPointerEnter={preloadAddTransactionDialog}
+        onFocus={preloadAddTransactionDialog}
+        onClick={onOpenAddDialog}
+      >
+        Add transaction
+      </Button>
+    </>
+  )
+}
+
+function TransactionsViewContent({
+  isPending,
+  isConfigured,
+  accounts,
+  currency,
+  timezone,
+  addDialogOpen,
+  onAddDialogOpenChange,
+  onRefreshLocale,
+}: {
+  isPending: boolean
+  isConfigured: boolean
+  accounts: AccountOption[]
+  currency: string
+  timezone: string | null | undefined
+  addDialogOpen: boolean
+  onAddDialogOpenChange: (open: boolean) => void
+  onRefreshLocale: () => Promise<unknown>
+}) {
+  if (isPending) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    )
+  }
+
+  if (!isConfigured) {
+    return (
+      <LocaleSetupAlert>
+        Configure your country and currency in Settings to review and manage
+        transactions.
+      </LocaleSetupAlert>
+    )
+  }
+
+  return (
+    <ConfiguredTransactionsView
+      accounts={accounts}
+      currency={currency}
+      timezone={timezone}
+      addDialogOpen={addDialogOpen}
+      onAddDialogOpenChange={onAddDialogOpenChange}
+      onRefreshLocale={onRefreshLocale}
+    />
+  )
+}
+
 export function TransactionsView() {
-  const queryClient = useQueryClient()
   const settingsDataQuery = useQuery(localeQuery())
   const accountsListQuery = useQuery(accountOptionsQuery())
-  const catListQuery = useQuery(categoriesQuery())
-  const tagListQuery = useQuery(tagsQuery())
-  const accounts = accountsListQuery.data ?? EMPTY_ACCOUNTS
+  const [addDialogOpen, setAddDialogOpen] = useState(false)
 
-  const timezone = settingsDataQuery.data?.timezone
-  const currency = settingsDataQuery.data?.currency ?? "USD"
-  const isConfigured = Boolean(
-    settingsDataQuery.data?.timezone && settingsDataQuery.data?.currency
+  const locale = settingsDataQuery.data
+  const timezone = locale?.timezone
+  const currency = locale?.currency ?? "USD"
+  const isConfigured = Boolean(timezone && locale?.currency)
+
+  const refreshLocaleQuery = settingsDataQuery.refetch
+  const handleRefreshLocale = useCallback(
+    () => refreshLocaleQuery({ cancelRefetch: false }),
+    [refreshLocaleQuery]
   )
 
+  return (
+    <PageLayout
+      title="Transactions"
+      subtitle="Review daily spending, merge duplicate emails, or combine related charges."
+      actions={
+        isConfigured ? (
+          <TransactionsPageActions
+            onOpenAddDialog={() => setAddDialogOpen(true)}
+          />
+        ) : null
+      }
+    >
+      <TransactionsViewContent
+        isPending={settingsDataQuery.isPending}
+        isConfigured={isConfigured}
+        accounts={accountsListQuery.data ?? EMPTY_ACCOUNTS}
+        currency={currency}
+        timezone={timezone}
+        addDialogOpen={addDialogOpen}
+        onAddDialogOpenChange={setAddDialogOpen}
+        onRefreshLocale={handleRefreshLocale}
+      />
+    </PageLayout>
+  )
+}
+
+function useLedgerMutations({
+  totalCount,
+  effectivePage,
+  currentPage,
+  clearSelection,
+  clearActiveUndo,
+  onPageChange,
+  onDeleteSettled,
+}: {
+  totalCount: number
+  effectivePage: number
+  currentPage: number
+  clearSelection: () => void
+  clearActiveUndo: () => void
+  onPageChange: (page: number) => void
+  onDeleteSettled: () => void
+}) {
+  const queryClient = useQueryClient()
+
+  const markReviewedMutation = useMutation({
+    mutationFn: markTransactionsReviewedApi,
+    onSuccess: () => {
+      clearSelection()
+      clearActiveUndo()
+      void queryClient.invalidateQueries({ queryKey: ["transactions"] })
+      void queryClient.invalidateQueries({ queryKey: ["spending"] })
+    },
+  })
+
+  const deleteTransactionsMutation = useMutation({
+    mutationFn: deleteTransactionsApi,
+    onSuccess: (_data, deletedIds) => {
+      clearSelection()
+      clearActiveUndo()
+      const nextTotalCount = Math.max(0, totalCount - deletedIds.length)
+      const nextPage = clampPage(
+        effectivePage,
+        getTotalPages(nextTotalCount, TRANSACTIONS_PAGE_SIZE)
+      )
+      if (nextPage !== currentPage) {
+        onPageChange(nextPage)
+      }
+      invalidateTransactionRelatedQueries(queryClient)
+    },
+    onSettled: onDeleteSettled,
+  })
+
+  return { markReviewedMutation, deleteTransactionsMutation }
+}
+
+function useSkippedTabQuery({
+  enabled,
+  skippedPage,
+  withoutDraft,
+  onSyncPage,
+}: {
+  enabled: boolean
+  skippedPage: number
+  withoutDraft: boolean
+  onSyncPage: (page: number) => void
+}) {
+  const skippedQuery = useQuery({
+    ...triageSkippedTransactionsQuery(
+      skippedPage,
+      TRANSACTIONS_PAGE_SIZE,
+      withoutDraft
+    ),
+    placeholderData: keepPreviousData,
+    enabled,
+  })
+
+  const { page: effectiveSkippedPage, totalPages: skippedTotalPages } =
+    deriveEffectivePage({
+      requestedPage: skippedPage,
+      totalCount: skippedQuery.isPlaceholderData
+        ? undefined
+        : skippedQuery.data?.totalCount,
+      pageSize: TRANSACTIONS_PAGE_SIZE,
+    })
+
+  useEffect(() => {
+    if (enabled && effectiveSkippedPage !== skippedPage) {
+      onSyncPage(effectiveSkippedPage)
+    }
+  }, [enabled, effectiveSkippedPage, skippedPage, onSyncPage])
+
+  return { skippedQuery, effectiveSkippedPage, skippedTotalPages }
+}
+
+function useTransactionFilterOptions(
+  accounts: AccountOption[],
+  items: ReturnType<typeof useLedgerFreshnessPolling>["items"],
+  selected: { category: string; tag: string; accountId: string }
+) {
+  const catListQuery = useQuery(categoriesQuery())
+  const tagListQuery = useQuery(tagsQuery())
+
+  const categoryIconMap = useMemo(
+    () => buildCategoryIconMap(catListQuery.data),
+    [catListQuery.data]
+  )
+  const categoryFilterItems = useMemo(
+    () => buildCategoryFilterItems(catListQuery.data, selected.category),
+    [catListQuery.data, selected.category]
+  )
+  const tagFilterItems = useMemo(
+    () => buildTagFilterItems(tagListQuery.data, selected.tag),
+    [tagListQuery.data, selected.tag]
+  )
+  const accountFilterItems = useMemo(
+    () => buildAccountFilterItems(accounts, selected.accountId, items),
+    [accounts, selected.accountId, items]
+  )
+
+  return {
+    categoryIconMap,
+    categoryFilterItems,
+    tagFilterItems,
+    accountFilterItems,
+  }
+}
+
+function SkippedTabPanel({
+  skippedQuery,
+  timezone,
+  withoutDraft,
+  triage,
+  effectiveSkippedPage,
+  skippedTotalPages,
+  onSyncSkippedPage,
+  onWithoutDraftChange,
+  onCardPayment,
+}: {
+  skippedQuery: ReturnType<typeof useSkippedTabQuery>["skippedQuery"]
+  timezone: string | null | undefined
+  withoutDraft: boolean
+  triage: ReturnType<typeof useTriageVerdict>
+  effectiveSkippedPage: number
+  skippedTotalPages: number
+  onSyncSkippedPage: (page: number) => void
+  onWithoutDraftChange: (value: boolean) => void
+  onCardPayment: (targets: TransferTarget[]) => void
+}) {
+  return (
+    <SkippedTransactionsList
+      data={{
+        rows: skippedQuery.data?.items ?? [],
+        timezone,
+        isLoading: skippedQuery.isPending || skippedQuery.isPlaceholderData,
+        errorMessage: getErrorMessage(
+          skippedQuery.isError,
+          skippedQuery.error,
+          "Failed to load skipped emails."
+        ),
+      }}
+      triage={{
+        withoutDraft,
+        triageError: triage.triageError,
+        pendingTriageVerdict: triage.pendingVerdict,
+        isUndoing: triage.isUndoing,
+      }}
+      pagination={{
+        page: effectiveSkippedPage,
+        totalPages: skippedTotalPages,
+        onPageChange: (page) =>
+          onSyncSkippedPage(clampPage(page, skippedTotalPages)),
+      }}
+      actions={{
+        onWithoutDraftChange: (value) => {
+          onWithoutDraftChange(value)
+          onSyncSkippedPage(1)
+        },
+        onCardPayment: (row) =>
+          onCardPayment([
+            {
+              title: row.subject || row.sender_email,
+              skippedEmailId: row.email_id,
+              amountMinor: row.amount_minor,
+              currency: row.currency,
+              occurredAtUtc: row.occurred_at_utc,
+              cardPayment: true,
+            },
+          ]),
+        onTriageVerdict: (emailId, action) =>
+          triage.applyVerdict({ emailId, action }),
+        onRetry: () => void skippedQuery.refetch(),
+      }}
+    />
+  )
+}
+
+function useLedgerSelection() {
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const clearSelection = useCallback(() => {
+    setSelectedIds((prev) => (prev.length === 0 ? prev : []))
+  }, [])
+  const toggleRow = useCallback((id: string, checked: boolean) => {
+    setSelectedIds((prev) => toggleSelectedId(prev, id, checked))
+  }, [])
+  const toggleSelectAll = useCallback((ids: string[], checked: boolean) => {
+    setSelectedIds((prev) => selectAllIds(prev, ids, checked))
+  }, [])
+  return { selectedIds, clearSelection, toggleRow, toggleSelectAll }
+}
+
+const EMPTY_LEDGER_COUNTS = {
+  totalCount: 0,
+  totalInRangeCount: 0,
+  unreviewedInRangeCount: 0,
+}
+
+function deriveLedgerMetrics(
+  txQuery: ReturnType<typeof useLedgerFreshnessPolling>["txQuery"],
+  displayLedger: ReturnType<typeof useLedgerFreshnessPolling>["displayLedger"],
+  activePage: number
+) {
+  const txData = txQuery.data
+  const { totalCount, totalInRangeCount, unreviewedInRangeCount } =
+    txData ?? EMPTY_LEDGER_COUNTS
+  const { page: effectivePage, totalPages } = deriveEffectivePage({
+    requestedPage: activePage,
+    totalCount: txQuery.isPlaceholderData ? undefined : totalCount,
+    pageSize: TRANSACTIONS_PAGE_SIZE,
+  })
+  const isLedgerLoading =
+    txQuery.isLoading || (!displayLedger && !txQuery.isError)
+  const allInRangeReviewed =
+    !txQuery.isLoading && totalInRangeCount > 0 && unreviewedInRangeCount === 0
+  return {
+    txData,
+    totalCount,
+    totalInRangeCount,
+    unreviewedInRangeCount,
+    effectivePage,
+    totalPages,
+    isLedgerLoading,
+    allInRangeReviewed,
+  }
+}
+
+function useLedgerQueryState(
+  timezone: string | null | undefined,
+  onRefreshLocale: () => Promise<unknown>
+) {
   const [filters, setFilters] = useQueryStates({
     from: parseAsString,
     to: parseAsString,
@@ -124,40 +587,6 @@ export function TransactionsView() {
     skippedPage: parseAsInteger.withDefault(1),
     page: parseAsInteger.withDefault(1),
   })
-
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [searchResetKey, setSearchResetKey] = useState(0)
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [mergeMode, setMergeMode] = useState<ManualMergeMode | null>(null)
-
-  const clearSelection = useCallback(() => {
-    setSelectedIds((prev) => (prev.length === 0 ? prev : []))
-  }, [])
-  const toggleRow = useCallback((id: string, checked: boolean) => {
-    setSelectedIds((prev) => toggleSelectedId(prev, id, checked))
-  }, [])
-  const toggleSelectAll = useCallback((ids: string[], checked: boolean) => {
-    setSelectedIds((prev) => selectAllIds(prev, ids, checked))
-  }, [])
-  const bumpSearchResetKey = useCallback(() => {
-    setSearchResetKey((prev) => prev + 1)
-  }, [])
-
-  const [transferTargets, setTransferTargets] = useState<TransferTarget[]>([])
-  const [withoutDraft, setWithoutDraft] = useState(false)
-  const [addDialogOpen, setAddDialogOpen] = useState(false)
-
-  const {
-    triageError,
-    undoError,
-    pendingVerdict,
-    activeUndo,
-    isVerdictPending,
-    isUndoing,
-    clearActiveUndo,
-    applyVerdict,
-    undoVerdict,
-  } = useTriageVerdict()
 
   const activePage = Math.max(1, filters.page)
   const isSkippedTab = filters.tab === "skipped"
@@ -189,12 +618,6 @@ export function TransactionsView() {
     ]
   )
 
-  const refreshLocaleQuery = settingsDataQuery.refetch
-  const handleRefreshLocale = useCallback(
-    () => refreshLocaleQuery({ cancelRefetch: false }),
-    [refreshLocaleQuery]
-  )
-
   const { txQuery, displayLedger, todayStr, items } = useLedgerFreshnessPolling(
     {
       ledgerParams,
@@ -202,7 +625,7 @@ export function TransactionsView() {
       isSkippedTab,
       isRelativeRange,
       timezone,
-      onRefreshLocale: handleRefreshLocale,
+      onRefreshLocale,
     }
   )
 
@@ -210,80 +633,114 @@ export function TransactionsView() {
     from: filters.from ?? todayStr,
     to: filters.to ?? filters.from ?? todayStr,
   }
+  const metrics = deriveLedgerMetrics(txQuery, displayLedger, activePage)
 
-  const skippedQuery = useQuery({
-    ...triageSkippedTransactionsQuery(
+  useEffect(() => {
+    if (!isSkippedTab && metrics.effectivePage !== activePage) {
+      void setFilters({ page: metrics.effectivePage })
+    }
+  }, [isSkippedTab, metrics.effectivePage, activePage, setFilters])
+
+  const reviewScope = useMemo(
+    () =>
+      JSON.stringify([
+        ledgerParams,
+        timezone,
+        isSkippedTab,
+        isRelativeRange ? todayStr : null,
+      ]),
+    [ledgerParams, timezone, isSkippedTab, isRelativeRange, todayStr]
+  )
+
+  return {
+    filters,
+    setFilters,
+    isSkippedTab,
+    skippedPage,
+    isAllDates,
+    ledgerParams,
+    txQuery,
+    todayStr,
+    items,
+    activeRange,
+    reviewScope,
+    ...metrics,
+  }
+}
+
+function ConfiguredTransactionsView({
+  accounts,
+  currency,
+  timezone,
+  addDialogOpen,
+  onAddDialogOpenChange,
+  onRefreshLocale,
+}: {
+  accounts: AccountOption[]
+  currency: string
+  timezone: string | null | undefined
+  addDialogOpen: boolean
+  onAddDialogOpenChange: (open: boolean) => void
+  onRefreshLocale: () => Promise<unknown>
+}) {
+  const {
+    filters,
+    setFilters,
+    isSkippedTab,
+    skippedPage,
+    isAllDates,
+    ledgerParams,
+    txQuery,
+    txData,
+    todayStr,
+    items,
+    activeRange,
+    totalCount,
+    unreviewedInRangeCount,
+    effectivePage,
+    totalPages,
+    reviewScope,
+    isLedgerLoading,
+    allInRangeReviewed,
+  } = useLedgerQueryState(timezone, onRefreshLocale)
+
+  const { selectedIds, clearSelection, toggleRow, toggleSelectAll } =
+    useLedgerSelection()
+  const [searchResetKey, setSearchResetKey] = useState(0)
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [mergeMode, setMergeMode] = useState<ManualMergeMode | null>(null)
+  const [transferTargets, setTransferTargets] = useState<TransferTarget[]>([])
+  const [withoutDraft, setWithoutDraft] = useState(false)
+
+  const triage = useTriageVerdict()
+  const syncSkippedPage = useCallback(
+    (nextPage: number) => {
+      void setFilters({ skippedPage: nextPage })
+    },
+    [setFilters]
+  )
+  const { skippedQuery, effectiveSkippedPage, skippedTotalPages } =
+    useSkippedTabQuery({
+      enabled: isSkippedTab,
       skippedPage,
-      TRANSACTIONS_PAGE_SIZE,
-      withoutDraft
-    ),
-    placeholderData: keepPreviousData,
-    enabled: isSkippedTab,
-  })
-  const pendingCount = isSkippedTab
-    ? skippedQuery.data?.totalCount
-    : txQuery.data?.totalGhostCount
-  const { page: effectiveSkippedPage, totalPages: skippedTotalPages } =
-    deriveEffectivePage({
-      requestedPage: skippedPage,
-      totalCount: skippedQuery.isPlaceholderData
-        ? undefined
-        : skippedQuery.data?.totalCount,
-      pageSize: TRANSACTIONS_PAGE_SIZE,
+      withoutDraft,
+      onSyncPage: syncSkippedPage,
     })
 
-  const totalCount = txQuery.data?.totalCount ?? 0
-  const totalInRangeCount = txQuery.data?.totalInRangeCount ?? 0
-  const unreviewedInRangeCount = txQuery.data?.unreviewedInRangeCount ?? 0
-  const { page: effectivePage, totalPages } = deriveEffectivePage({
-    requestedPage: activePage,
-    totalCount: txQuery.isPlaceholderData
-      ? undefined
-      : txQuery.data?.totalCount,
-    pageSize: TRANSACTIONS_PAGE_SIZE,
-  })
+  const pendingCount = isSkippedTab
+    ? skippedQuery.data?.totalCount
+    : txData?.totalGhostCount
 
-  useEffect(() => {
-    if (!isSkippedTab && effectivePage !== activePage) {
-      void setFilters({ page: effectivePage })
-    }
-  }, [isSkippedTab, effectivePage, activePage, setFilters])
-
-  useEffect(() => {
-    if (isSkippedTab && effectiveSkippedPage !== skippedPage) {
-      void setFilters({ skippedPage: effectiveSkippedPage })
-    }
-  }, [isSkippedTab, effectiveSkippedPage, skippedPage, setFilters])
-
-  const markReviewedMutation = useMutation({
-    mutationFn: markTransactionsReviewedApi,
-    onSuccess: () => {
-      clearSelection()
-      clearActiveUndo()
-      void queryClient.invalidateQueries({ queryKey: ["transactions"] })
-      void queryClient.invalidateQueries({ queryKey: ["spending"] })
-    },
-  })
-
-  const deleteTransactionsMutation = useMutation({
-    mutationFn: deleteTransactionsApi,
-    onSuccess: (_data, deletedIds) => {
-      clearSelection()
-      clearActiveUndo()
-      const nextTotalCount = Math.max(0, totalCount - deletedIds.length)
-      const nextPage = clampPage(
-        effectivePage,
-        getTotalPages(nextTotalCount, TRANSACTIONS_PAGE_SIZE)
-      )
-      if (nextPage !== filters.page) {
-        void setFilters({ page: nextPage })
-      }
-      invalidateTransactionRelatedQueries(queryClient)
-    },
-    onSettled: () => {
-      setDeleteDialogOpen(false)
-    },
-  })
+  const { markReviewedMutation, deleteTransactionsMutation } =
+    useLedgerMutations({
+      totalCount,
+      effectivePage,
+      currentPage: filters.page,
+      clearSelection,
+      clearActiveUndo: triage.clearActiveUndo,
+      onPageChange: (page) => void setFilters({ page }),
+      onDeleteSettled: () => setDeleteDialogOpen(false),
+    })
 
   const updateFilters = (patch: Parameters<typeof setFilters>[0]) => {
     void setFilters({ ...patch, page: 1 })
@@ -303,28 +760,8 @@ export function TransactionsView() {
     })
   }
 
-  const handleShiftRange = (direction: -1 | 1) => {
-    updateRange(shiftDateRange(activeRange.from, activeRange.to, direction))
-  }
-
-  const handleSearchChange = (value: string) => updateFilters({ search: value })
-
-  const handleCategoryChange = (value: string) =>
-    updateFilters({ category: value })
-
-  const handleTagChange = (value: string) => updateFilters({ tag: value })
-
-  const handleAccountIdChange = (value: string) =>
-    updateFilters({ accountId: value })
-
-  const handleSourceChange = (value: TransactionSourceFilter) =>
-    updateFilters({ source: value })
-
-  const handleUnreviewedOnlyChange = (value: boolean) =>
-    updateFilters({ unreviewed: value })
-
   const handleResetFilters = () => {
-    bumpSearchResetKey()
+    setSearchResetKey((prev) => prev + 1)
     updateFilters({
       search: null,
       category: null,
@@ -341,347 +778,184 @@ export function TransactionsView() {
     deleteTransactionsMutation.reset()
   }
 
-  const reviewScope = useMemo(
-    () =>
-      JSON.stringify([
-        ledgerParams,
-        timezone,
-        isSkippedTab,
-        isRelativeRange ? todayStr : null,
-      ]),
-    [ledgerParams, timezone, isSkippedTab, isRelativeRange, todayStr]
-  )
-
   const review = useTransactionReview({
     params: ledgerParams,
     scope: reviewScope,
   })
 
-  const resetDelete = deleteTransactionsMutation.reset
   const selectedTransactions = useMemo(
     () => selectSelectedTransactions(items, selectedIds),
     [items, selectedIds]
   )
-
-  const allInRangeReviewed =
-    !txQuery.isLoading && totalInRangeCount > 0 && unreviewedInRangeCount === 0
-
-  const categoryIconMap = useMemo(
-    () => buildCategoryIconMap(catListQuery.data),
-    [catListQuery.data]
-  )
-  const categoryFilterItems = useMemo(
-    () => buildCategoryFilterItems(catListQuery.data, filters.category),
-    [catListQuery.data, filters.category]
-  )
-  const tagFilterItems = useMemo(
-    () => buildTagFilterItems(tagListQuery.data, filters.tag),
-    [tagListQuery.data, filters.tag]
-  )
-  const accountFilterItems = useMemo(
-    () => buildAccountFilterItems(accounts, filters.accountId, items),
-    [accounts, filters.accountId, items]
-  )
-  const hasActiveFilters = Boolean(
-    filters.search ||
-    filters.category ||
-    filters.tag ||
-    filters.accountId !== "all" ||
-    filters.source !== "all" ||
-    filters.unreviewed
-  )
+  const filterOptions = useTransactionFilterOptions(accounts, items, filters)
 
   return (
-    <PageLayout
-      title="Transactions"
-      subtitle="Review daily spending, merge duplicate emails, or combine related charges."
-      actions={
-        isConfigured ? (
-          <>
-            <Link
-              href="/import"
-              className={buttonVariants({
-                variant: "secondary",
-                size: "sm",
-              })}
-            >
-              Manual Import
-            </Link>
-            <Button
-              type="button"
-              size="sm"
-              onPointerEnter={preloadAddTransactionDialog}
-              onFocus={preloadAddTransactionDialog}
-              onClick={() => setAddDialogOpen(true)}
-            >
-              Add transaction
-            </Button>
-          </>
-        ) : null
-      }
-    >
-      {settingsDataQuery.isPending ? (
-        <div className="space-y-4">
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-64 w-full" />
-        </div>
-      ) : !isConfigured ? (
-        <LocaleSetupAlert>
-          Configure your country and currency in Settings to review and manage
-          transactions.
-        </LocaleSetupAlert>
-      ) : (
-        <Tabs
-          className="transaction-view-tabs"
-          value={filters.tab}
-          onValueChange={(value) => {
-            if (value === "transactions" || value === "skipped") {
-              void setFilters({ tab: value })
-            }
-          }}
+    <>
+      <Tabs
+        className="transaction-view-tabs"
+        value={filters.tab}
+        onValueChange={(value) => {
+          if (value === "transactions" || value === "skipped") {
+            void setFilters({ tab: value })
+          }
+        }}
+      >
+        <TabsList
+          variant="line"
+          className="max-w-full overflow-x-auto pb-1.5"
+          aria-label="Transaction views"
+          activateOnFocus={false}
         >
-          <TabsList
-            variant="line"
-            className="max-w-full overflow-x-auto pb-1.5"
-            aria-label="Transaction views"
-            activateOnFocus={false}
+          <TabsTrigger value="transactions">Transactions</TabsTrigger>
+          <TabsTrigger
+            value="skipped"
+            onPointerEnter={preloadSkippedTransactionsList}
+            onFocus={preloadSkippedTransactionsList}
           >
-            <TabsTrigger value="transactions">Transactions</TabsTrigger>
-            <TabsTrigger
-              value="skipped"
-              onPointerEnter={preloadSkippedTransactionsList}
-              onFocus={preloadSkippedTransactionsList}
-            >
-              Skipped
-              {pendingCount !== undefined && (
-                <Badge variant="secondary" className="tabular-nums">
-                  {pendingCount}
-                  <span className="sr-only"> awaiting triage</span>
-                </Badge>
-              )}
-            </TabsTrigger>
-          </TabsList>
+            Skipped
+            {pendingCount !== undefined && (
+              <Badge variant="secondary" className="tabular-nums">
+                {pendingCount}
+                <span className="sr-only"> awaiting triage</span>
+              </Badge>
+            )}
+          </TabsTrigger>
+        </TabsList>
 
-          <TabsContent value="transactions" className="space-y-4">
-            <TransactionDateNavigation
-              isAllDates={isAllDates}
-              handleShiftRange={handleShiftRange}
-              activeRange={activeRange}
-              updateRange={updateRange}
-              handleToggleAllDates={handleToggleAllDates}
-            />
+        <TabsContent value="transactions" className="space-y-4">
+          <TransactionDateNavigation
+            isAllDates={isAllDates}
+            handleShiftRange={(direction) =>
+              updateRange(
+                shiftDateRange(activeRange.from, activeRange.to, direction)
+              )
+            }
+            activeRange={activeRange}
+            updateRange={updateRange}
+            handleToggleAllDates={handleToggleAllDates}
+          />
 
-            <TransactionList
-              data={{
-                transactions: items,
-                accounts,
-                timezone,
-                isLoading:
-                  txQuery.isLoading || (!displayLedger && !txQuery.isError),
-                errorMessage: getErrorMessage(
-                  txQuery.isError,
-                  txQuery.error,
-                  "Failed to load transactions."
-                ),
-                onRetry: () => void txQuery.refetch(),
-              }}
-              filters={
-                <TransactionListFilters
-                  values={{
-                    search: filters.search,
-                    searchResetKey,
-                    category: filters.category,
-                    tag: filters.tag,
-                    accountId: filters.accountId,
-                    source: filters.source,
-                    unreviewedOnly: filters.unreviewed,
-                  }}
-                  options={{
-                    categoryFilterItems,
-                    tagFilterItems,
-                    accountFilterItems,
-                    categoryIconMap,
-                  }}
-                  actions={{
-                    onSearchChange: handleSearchChange,
-                    onCategoryChange: handleCategoryChange,
-                    onTagChange: handleTagChange,
-                    onAccountIdChange: handleAccountIdChange,
-                    onSourceChange: handleSourceChange,
-                    onResetFilters: handleResetFilters,
-                  }}
-                />
-              }
-              toolbarEnd={
-                <Button
-                  type="button"
-                  variant={filters.unreviewed ? "secondary" : "ghost"}
-                  aria-pressed={filters.unreviewed}
-                  onClick={() =>
-                    handleUnreviewedOnlyChange(!filters.unreviewed)
-                  }
-                >
-                  {allInRangeReviewed ? (
-                    <>
-                      <CheckCircle2Icon
-                        className="size-3.5 text-primary"
-                        aria-hidden="true"
-                      />
-                      <span>All reviewed</span>
-                    </>
-                  ) : unreviewedInRangeCount > 0 ? (
-                    <>
-                      <Clock3Icon
-                        className="size-3.5 text-credit-foreground"
-                        aria-hidden="true"
-                      />
-                      <span>{unreviewedInRangeCount} need review</span>
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">Needs review</span>
-                  )}
-                </Button>
-              }
-              emptyActions={
-                <>
-                  {!isAllDates && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        const range = yearMonthToDateRange(todayStr.slice(0, 7))
-                        if (range) updateRange(range)
-                      }}
-                    >
-                      View this month
-                    </Button>
-                  )}
-                  {!isAllDates && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleToggleAllDates}
-                    >
-                      Show all dates
-                    </Button>
-                  )}
-                  {hasActiveFilters && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleResetFilters}
-                    >
-                      Reset filters
-                    </Button>
-                  )}
-                </>
-              }
-              pagination={{
-                page: effectivePage,
-                pageSize: TRANSACTIONS_PAGE_SIZE,
-                totalCount,
-                onPageChange: handlePageChange,
-              }}
-              selection={{
-                selectedTransactions,
-                deleteDialogOpen,
-                onDeleteDialogOpenChange: setDeleteDialogOpen,
-                onToggleRow: toggleRow,
-                onToggleSelectAll: toggleSelectAll,
-                onOpenMerge: setMergeMode,
-              }}
-              actions={{
-                onSelectTransaction: review.open,
-                onMarkAsTransfer: (selected) =>
-                  setTransferTargets(
-                    selected.map((transaction) => ({
-                      transaction,
-                      title: transaction.remark,
-                    }))
-                  ),
-                onMarkReviewed: markReviewedMutation.mutate,
-                isMarkingReviewed: markReviewedMutation.isPending,
-                reviewErrorMessage: getErrorMessage(
-                  markReviewedMutation.isError,
-                  markReviewedMutation.error,
-                  "Failed to mark transactions reviewed."
-                ),
-                onDeleteSelected: (ids) =>
-                  deleteTransactionsMutation.mutate(ids),
-                isDeleting: deleteTransactionsMutation.isPending,
-                deleteErrorMessage: getErrorMessage(
-                  deleteTransactionsMutation.isError,
-                  deleteTransactionsMutation.error,
-                  "Failed to delete transactions."
-                ),
-                onResetDeleteError: resetDelete,
-              }}
-            />
-          </TabsContent>
-
-          <TabsContent value="skipped">
-            {isSkippedTab && (
-              <SkippedTransactionsList
-                data={{
-                  rows: skippedQuery.data?.items ?? [],
-                  timezone,
-                  isLoading:
-                    skippedQuery.isPending || skippedQuery.isPlaceholderData,
-                  errorMessage: getErrorMessage(
-                    skippedQuery.isError,
-                    skippedQuery.error,
-                    "Failed to load skipped emails."
-                  ),
+          <TransactionList
+            data={{
+              transactions: items,
+              accounts,
+              timezone,
+              isLoading: isLedgerLoading,
+              errorMessage: getErrorMessage(
+                txQuery.isError,
+                txQuery.error,
+                "Failed to load transactions."
+              ),
+              onRetry: () => void txQuery.refetch(),
+            }}
+            filters={
+              <TransactionListFilters
+                values={{
+                  search: filters.search,
+                  searchResetKey,
+                  category: filters.category,
+                  tag: filters.tag,
+                  accountId: filters.accountId,
+                  source: filters.source,
+                  unreviewedOnly: filters.unreviewed,
                 }}
-                triage={{
-                  withoutDraft,
-                  triageError,
-                  pendingTriageVerdict: pendingVerdict,
-                  isUndoing,
-                }}
-                pagination={{
-                  page: effectiveSkippedPage,
-                  totalPages: skippedTotalPages,
-                  onPageChange: (page) =>
-                    void setFilters({
-                      skippedPage: clampPage(page, skippedTotalPages),
-                    }),
-                }}
+                options={filterOptions}
                 actions={{
-                  onWithoutDraftChange: (value) => {
-                    setWithoutDraft(value)
-                    void setFilters({ skippedPage: 1 })
-                  },
-                  onCardPayment: (row) =>
-                    setTransferTargets([
-                      {
-                        title: row.subject || row.sender_email,
-                        skippedEmailId: row.email_id,
-                        amountMinor: row.amount_minor,
-                        currency: row.currency,
-                        occurredAtUtc: row.occurred_at_utc,
-                        cardPayment: true,
-                      },
-                    ]),
-                  onTriageVerdict: (emailId, action) =>
-                    applyVerdict({ emailId, action }),
-                  onRetry: () => void skippedQuery.refetch(),
+                  onSearchChange: (search) => updateFilters({ search }),
+                  onCategoryChange: (category) => updateFilters({ category }),
+                  onTagChange: (tag) => updateFilters({ tag }),
+                  onAccountIdChange: (accountId) =>
+                    updateFilters({ accountId }),
+                  onSourceChange: (source) => updateFilters({ source }),
+                  onResetFilters: handleResetFilters,
                 }}
               />
-            )}
-          </TabsContent>
-        </Tabs>
-      )}
+            }
+            toolbarEnd={
+              <ReviewStatusToggleButton
+                unreviewedOnly={filters.unreviewed}
+                allInRangeReviewed={allInRangeReviewed}
+                unreviewedInRangeCount={unreviewedInRangeCount}
+                onToggle={() =>
+                  updateFilters({ unreviewed: !filters.unreviewed })
+                }
+              />
+            }
+            emptyActions={
+              <EmptyLedgerActions
+                isAllDates={isAllDates}
+                hasActiveFilters={hasActiveTransactionFilters(filters)}
+                todayStr={todayStr}
+                onSelectRange={updateRange}
+                onToggleAllDates={handleToggleAllDates}
+                onResetFilters={handleResetFilters}
+              />
+            }
+            pagination={{
+              page: effectivePage,
+              pageSize: TRANSACTIONS_PAGE_SIZE,
+              totalCount,
+              onPageChange: handlePageChange,
+            }}
+            selection={{
+              selectedTransactions,
+              deleteDialogOpen,
+              onDeleteDialogOpenChange: setDeleteDialogOpen,
+              onToggleRow: toggleRow,
+              onToggleSelectAll: toggleSelectAll,
+              onOpenMerge: setMergeMode,
+            }}
+            actions={{
+              onSelectTransaction: review.open,
+              onMarkAsTransfer: (selected) =>
+                setTransferTargets(
+                  selected.map((transaction) => ({
+                    transaction,
+                    title: transaction.remark,
+                  }))
+                ),
+              onMarkReviewed: markReviewedMutation.mutate,
+              isMarkingReviewed: markReviewedMutation.isPending,
+              reviewErrorMessage: getErrorMessage(
+                markReviewedMutation.isError,
+                markReviewedMutation.error,
+                "Failed to mark transactions reviewed."
+              ),
+              onDeleteSelected: (ids) => deleteTransactionsMutation.mutate(ids),
+              isDeleting: deleteTransactionsMutation.isPending,
+              deleteErrorMessage: getErrorMessage(
+                deleteTransactionsMutation.isError,
+                deleteTransactionsMutation.error,
+                "Failed to delete transactions."
+              ),
+              onResetDeleteError: deleteTransactionsMutation.reset,
+            }}
+          />
+        </TabsContent>
+
+        <TabsContent value="skipped">
+          {isSkippedTab && (
+            <SkippedTabPanel
+              skippedQuery={skippedQuery}
+              timezone={timezone}
+              withoutDraft={withoutDraft}
+              triage={triage}
+              effectiveSkippedPage={effectiveSkippedPage}
+              skippedTotalPages={skippedTotalPages}
+              onSyncSkippedPage={syncSkippedPage}
+              onWithoutDraftChange={setWithoutDraft}
+              onCardPayment={setTransferTargets}
+            />
+          )}
+        </TabsContent>
+      </Tabs>
 
       <TransactionLedgerDialogs
-        accounts={accountsListQuery.data ?? EMPTY_ACCOUNTS}
+        accounts={accounts}
         currency={currency}
         timezone={timezone}
         addDialogOpen={addDialogOpen}
-        onAddDialogOpenChange={setAddDialogOpen}
+        onAddDialogOpenChange={onAddDialogOpenChange}
         transferTargets={transferTargets}
         onCloseTransfer={() => setTransferTargets([])}
         mergeMode={mergeMode}
@@ -689,13 +963,13 @@ export function TransactionsView() {
         selectedTransactions={selectedTransactions}
         onClearSelection={clearSelection}
         review={review}
-        activeUndo={activeUndo}
-        isUndoing={isUndoing}
-        isVerdictPending={isVerdictPending}
-        undoError={undoError}
-        onUndoVerdict={(undoPayload) => undoVerdict({ undoPayload })}
-        onClearActiveUndo={clearActiveUndo}
+        activeUndo={triage.activeUndo}
+        isUndoing={triage.isUndoing}
+        isVerdictPending={triage.isVerdictPending}
+        undoError={triage.undoError}
+        onUndoVerdict={(undoPayload) => triage.undoVerdict({ undoPayload })}
+        onClearActiveUndo={triage.clearActiveUndo}
       />
-    </PageLayout>
+    </>
   )
 }

@@ -4,7 +4,7 @@ import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { CategoryBadge } from "@/components/categories/category-badge"
 import { PaginationControls } from "@/components/pagination-controls"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { TransactionListErrorAlert } from "@/components/transactions/transaction-list-error-alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -47,6 +47,250 @@ type SkippedTransactionsActions = {
     action: ApplyTriageVerdictInput["action"]
   ) => void
   onRetry?: () => void
+}
+
+function formatGhostTitle(ghost: GhostRowItem): string {
+  return (
+    ghost.merchant_raw?.trim() || ghost.subject.trim() || ghost.sender_email
+  )
+}
+
+function formatGhostFramingLine(ghost: GhostRowItem, title: string): string {
+  const bodyCue = ghost.triage_body_cue.trim()
+  if (bodyCue) return bodyCue
+  const subjectSubtitle = ghost.subject.trim()
+  return subjectSubtitle && subjectSubtitle !== title ? subjectSubtitle : ""
+}
+
+function formatGhostAccountLabel(ghost: GhostRowItem): string {
+  if (ghost.account_name) return ghost.account_name
+  if (ghost.payment_method_raw) {
+    return `Unassigned (${ghost.payment_method_raw})`
+  }
+  return "Unassigned"
+}
+
+function SkippedRowActions({
+  ghost,
+  withoutDraft,
+  isTriageBusy,
+  pendingTriageVerdict,
+  onCardPayment,
+  onTriageVerdict,
+}: {
+  ghost: GhostRowItem
+  withoutDraft: boolean
+  isTriageBusy: boolean
+  pendingTriageVerdict: Pick<
+    ApplyTriageVerdictInput,
+    "emailId" | "action"
+  > | null
+  onCardPayment: (row: GhostRowItem) => void
+  onTriageVerdict: (
+    emailId: string,
+    action: ApplyTriageVerdictInput["action"]
+  ) => void
+}) {
+  const isCurrentRow = pendingTriageVerdict?.emailId === ghost.email_id
+  const isPromoting = isCurrentRow && pendingTriageVerdict?.action === "promote"
+  const isIgnoring = isCurrentRow && pendingTriageVerdict?.action === "ignore"
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        disabled={isTriageBusy}
+        onClick={() => onCardPayment(ghost)}
+      >
+        Mark as card payment
+      </Button>
+      {!withoutDraft && (
+        <>
+          <Button
+            type="button"
+            size="xs"
+            variant="default"
+            disabled={isTriageBusy}
+            onClick={() => onTriageVerdict(ghost.email_id, "promote")}
+          >
+            {isPromoting ? "Adding..." : "Add to ledger"}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={isTriageBusy}
+            onClick={() => onTriageVerdict(ghost.email_id, "ignore")}
+          >
+            {isIgnoring ? "Ignoring..." : "Always ignore"}
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function SkippedTransactionRow({
+  ghost,
+  categoryIcon,
+  timezone,
+  withoutDraft,
+  isTriageBusy,
+  pendingTriageVerdict,
+  onCardPayment,
+  onTriageVerdict,
+}: {
+  ghost: GhostRowItem
+  categoryIcon: string | undefined
+  timezone?: string | null
+  withoutDraft: boolean
+  isTriageBusy: boolean
+  pendingTriageVerdict: Pick<
+    ApplyTriageVerdictInput,
+    "emailId" | "action"
+  > | null
+  onCardPayment: (row: GhostRowItem) => void
+  onTriageVerdict: (
+    emailId: string,
+    action: ApplyTriageVerdictInput["action"]
+  ) => void
+}) {
+  const ghostTitle = formatGhostTitle(ghost)
+  const framingLine = formatGhostFramingLine(ghost, ghostTitle)
+  const formattedAmount = withoutDraft
+    ? null
+    : formatMinorCurrency(ghost.amount_minor, ghost.currency)
+  const statusLabel = ghost.isForeignCurrency
+    ? `Foreign (${ghost.currency}) · Not imported`
+    : "Not imported"
+
+  return (
+    <li>
+      <div className="flex flex-col gap-3 rounded-xl border border-dashed border-input bg-muted/35 p-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate font-semibold text-foreground">
+              {ghostTitle}
+            </span>
+            {ghost.category && (
+              <CategoryBadge category={ghost.category} icon={categoryIcon} />
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {formatGhostAccountLabel(ghost)}{" "}
+            {ghost.occurred_at_utc && (
+              <>· {formatUtcInTimezone(ghost.occurred_at_utc, timezone)} </>
+            )}
+            · {ghost.sender_email}
+          </p>
+          {framingLine && (
+            <p className="text-xs text-muted-foreground">{framingLine}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col gap-2 sm:items-end sm:text-right">
+          <div>
+            <span className="block font-semibold break-all tabular-nums">
+              {formattedAmount}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {statusLabel}
+            </span>
+          </div>
+          <SkippedRowActions
+            ghost={ghost}
+            withoutDraft={withoutDraft}
+            isTriageBusy={isTriageBusy}
+            pendingTriageVerdict={pendingTriageVerdict}
+            onCardPayment={onCardPayment}
+            onTriageVerdict={onTriageVerdict}
+          />
+        </div>
+      </div>
+    </li>
+  )
+}
+
+function SkippedTransactionsBody({
+  rows,
+  timezone,
+  isLoading,
+  errorMessage,
+  withoutDraft,
+  pendingTriageVerdict,
+  isUndoing,
+  categoryIconMap,
+  onCardPayment,
+  onTriageVerdict,
+  onRetry,
+}: {
+  rows: GhostRowItem[]
+  timezone?: string | null
+  isLoading: boolean
+  errorMessage: string | null
+  withoutDraft: boolean
+  pendingTriageVerdict: Pick<
+    ApplyTriageVerdictInput,
+    "emailId" | "action"
+  > | null
+  isUndoing: boolean
+  categoryIconMap: Map<string, string>
+  onCardPayment: (row: GhostRowItem) => void
+  onTriageVerdict: (
+    emailId: string,
+    action: ApplyTriageVerdictInput["action"]
+  ) => void
+  onRetry?: () => void
+}) {
+  if (isLoading) {
+    return (
+      <div className="space-y-3" role="status">
+        <span className="sr-only">Loading skipped emails</span>
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    )
+  }
+
+  if (errorMessage) {
+    return (
+      <TransactionListErrorAlert message={errorMessage} onRetry={onRetry} />
+    )
+  }
+
+  if (rows.length === 0) {
+    return (
+      <p
+        className="py-8 text-center text-sm text-muted-foreground"
+        role="status"
+      >
+        No skipped emails to review.
+      </p>
+    )
+  }
+
+  const isTriageBusy = pendingTriageVerdict !== null || isUndoing
+
+  return (
+    <ul className="space-y-2">
+      {rows.map((ghost) => (
+        <SkippedTransactionRow
+          key={ghost.email_id}
+          ghost={ghost}
+          categoryIcon={
+            ghost.category ? categoryIconMap.get(ghost.category) : undefined
+          }
+          timezone={timezone}
+          withoutDraft={withoutDraft}
+          isTriageBusy={isTriageBusy}
+          pendingTriageVerdict={pendingTriageVerdict}
+          onCardPayment={onCardPayment}
+          onTriageVerdict={onTriageVerdict}
+        />
+      ))}
+    </ul>
+  )
 }
 
 export function SkippedTransactionsList({
@@ -111,152 +355,19 @@ export function SkippedTransactionsList({
             <AlertDescription>{triageError}</AlertDescription>
           </Alert>
         )}
-        {isLoading ? (
-          <div className="space-y-3" role="status">
-            <span className="sr-only">Loading skipped emails</span>
-            <Skeleton className="h-16 w-full" />
-            <Skeleton className="h-16 w-full" />
-          </div>
-        ) : errorMessage ? (
-          <Alert variant="destructive">
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-              <span>{errorMessage}</span>
-              {onRetry && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={onRetry}
-                >
-                  Retry
-                </Button>
-              )}
-            </AlertDescription>
-          </Alert>
-        ) : rows.length === 0 ? (
-          <p
-            className="py-8 text-center text-sm text-muted-foreground"
-            role="status"
-          >
-            No skipped emails to review.
-          </p>
-        ) : (
-          <ul className="space-y-2">
-            {rows.map((ghost) => {
-              const ghostTitle =
-                ghost.merchant_raw?.trim() ||
-                ghost.subject.trim() ||
-                ghost.sender_email
-              const bodyCue = ghost.triage_body_cue.trim()
-              const subjectSubtitle = ghost.subject.trim()
-              const framingLine =
-                bodyCue ||
-                (subjectSubtitle && subjectSubtitle !== ghostTitle
-                  ? subjectSubtitle
-                  : "")
-              const formattedAmount = withoutDraft
-                ? null
-                : formatMinorCurrency(ghost.amount_minor, ghost.currency)
-              const isTriageBusy = pendingTriageVerdict !== null || isUndoing
-              const isPromoting =
-                pendingTriageVerdict?.emailId === ghost.email_id &&
-                pendingTriageVerdict.action === "promote"
-              const isIgnoring =
-                pendingTriageVerdict?.emailId === ghost.email_id &&
-                pendingTriageVerdict.action === "ignore"
-
-              return (
-                <li key={ghost.email_id}>
-                  <div className="flex flex-col gap-3 rounded-xl border border-dashed border-input bg-muted/35 p-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate font-semibold text-foreground">
-                          {ghostTitle}
-                        </span>
-                        {ghost.category && (
-                          <CategoryBadge
-                            category={ghost.category}
-                            icon={categoryIconMap.get(ghost.category)}
-                          />
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {ghost.account_name ??
-                          (ghost.payment_method_raw
-                            ? `Unassigned (${ghost.payment_method_raw})`
-                            : "Unassigned")}{" "}
-                        {ghost.occurred_at_utc && (
-                          <>
-                            ·{" "}
-                            {formatUtcInTimezone(
-                              ghost.occurred_at_utc,
-                              timezone
-                            )}{" "}
-                          </>
-                        )}
-                        · {ghost.sender_email}
-                      </p>
-                      {framingLine && (
-                        <p className="text-xs text-muted-foreground">
-                          {framingLine}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 flex-col gap-2 sm:items-end sm:text-right">
-                      <div>
-                        <span className="block font-semibold break-all tabular-nums">
-                          {formattedAmount}
-                        </span>
-                        <span className="block text-xs text-muted-foreground">
-                          {ghost.isForeignCurrency
-                            ? `Foreign (${ghost.currency}) · Not imported`
-                            : "Not imported"}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          disabled={isTriageBusy}
-                          onClick={() => onCardPayment(ghost)}
-                        >
-                          Mark as card payment
-                        </Button>
-                        {!withoutDraft && (
-                          <>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="default"
-                              disabled={isTriageBusy}
-                              onClick={() =>
-                                onTriageVerdict(ghost.email_id, "promote")
-                              }
-                            >
-                              {isPromoting ? "Adding..." : "Add to ledger"}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="outline"
-                              disabled={isTriageBusy}
-                              onClick={() =>
-                                onTriageVerdict(ghost.email_id, "ignore")
-                              }
-                            >
-                              {isIgnoring ? "Ignoring..." : "Always ignore"}
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
+        <SkippedTransactionsBody
+          rows={rows}
+          timezone={timezone}
+          isLoading={isLoading}
+          errorMessage={errorMessage}
+          withoutDraft={withoutDraft}
+          pendingTriageVerdict={pendingTriageVerdict}
+          isUndoing={isUndoing}
+          categoryIconMap={categoryIconMap}
+          onCardPayment={onCardPayment}
+          onTriageVerdict={onTriageVerdict}
+          onRetry={onRetry}
+        />
       </CardContent>
 
       {totalPages > 1 && (

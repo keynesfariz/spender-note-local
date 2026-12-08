@@ -74,45 +74,141 @@ function createInitialFormState(
   }
 }
 
-export function AddTransactionDialog({
-  open,
-  onOpenChange,
+function buildManualTransactionPayload(
+  form: AddTransactionFormState,
+  entryCurrency: string,
+  timezone: string | null | undefined
+) {
+  const amountMinor = parseDecimalToMinorClient(form.amount, entryCurrency)
+  const occurredAtUtc = dateTimeInputToUtcIso(form.date, form.time, timezone)
+  const trimmedRemark = form.remark.trim()
+  if (form.kind !== "income" && !trimmedRemark) {
+    throw new Error("Remark is required.")
+  }
+  return {
+    kind: form.kind,
+    amount_minor: amountMinor,
+    occurred_at_utc: occurredAtUtc,
+    remark: trimmedRemark || "Income",
+    category: form.category,
+    tag_ids: form.selectedTagIds,
+    account_id: form.accountId !== UNASSIGNED_ACCOUNT ? form.accountId : null,
+    note: form.note.trim() || null,
+  }
+}
+
+function TransactionKindField({
+  formId,
+  kind,
+  accountError,
+  onKindChange,
+}: {
+  formId: string
+  kind: "expense" | "income"
+  accountError: string | null
+  onKindChange: (kind: "expense" | "income") => void
+}) {
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor={`${formId}-kind`}>Transaction type</FieldLabel>
+        <Select
+          items={TRANSACTION_TYPE_OPTIONS}
+          value={kind}
+          onValueChange={(value) => {
+            if (value) onKindChange(value)
+          }}
+        >
+          <SelectTrigger id={`${formId}-kind`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {TRANSACTION_TYPE_OPTIONS.map(({ value, label }) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      {accountError && (
+        <Alert variant="destructive">
+          <AlertDescription>{accountError}</AlertDescription>
+        </Alert>
+      )}
+    </>
+  )
+}
+
+function resolveNextSelectedTags(
+  prev: string[],
+  next: string[] | ((current: string[]) => string[])
+): string[] {
+  return typeof next === "function" ? next(prev) : next
+}
+
+function deriveIncomeEntryState({
+  isIncome,
+  accountId,
   accounts,
+  defaultCurrency,
+  isError,
+  error,
+}: {
+  isIncome: boolean
+  accountId: string
+  accounts: { id: string; currency: string }[] | undefined
+  defaultCurrency: string
+  isError: boolean
+  error: Error | null
+}) {
+  if (!isIncome) {
+    return {
+      entryCurrency: defaultCurrency,
+      missingReceivingAccount: false,
+      accountError: null,
+    }
+  }
+  const receivingAccount = accounts?.find((account) => account.id === accountId)
+  return {
+    entryCurrency: receivingAccount?.currency ?? defaultCurrency,
+    missingReceivingAccount: !receivingAccount,
+    accountError: isError ? (error?.message ?? "Failed to load accounts.") : null,
+  }
+}
+
+function useAddTransactionForm({
+  open,
   currency,
   timezone,
+  onOpenChange,
 }: {
   open: boolean
-  onOpenChange: (open: boolean) => void
-  accounts: AccountOption[]
   currency: string
   timezone: string | null | undefined
+  onOpenChange: (open: boolean) => void
 }) {
   const queryClient = useQueryClient()
-  const formId = useId()
-  const catListQuery = useQuery({ ...categoriesQuery(), enabled: open })
-  const tagListQuery = useQuery({ ...tagsQuery(), enabled: open })
-
   const [form, setForm] = useState<AddTransactionFormState>(() =>
     createInitialFormState()
   )
   const patchForm = (patch: Partial<AddTransactionFormState>) =>
     setForm((prev) => ({ ...prev, ...patch }))
-  const resetForm = (nextTimezone: string | null | undefined) =>
-    setForm(createInitialFormState(nextTimezone))
 
+  const isIncome = form.kind === "income"
   const accountQuery = useQuery({
     ...accountsQuery(),
-    enabled: open && form.kind === "income",
+    enabled: open && isIncome,
   })
 
   const [previous, setPrevious] = useState({ open: false, timezone })
   if (previous.open !== open || previous.timezone !== timezone) {
     setPrevious({ open, timezone })
-    if (open) {
-      resetForm(timezone)
-    } else {
-      patchForm({ tagCreatePending: false })
-    }
+    setForm((prev) =>
+      open
+        ? createInitialFormState(timezone)
+        : { ...prev, tagCreatePending: false }
+    )
   }
 
   const addMutation = useMutation({
@@ -129,42 +225,35 @@ export function AddTransactionDialog({
     },
   })
 
-  const receivingAccount = accountQuery.data?.find(
-    (account) => account.id === form.accountId
-  )
-  const entryCurrency =
-    form.kind === "income" ? (receivingAccount?.currency ?? currency) : currency
+  const { entryCurrency, missingReceivingAccount, accountError } =
+    deriveIncomeEntryState({
+      isIncome,
+      accountId: form.accountId,
+      accounts: accountQuery.data,
+      defaultCurrency: currency,
+      isError: accountQuery.isError,
+      error: accountQuery.error,
+    })
+
   const submitDisabled =
-    addMutation.isPending ||
-    form.tagCreatePending ||
-    (form.kind === "income" && !receivingAccount)
+    addMutation.isPending || form.tagCreatePending || missingReceivingAccount
+
+  const updateSelectedTags = (
+    next: string[] | ((prev: string[]) => string[])
+  ) =>
+    setForm((prev) => ({
+      ...prev,
+      selectedTagIds: resolveNextSelectedTags(prev.selectedTagIds, next),
+    }))
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!open || submitDisabled) return
     patchForm({ formError: null })
     try {
-      const amountMinor = parseDecimalToMinorClient(form.amount, entryCurrency)
-      const occurredAtUtc = dateTimeInputToUtcIso(
-        form.date,
-        form.time,
-        timezone
+      addMutation.mutate(
+        buildManualTransactionPayload(form, entryCurrency, timezone)
       )
-      const trimmedRemark = form.remark.trim()
-      if (form.kind !== "income" && !trimmedRemark) {
-        throw new Error("Remark is required.")
-      }
-      addMutation.mutate({
-        kind: form.kind,
-        amount_minor: amountMinor,
-        occurred_at_utc: occurredAtUtc,
-        remark: trimmedRemark || "Income",
-        category: form.category,
-        tag_ids: form.selectedTagIds,
-        account_id:
-          form.accountId !== UNASSIGNED_ACCOUNT ? form.accountId : null,
-        note: form.note.trim() || null,
-      })
     } catch (err) {
       patchForm({
         tab: "details",
@@ -172,6 +261,58 @@ export function AddTransactionDialog({
       })
     }
   }
+
+  return {
+    form,
+    isIncome,
+    entryCurrency,
+    submitDisabled,
+    accountError,
+    isPending: addMutation.isPending,
+    patchForm,
+    updateSelectedTags,
+    handleSubmit,
+  }
+}
+
+export function AddTransactionDialog({
+  open,
+  onOpenChange,
+  accounts,
+  currency,
+  timezone,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  accounts: AccountOption[]
+  currency: string
+  timezone: string | null | undefined
+}) {
+  const formId = useId()
+  const catListQuery = useQuery({ ...categoriesQuery(), enabled: open })
+  const tagListQuery = useQuery({ ...tagsQuery(), enabled: open })
+  const {
+    form,
+    isIncome,
+    entryCurrency,
+    submitDisabled,
+    accountError,
+    isPending,
+    patchForm,
+    updateSelectedTags,
+    handleSubmit,
+  } = useAddTransactionForm({ open, currency, timezone, onOpenChange })
+
+  const tagPicker = open
+    ? {
+        tags: tagListQuery.data ?? [],
+        selectedTagIds: form.selectedTagIds,
+        onChange: updateSelectedTags,
+        onCreatePendingChange: (tagCreatePending: boolean) =>
+          patchForm({ tagCreatePending }),
+        disabled: isPending,
+      }
+    : undefined
 
   return (
     <CreateFormDrawer
@@ -187,7 +328,7 @@ export function AddTransactionDialog({
           flushSync(() => patchForm({ tab: "details" }))
         }
       }}
-      submitLabel={addMutation.isPending ? "Adding..." : "Add transaction"}
+      submitLabel={isPending ? "Adding..." : "Add transaction"}
       submitDisabled={submitDisabled}
     >
       {form.formError && (
@@ -205,36 +346,12 @@ export function AddTransactionDialog({
         }}
         details={
           <div className="space-y-4">
-            <Field>
-              <FieldLabel htmlFor={`${formId}-kind`}>
-                Transaction type
-              </FieldLabel>
-              <Select
-                items={TRANSACTION_TYPE_OPTIONS}
-                value={form.kind}
-                onValueChange={(value) => {
-                  if (value) patchForm({ kind: value })
-                }}
-              >
-                <SelectTrigger id={`${formId}-kind`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TRANSACTION_TYPE_OPTIONS.map(({ value, label }) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            {form.kind === "income" && accountQuery.isError && (
-              <Alert variant="destructive">
-                <AlertDescription>
-                  {accountQuery.error.message}
-                </AlertDescription>
-              </Alert>
-            )}
+            <TransactionKindField
+              formId={formId}
+              kind={form.kind}
+              accountError={accountError}
+              onKindChange={(kind) => patchForm({ kind })}
+            />
             <TransactionFormFields
               values={{
                 remark: form.remark,
@@ -247,23 +364,7 @@ export function AddTransactionDialog({
               options={{
                 categories: catListQuery.data,
                 accounts,
-                tagPicker: open
-                  ? {
-                      tags: tagListQuery.data ?? [],
-                      selectedTagIds: form.selectedTagIds,
-                      onChange: (next) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          selectedTagIds:
-                            typeof next === "function"
-                              ? next(prev.selectedTagIds)
-                              : next,
-                        })),
-                      onCreatePendingChange: (tagCreatePending) =>
-                        patchForm({ tagCreatePending }),
-                      disabled: addMutation.isPending,
-                    }
-                  : undefined,
+                tagPicker,
                 tagPickerKey: String(timezone),
               }}
               handlers={{
@@ -275,9 +376,8 @@ export function AddTransactionDialog({
                 onTimeChange: (time) => patchForm({ time }),
               }}
               meta={{
-                remarkRequired: form.kind === "expense",
-                remarkPlaceholder:
-                  form.kind === "income" ? "Optional" : "Coffee Shop",
+                remarkRequired: !isIncome,
+                remarkPlaceholder: isIncome ? "Optional" : "Coffee Shop",
                 currency: entryCurrency,
                 amountInputProps: {
                   onBlur: () =>
@@ -285,7 +385,7 @@ export function AddTransactionDialog({
                   className: "tabular-nums",
                   placeholder: "0.00",
                 },
-                receivingAccount: form.kind === "income",
+                receivingAccount: isIncome,
                 dateLabel: "Occurred date and time",
               }}
             />

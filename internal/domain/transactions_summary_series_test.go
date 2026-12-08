@@ -176,3 +176,99 @@ func TestMonthlySummary_EmptyMonthZeroFillsSeries(t *testing.T) {
 		}
 	}
 }
+
+func TestMonthlySummary_DailyAverages(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	jakarta, err := LoadTimezone("Asia/Jakarta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localAt := func(year int, month time.Month, day, hour, min, sec int) string {
+		return time.Date(year, month, day, hour, min, sec, 0, jakarta).UTC().Format(time.RFC3339)
+	}
+
+	food, salary := "Coffee", "Bonus"
+	for _, name := range []string{food, salary} {
+		if _, err := CreateCategory(gdb, CreateCategoryInput{Name: name, Icon: "Tag"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	acct := seedTestAccount(t, gdb, "wallet", "Wallet", "IDR")
+	create := func(kind string, amount int64, at, category string) {
+		t.Helper()
+		cat := category
+		if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+			Kind: kind, AmountMinor: amount, OccurredAtUtc: at, Remark: "x", Category: &cat, AccountID: &acct,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	create("expense", 700, localAt(2026, time.December, 1, 9, 0, 0), food)
+	create("expense", 1400, localAt(2026, time.December, 5, 12, 0, 0), food)
+	create("expense", 9999, localAt(2026, time.December, 8, 10, 0, 0), food)
+	create("income", 3500, localAt(2026, time.December, 2, 10, 0, 0), salary)
+	create("expense", 3000, localAt(2026, time.November, 15, 10, 0, 0), food)
+
+	nowDec8 := time.Date(2026, time.December, 8, 15, 0, 0, 0, jakarta)
+
+	t.Run("mid-month current cycle", func(t *testing.T) {
+		cur, err := getFilteredMonthlySpendingSummaryAt(gdb, "2026-12", "", "", nowDec8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cur.SettledDays != 7 {
+			t.Fatalf("cur.SettledDays = %d, want 7", cur.SettledDays)
+		}
+		if cur.DailyAvgExpenseMinor == nil || *cur.DailyAvgExpenseMinor != 300 {
+			t.Fatalf("cur.DailyAvgExpenseMinor = %v, want 300", cur.DailyAvgExpenseMinor)
+		}
+		if cur.DailyAvgNetMinor == nil || *cur.DailyAvgNetMinor != -200 {
+			t.Fatalf("cur.DailyAvgNetMinor = %v, want -200", cur.DailyAvgNetMinor)
+		}
+	})
+
+	t.Run("active category filter", func(t *testing.T) {
+		filtered, err := getFilteredMonthlySpendingSummaryAt(gdb, "2026-12", food, "", nowDec8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filtered.SettledDays != 7 || filtered.DailyAvgExpenseMinor == nil || *filtered.DailyAvgExpenseMinor != 300 {
+			t.Fatalf("filtered expense avg = %v (settled=%d), want 300 (7)", filtered.DailyAvgExpenseMinor, filtered.SettledDays)
+		}
+		if filtered.DailyAvgNetMinor == nil || *filtered.DailyAvgNetMinor != 300 {
+			t.Fatalf("filtered net avg = %v, want 300", filtered.DailyAvgNetMinor)
+		}
+	})
+
+	t.Run("day 1 of current cycle", func(t *testing.T) {
+		nowDec1 := time.Date(2026, time.December, 1, 18, 0, 0, 0, jakarta)
+		day1, err := getFilteredMonthlySpendingSummaryAt(gdb, "2026-12", "", "", nowDec1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if day1.SettledDays != 0 || day1.DailyAvgExpenseMinor != nil || day1.DailyAvgNetMinor != nil {
+			t.Fatalf("day1 = settled:%d exp:%v net:%v, want 0/nil/nil", day1.SettledDays, day1.DailyAvgExpenseMinor, day1.DailyAvgNetMinor)
+		}
+	})
+
+	t.Run("past cycle", func(t *testing.T) {
+		past, err := getFilteredMonthlySpendingSummaryAt(gdb, "2026-11", "", "", nowDec8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if past.SettledDays != 30 || past.DailyAvgExpenseMinor == nil || *past.DailyAvgExpenseMinor != 100 || past.DailyAvgNetMinor == nil || *past.DailyAvgNetMinor != 100 {
+			t.Fatalf("past = settled:%d exp:%v net:%v, want 30/100/100", past.SettledDays, past.DailyAvgExpenseMinor, past.DailyAvgNetMinor)
+		}
+	})
+
+	t.Run("future cycle", func(t *testing.T) {
+		future, err := getFilteredMonthlySpendingSummaryAt(gdb, "2027-01", "", "", nowDec8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if future.SettledDays != 0 || future.DailyAvgExpenseMinor != nil || future.DailyAvgNetMinor != nil {
+			t.Fatalf("future = settled:%d exp:%v net:%v, want 0/nil/nil", future.SettledDays, future.DailyAvgExpenseMinor, future.DailyAvgNetMinor)
+		}
+	})
+}

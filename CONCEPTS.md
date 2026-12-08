@@ -20,6 +20,10 @@ Live balances are computed from the latest anchor on or before the target timest
 
 The calendar month used for personal spending on the dashboard, from the first through the last day in the app's configured timezone. Credit cards can have separate billing cycles.
 
+### Settled day
+
+A calendar day in the app's configured timezone strictly before today (up until yesterday).
+
 ### Net spending
 
 Expenses minus income within the selected Spending cycle and any active category or Tag filters. Transfers and credit card payments are excluded.

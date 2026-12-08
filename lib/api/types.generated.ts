@@ -204,6 +204,9 @@ export interface MonthlySpendingSummary {
   byAccount: SpendingGroupRow[]
   dailySeries: DailySpendingPoint[]
   monthlyTrend: MonthlyTrendPoint[]
+  settledDays: number
+  dailyAvgExpenseMinor: number | null
+  dailyAvgNetMinor: number | null
 }
 
 export interface CategorySummary {

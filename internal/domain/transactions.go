@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -68,6 +69,9 @@ type MonthlySpendingSummary struct {
 	ByAccount               []SpendingGroupRow   `json:"byAccount"`
 	DailySeries             []DailySpendingPoint `json:"dailySeries"`
 	MonthlyTrend            []MonthlyTrendPoint  `json:"monthlyTrend"`
+	SettledDays             int                  `json:"settledDays"`
+	DailyAvgExpenseMinor    *int64               `json:"dailyAvgExpenseMinor"`
+	DailyAvgNetMinor        *int64               `json:"dailyAvgNetMinor"`
 }
 
 type TransactionTagItem struct {
@@ -421,7 +425,41 @@ func sortSpendingGroups(m map[string]*SpendingGroupRow) []SpendingGroupRow {
 	return res
 }
 
+func computeDailyAverages(month string, daily []DailySpendingPoint, loc *time.Location, now time.Time) (int, *int64, *int64) {
+	nowLocal := now.In(loc)
+	currentMonth := nowLocal.Format("2006-01")
+
+	var settledDays int
+	switch {
+	case month > currentMonth:
+		return 0, nil, nil
+	case month < currentMonth:
+		settledDays = len(daily)
+	default:
+		settledDays = nowLocal.Day() - 1
+		if settledDays > len(daily) {
+			settledDays = len(daily)
+		}
+	}
+	if settledDays <= 0 {
+		return 0, nil, nil
+	}
+
+	var expenseSum, netSum int64
+	for i := 0; i < settledDays; i++ {
+		expenseSum += daily[i].ExpenseMinor
+		netSum += daily[i].NetMinor
+	}
+	avgExpense := int64(math.Round(float64(expenseSum) / float64(settledDays)))
+	avgNet := int64(math.Round(float64(netSum) / float64(settledDays)))
+	return settledDays, &avgExpense, &avgNet
+}
+
 func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag string) (*MonthlySpendingSummary, error) {
+	return getFilteredMonthlySpendingSummaryAt(gdb, monthParam, category, tag, time.Now())
+}
+
+func getFilteredMonthlySpendingSummaryAt(gdb *gorm.DB, monthParam, category, tag string, now time.Time) (*MonthlySpendingSummary, error) {
 	tzPtr, curPtr, err := getLocaleConfig(gdb)
 	if err != nil {
 		return nil, err
@@ -441,13 +479,13 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 	tz := *tzPtr
 	currency := *curPtr
 
-	month := strings.TrimSpace(monthParam)
-	if month == "" {
-		month = GetCurrentMonthInTimezone(tz)
-	}
 	loc, err := LoadTimezone(tz)
 	if err != nil {
 		return nil, err
+	}
+	month := strings.TrimSpace(monthParam)
+	if month == "" {
+		month = now.In(loc).Format("2006-01")
 	}
 	window, err := buildSpendingWindow(month, loc)
 	if err != nil {
@@ -475,6 +513,7 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 
 	startUtc := window.startUtc
 	endUtc := window.endUtc
+	settledDays, dailyAvgExpense, dailyAvgNet := computeDailyAverages(month, agg.daily, loc, now)
 	return &MonthlySpendingSummary{
 		Configured:              true,
 		Month:                   &month,
@@ -494,6 +533,9 @@ func GetFilteredMonthlySpendingSummary(gdb *gorm.DB, monthParam, category, tag s
 		ByAccount:               sortSpendingGroups(agg.acctMap),
 		DailySeries:             agg.daily,
 		MonthlyTrend:            agg.trend,
+		SettledDays:             settledDays,
+		DailyAvgExpenseMinor:    dailyAvgExpense,
+		DailyAvgNetMinor:        dailyAvgNet,
 	}, nil
 }
 

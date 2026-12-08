@@ -4,6 +4,7 @@ import { type useQuery } from "@tanstack/react-query"
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 
 import { BreakdownPanels } from "@/components/dashboard/breakdown-panels"
+import { DailyAverageStrip } from "@/components/dashboard/daily-average-strip"
 import { DashboardCharts } from "@/components/dashboard/dashboard-charts"
 import { MonthlySummary } from "@/components/dashboard/monthly-summary"
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
@@ -319,6 +320,10 @@ export function DashboardBody({
       <MonthlySummary
         summary={summaryQuery.data}
         transactionsHref={transactionsHref}
+        activeFilterLabels={activeFilterLabels}
+      />
+      <DailyAverageStrip
+        summary={summaryQuery.data}
         activeFilterLabels={activeFilterLabels}
       />
       <DashboardCharts summary={summaryQuery.data} />

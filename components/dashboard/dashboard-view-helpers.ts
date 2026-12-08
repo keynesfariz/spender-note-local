@@ -135,3 +135,32 @@ export function resolveSummaryMeta(
     isConfigured: Boolean(summaryData?.configured),
   }
 }
+
+const SHORT_MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const
+
+export function getShortMonthName(
+  yearMonth: string | null
+): string | undefined {
+  if (!yearMonth) return undefined
+  const monthNum = Number(yearMonth.slice(5, 7))
+  return SHORT_MONTH_NAMES[monthNum - 1]
+}
+
+export function formatFilterSuffix(activeFilterLabels?: string[]): string {
+  return activeFilterLabels && activeFilterLabels.length > 0
+    ? ` · ${activeFilterLabels.join(" · ")}`
+    : ""
+}

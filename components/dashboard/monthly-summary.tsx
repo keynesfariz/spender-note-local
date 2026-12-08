@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import type { MonthlySpendingSummary } from "@/lib/api/types.generated"
 import { formatMinorCurrency, formatYearMonthLabel } from "@/lib/format"
+import { formatFilterSuffix } from "./dashboard-view-helpers"
 
 export function MonthlySummary({
   summary,
@@ -18,10 +19,7 @@ export function MonthlySummary({
 }) {
   const currency = summary.currency ?? "USD"
   const monthLabel = formatYearMonthLabel(summary.month)
-  const filterSuffix =
-    activeFilterLabels && activeFilterLabels.length > 0
-      ? ` · ${activeFilterLabels.join(" · ")}`
-      : ""
+  const filterSuffix = formatFilterSuffix(activeFilterLabels)
 
   return (
     <Card className="monthly-summary ring-foreground/15">

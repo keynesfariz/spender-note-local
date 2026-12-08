@@ -1,7 +1,7 @@
 "use client"
 
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import type { AssistantToolArtifact } from "@/lib/api/assistant"
 
 export function ToolPreviewCard({ artifact }: { artifact: AssistantToolArtifact }) {
@@ -28,13 +28,14 @@ export function ToolPreviewCard({ artifact }: { artifact: AssistantToolArtifact 
         </div>
       ) : null}
       {artifact.deepLink && (
-        <Button
-          variant="outline"
-          size="sm"
-          render={<a href={artifact.deepLink} target="_blank" rel="noopener noreferrer" />}
+        <a
+          href={artifact.deepLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
         >
           Open in Transactions
-        </Button>
+        </a>
       )}
     </div>
   )

@@ -31,7 +31,8 @@
     ]
   },
   "health": {
-    "maxFileLines": 500
+    "maxFileLines": 500,
+    "ignore": ["components/ui/**"]
   },
   "baselines": {
     "deadCode": "fallow-baselines/dead-code.json",

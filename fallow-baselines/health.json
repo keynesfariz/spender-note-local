@@ -83,8 +83,11 @@
         "count": 1
       }
     },
-    "components/dashboard/breakdown-panels.tsx": {
-      "crap_high": {
+    "components/dashboard/daily-average-strip.test.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
         "count": 1
       }
     },
@@ -93,18 +96,13 @@
         "count": 1
       }
     },
-    "components/dashboard/dashboard-view-helpers.ts": {
-      "crap_moderate": {
-        "count": 3
-      }
-    },
     "components/dashboard/dashboard-view-sections.tsx": {
       "crap_moderate": {
         "count": 2
       }
     },
     "components/dashboard/monthly-summary.tsx": {
-      "crap_high": {
+      "crap_moderate": {
         "count": 1
       }
     },
@@ -122,11 +120,6 @@
       },
       "crap_moderate": {
         "count": 1
-      }
-    },
-    "components/import/import-preview-helpers.ts": {
-      "crap_moderate": {
-        "count": 2
       }
     },
     "components/import/import-preview-row.tsx": {
@@ -383,14 +376,6 @@
         "count": 1
       }
     },
-    "components/transfer/transfer-draft.ts": {
-      "crap_high": {
-        "count": 3
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
     "components/transfer/transfer-fields.tsx": {
       "crap_high": {
         "count": 1
@@ -412,34 +397,6 @@
         "count": 1
       },
       "crap_moderate": {
-        "count": 2
-      }
-    },
-    "components/ui/calendar.tsx": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "components/ui/chart.tsx": {
-      "crap_high": {
-        "count": 3
-      },
-      "crap_moderate": {
-        "count": 5
-      }
-    },
-    "components/ui/drawer.tsx": {
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "components/ui/field.tsx": {
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "components/ui/toast.tsx": {
-      "crap_high": {
         "count": 2
       }
     },
@@ -480,27 +437,9 @@
         "count": 1
       }
     },
-    "lib/account-form.ts": {
-      "crap_high": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 3
-      }
-    },
-    "lib/api/client.ts": {
-      "crap_high": {
-        "count": 1
-      }
-    },
     "lib/api/tags.ts": {
       "crap_moderate": {
         "count": 1
-      }
-    },
-    "lib/api/transactions.ts": {
-      "crap_moderate": {
-        "count": 3
       }
     },
     "lib/api/triage.ts": {
@@ -510,95 +449,27 @@
       "crap_moderate": {
         "count": 1
       }
-    },
-    "lib/errors.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "lib/format.ts": {
-      "crap_high": {
-        "count": 4
-      },
-      "crap_moderate": {
-        "count": 5
-      }
-    },
-    "lib/manual-import.ts": {
-      "crap_high": {
-        "count": 4
-      },
-      "crap_moderate": {
-        "count": 3
-      }
-    },
-    "lib/transaction-draft-combine.ts": {
-      "crap_moderate": {
-        "count": 2
-      }
-    },
-    "lib/transaction-draft-magic.ts": {
-      "crap_moderate": {
-        "count": 3
-      }
-    },
-    "lib/transaction-draft.ts": {
-      "crap_moderate": {
-        "count": 3
-      }
-    },
-    "lib/transaction-ledger.ts": {
-      "crap_high": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "lib/transaction-list.ts": {
-      "crap_moderate": {
-        "count": 2
-      }
-    },
-    "lib/transaction-merge.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "stores/manual-import-store.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
     }
   },
   "runtime_coverage_findings": [],
   "target_keys": [
-    "components/ui/collapsible.tsx:dead code",
-    "components/ui/button-group.tsx:dead code",
     "components/settings/gmail-senders-tab.tsx:hidden coupling",
     "components/date-picker.tsx:hidden coupling",
-    "components/ui/toast.tsx:dead code",
-    "components/ui/select.tsx:dead code",
     "components/app-shell.tsx:hidden coupling",
-    "components/ui/field.tsx:dead code",
+    "components/transactions/transactions-view.tsx:hidden coupling",
     "components/accounts/account-form-dialog.tsx:hidden coupling",
     "components/transactions/transaction-list.tsx:hidden coupling",
-    "components/transactions/transactions-view.tsx:hidden coupling",
-    "components/accounts/accounts-view.tsx:hidden coupling",
-    "components/accounts/merge-account-dialog.tsx:hidden coupling",
-    "components/transactions/transaction-form.tsx:hidden coupling",
-    "components/settings/llm-settings-tab.tsx:hidden coupling",
     "components/transactions/manual-merge-dialog.tsx:hidden coupling",
+    "components/accounts/accounts-view.tsx:hidden coupling",
+    "components/settings/llm-settings-tab.tsx:hidden coupling",
+    "components/transactions/transaction-form.tsx:hidden coupling",
+    "components/accounts/merge-account-dialog.tsx:hidden coupling",
+    "lib/errors.ts:high impact",
     "components/transactions/transaction-list-filters.tsx:hidden coupling",
-    "components/ui/dropdown-menu.tsx:dead code",
     "components/transactions/skipped-transactions-list.tsx:hidden coupling",
-    "components/transactions/transaction-inspector-form.tsx:hidden coupling",
     "components/accounts/reconcile-account-dialog.tsx:hidden coupling",
-    "components/accounts/account-card.tsx:hidden coupling",
-    "components/ui/dialog.tsx:hidden coupling",
-    "components/ui/popover.tsx:dead code",
-    "components/ui/checkbox.tsx:hidden coupling",
-    "components/ui/calendar.tsx:hidden coupling"
+    "components/transactions/transaction-inspector-form.tsx:hidden coupling",
+    "components/accounts/account-card.tsx:hidden coupling"
   ],
   "file_lines_categories": true
 }

@@ -7,7 +7,7 @@ import { defineConfig, globalIgnores } from "eslint/config"
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  ...eslintConfigPrettier,
+  eslintConfigPrettier,
   {
     files: ["**/*.{ts,tsx}"],
     plugins: { "better-tailwindcss": betterTailwindcss },

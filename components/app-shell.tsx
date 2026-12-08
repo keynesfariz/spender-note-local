@@ -36,6 +36,7 @@ import type { SyncStatusView } from "@/lib/api/types.generated"
 
 const NAV_ITEMS = [
   { href: "/transactions", label: "Transactions" },
+  { href: "/assistant", label: "Assistant" },
   { href: "/accounts", label: "Accounts" },
   { href: "/categories", label: "Categories & Tags" },
   { href: "/settings", label: "Settings" },
@@ -52,6 +53,12 @@ const ROUTE_PREFETCHERS: Record<string, (queryClient: QueryClient) => void> = {
     void queryClient
       .query(transactionsQuery(DEFAULT_LEDGER_PARAMS))
       .catch(noop)
+  },
+  "/assistant": (queryClient) => {
+    void queryClient.query({
+      queryKey: ["assistant", "threads"],
+      queryFn: async () => fetch("/api/assistant/threads").then((res) => res.json()),
+    }).catch(noop)
   },
   "/import": (queryClient) => {
     void queryClient.query(localeQuery()).catch(noop)

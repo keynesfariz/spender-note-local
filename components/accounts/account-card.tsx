@@ -16,18 +16,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { type AccountSummary } from "@/lib/api/types.generated"
+import {
+  type AccountSummary,
+  type AccountType,
+} from "@/lib/api/types.generated"
 import {
   formatMinorCurrency,
   formatSignedMinor,
   formatUtcInTimezone,
 } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import {
-  preloadAccountFormDialog,
-  preloadMergeAccountDialog,
-  preloadReconcileAccountDialog,
-} from "./preload-account-dialogs"
 import {
   ArrowUpRightIcon,
   CreditCardIcon,
@@ -47,6 +45,243 @@ import {
   AccountReconciliationHistory,
 } from "./account-billing-drawer"
 import { ACCOUNT_TYPE_LABELS } from "./account-type-labels"
+import {
+  preloadAccountFormDialog,
+  preloadMergeAccountDialog,
+  preloadReconcileAccountDialog,
+} from "./preload-account-dialogs"
+
+const ACCOUNT_TYPE_ICON: Record<AccountType, typeof CreditCardIcon> = {
+  credit_card: CreditCardIcon,
+  debit_card: LandmarkIcon,
+  digital_wallet: WalletIcon,
+}
+
+const ACCOUNT_TYPE_BADGE_CLASS: Record<AccountType, string> = {
+  credit_card: "bg-credit text-credit-foreground",
+  debit_card: "bg-wallet text-wallet-foreground",
+  digital_wallet: "bg-wallet text-wallet-foreground",
+}
+
+function pluralizeTransaction(count: number) {
+  return count === 1 ? "transaction" : "transactions"
+}
+
+function AccountCardBadges({ account }: { account: AccountSummary }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
+      {account.status === "provisional" && (
+        <Badge variant="outline">Provisional</Badge>
+      )}
+      {account.uncounted_foreign_count > 0 && (
+        <Badge variant="outline">
+          {account.uncounted_foreign_count} foreign{" "}
+          {pluralizeTransaction(account.uncounted_foreign_count)} excluded
+        </Badge>
+      )}
+      {account.future_transaction_count > 0 && (
+        <Badge variant="destructive">
+          {account.future_transaction_count} future-dated{" "}
+          {pluralizeTransaction(account.future_transaction_count)} excluded
+        </Badge>
+      )}
+    </div>
+  )
+}
+
+function AccountCardBalance({
+  account,
+  timezone,
+}: {
+  account: AccountSummary
+  timezone: string | null | undefined
+}) {
+  const hasKnownBalance = account.computed_balance_minor !== null
+  const balanceLabel =
+    account.type === "credit_card" ? "Balance owed" : "Available balance"
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-y py-3.5">
+      <div>
+        {hasKnownBalance ? (
+          <>
+            <p className="text-xs tracking-wide text-muted-foreground uppercase">
+              {balanceLabel}
+            </p>
+            <p className="font-heading text-2xl leading-tight font-semibold tracking-tight tabular-nums">
+              {formatMinorCurrency(
+                account.computed_balance_minor!,
+                account.currency
+              )}
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-xs tracking-wide text-muted-foreground uppercase">
+              Net flow (balance unknown)
+            </p>
+            <p className="font-heading text-xl leading-tight font-medium tracking-tight text-muted-foreground tabular-nums">
+              {formatSignedMinor(account.net_flow_minor, account.currency)}
+            </p>
+          </>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Drawer swipeDirection="right">
+          <DrawerTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-h-10 text-muted-foreground sm:min-h-8"
+              />
+            }
+            aria-label={`Reconciliation history for ${account.name}`}
+          >
+            <HistoryIcon className="size-3.5" aria-hidden="true" />
+            <span>History</span>
+          </DrawerTrigger>
+          <DetailDrawerContent
+            title="Reconciliation history"
+            description={account.name}
+          >
+            <AccountReconciliationHistory
+              accountId={account.id}
+              timezone={timezone}
+            />
+          </DetailDrawerContent>
+        </Drawer>
+        {account.billing_cycle && (
+          <AccountBillingDrawer
+            account={account}
+            cycle={account.billing_cycle}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+function AccountCardActions({
+  account,
+  confirming,
+  onConfirm,
+  onEdit,
+  onReconcile,
+  onMerge,
+  onDelete,
+}: {
+  account: AccountSummary
+  confirming: boolean
+  onConfirm: (id: string) => void
+  onEdit: (account: AccountSummary, trigger: HTMLButtonElement | null) => void
+  onReconcile: (account: AccountSummary) => void
+  onMerge: (account: AccountSummary) => void
+  onDelete: (account: AccountSummary) => void
+}) {
+  const moreButtonRef = useRef<HTMLButtonElement | null>(null)
+  const isProvisional = account.status === "provisional"
+  const reconcileLabel =
+    account.computed_balance_minor === null ? "Set balance" : "Reconcile"
+
+  return (
+    <CardFooter className="mt-auto flex flex-wrap items-center gap-2 bg-transparent pt-1 pb-4.5">
+      {isProvisional ? (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            className="min-h-10 sm:min-h-8"
+            disabled={confirming}
+            onClick={() => onConfirm(account.id)}
+          >
+            {confirming ? "Confirming..." : "Confirm"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-10 sm:min-h-8"
+            onPointerEnter={preloadMergeAccountDialog}
+            onFocus={preloadMergeAccountDialog}
+            onClick={() => onMerge(account)}
+          >
+            Merge into...
+          </Button>
+        </>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-h-10 sm:min-h-8"
+          onPointerEnter={preloadReconcileAccountDialog}
+          onFocus={preloadReconcileAccountDialog}
+          onClick={() => onReconcile(account)}
+        >
+          {reconcileLabel}
+        </Button>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              ref={moreButtonRef}
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="ml-auto min-h-10 min-w-10 sm:min-h-8 sm:min-w-8"
+              aria-label={`More actions for ${account.name}`}
+            />
+          }
+        >
+          <MoreHorizontalIcon className="size-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {isProvisional && (
+            <DropdownMenuItem
+              onPointerEnter={preloadReconcileAccountDialog}
+              onClick={() => onReconcile(account)}
+            >
+              <ScaleIcon className="size-4" />
+              {reconcileLabel}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            onPointerEnter={preloadAccountFormDialog}
+            onClick={(event) =>
+              onEdit(
+                account,
+                moreButtonRef.current ??
+                  (event.currentTarget as unknown as HTMLButtonElement)
+              )
+            }
+          >
+            <PencilIcon className="size-4" />
+            Edit account
+          </DropdownMenuItem>
+          {!isProvisional && (
+            <DropdownMenuItem
+              onPointerEnter={preloadMergeAccountDialog}
+              onClick={() => onMerge(account)}
+            >
+              <GitMergeIcon className="size-4" />
+              Merge into...
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onDelete(account)}
+          >
+            <Trash2Icon className="size-4" />
+            Delete account
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </CardFooter>
+  )
+}
 
 export function AccountCard({
   account,
@@ -67,15 +302,10 @@ export function AccountCard({
   onMerge: (account: AccountSummary) => void
   onDelete: (account: AccountSummary) => void
 }) {
-  const moreButtonRef = useRef<HTMLButtonElement | null>(null)
-  const AccountIcon =
-    account.type === "digital_wallet"
-      ? WalletIcon
-      : account.type === "debit_card"
-        ? LandmarkIcon
-        : CreditCardIcon
+  const AccountIcon = ACCOUNT_TYPE_ICON[account.type]
   const identifiers = account.identifiers ?? []
   const transactionsHref = `/transactions?accountId=${encodeURIComponent(account.id)}`
+
   return (
     <Card className="min-w-0 gap-4">
       <CardHeader className="gap-2.5">
@@ -83,11 +313,7 @@ export function AccountCard({
           <span
             className={cn(
               "grid size-10 shrink-0 place-items-center rounded-lg",
-              {
-                credit_card: "bg-credit text-credit-foreground",
-                debit_card: "bg-wallet text-wallet-foreground",
-                digital_wallet: "bg-wallet text-wallet-foreground",
-              }[account.type]
+              ACCOUNT_TYPE_BADGE_CLASS[account.type]
             )}
           >
             <AccountIcon className="size-5" aria-hidden="true" />
@@ -111,92 +337,11 @@ export function AccountCard({
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
-          {account.status === "provisional" && (
-            <Badge variant="outline">Provisional</Badge>
-          )}
-          {account.uncounted_foreign_count > 0 && (
-            <Badge variant="outline">
-              {account.uncounted_foreign_count} foreign{" "}
-              {account.uncounted_foreign_count === 1
-                ? "transaction"
-                : "transactions"}{" "}
-              excluded
-            </Badge>
-          )}
-          {account.future_transaction_count > 0 && (
-            <Badge variant="destructive">
-              {account.future_transaction_count} future-dated{" "}
-              {account.future_transaction_count === 1
-                ? "transaction"
-                : "transactions"}{" "}
-              excluded
-            </Badge>
-          )}
-        </div>
+        <AccountCardBadges account={account} />
       </CardHeader>
 
       <CardContent className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-y py-3.5">
-          <div>
-            {account.computed_balance_minor !== null ? (
-              <>
-                <p className="text-xs tracking-wide text-muted-foreground uppercase">
-                  {account.type === "credit_card"
-                    ? "Balance owed"
-                    : "Available balance"}
-                </p>
-                <p className="font-heading text-2xl leading-tight font-semibold tracking-tight tabular-nums">
-                  {formatMinorCurrency(
-                    account.computed_balance_minor,
-                    account.currency
-                  )}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="text-xs tracking-wide text-muted-foreground uppercase">
-                  Net flow (balance unknown)
-                </p>
-                <p className="font-heading text-xl leading-tight font-medium tracking-tight text-muted-foreground tabular-nums">
-                  {formatSignedMinor(account.net_flow_minor, account.currency)}
-                </p>
-              </>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Drawer swipeDirection="right">
-              <DrawerTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="min-h-10 text-muted-foreground sm:min-h-8"
-                  />
-                }
-                aria-label={`Reconciliation history for ${account.name}`}
-              >
-                <HistoryIcon className="size-3.5" aria-hidden="true" />
-                <span>History</span>
-              </DrawerTrigger>
-              <DetailDrawerContent
-                title="Reconciliation history"
-                description={account.name}
-              >
-                <AccountReconciliationHistory
-                  accountId={account.id}
-                  timezone={timezone}
-                />
-              </DetailDrawerContent>
-            </Drawer>
-            {account.billing_cycle && (
-              <AccountBillingDrawer
-                account={account}
-                cycle={account.billing_cycle}
-              />
-            )}
-          </div>
-        </div>
+        <AccountCardBalance account={account} timezone={timezone} />
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>
             {account.latest_reconciliation
@@ -219,106 +364,15 @@ export function AccountCard({
         </div>
       </CardContent>
 
-      <CardFooter className="mt-auto flex flex-wrap items-center gap-2 bg-transparent pt-1 pb-4.5">
-        {account.status === "provisional" && (
-          <>
-            <Button
-              type="button"
-              size="sm"
-              className="min-h-10 sm:min-h-8"
-              disabled={confirming}
-              onClick={() => onConfirm(account.id)}
-            >
-              {confirming ? "Confirming..." : "Confirm"}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-h-10 sm:min-h-8"
-              onPointerEnter={preloadMergeAccountDialog}
-              onFocus={preloadMergeAccountDialog}
-              onClick={() => onMerge(account)}
-            >
-              Merge into...
-            </Button>
-          </>
-        )}
-        {account.status !== "provisional" && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-10 sm:min-h-8"
-            onPointerEnter={preloadReconcileAccountDialog}
-            onFocus={preloadReconcileAccountDialog}
-            onClick={() => onReconcile(account)}
-          >
-            {account.computed_balance_minor === null
-              ? "Set balance"
-              : "Reconcile"}
-          </Button>
-        )}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                ref={moreButtonRef}
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="ml-auto min-h-10 min-w-10 sm:min-h-8 sm:min-w-8"
-                aria-label={`More actions for ${account.name}`}
-              />
-            }
-          >
-            <MoreHorizontalIcon className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {account.status === "provisional" && (
-              <DropdownMenuItem
-                onPointerEnter={preloadReconcileAccountDialog}
-                onClick={() => onReconcile(account)}
-              >
-                <ScaleIcon className="size-4" />
-                {account.computed_balance_minor === null
-                  ? "Set balance"
-                  : "Reconcile"}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem
-              onPointerEnter={preloadAccountFormDialog}
-              onClick={(event) =>
-                onEdit(
-                  account,
-                  moreButtonRef.current ??
-                    (event.currentTarget as unknown as HTMLButtonElement)
-                )
-              }
-            >
-              <PencilIcon className="size-4" />
-              Edit account
-            </DropdownMenuItem>
-            {account.status !== "provisional" && (
-              <DropdownMenuItem
-                onPointerEnter={preloadMergeAccountDialog}
-                onClick={() => onMerge(account)}
-              >
-                <GitMergeIcon className="size-4" />
-                Merge into...
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => onDelete(account)}
-            >
-              <Trash2Icon className="size-4" />
-              Delete account
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </CardFooter>
+      <AccountCardActions
+        account={account}
+        confirming={confirming}
+        onConfirm={onConfirm}
+        onEdit={onEdit}
+        onReconcile={onReconcile}
+        onMerge={onMerge}
+        onDelete={onDelete}
+      />
     </Card>
   )
 }

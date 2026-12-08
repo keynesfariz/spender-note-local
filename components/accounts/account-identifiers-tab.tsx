@@ -1,9 +1,13 @@
 "use client"
 
 import { Button } from "@/components/ui/button"
-import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { AccountFormError, IdentifierDraft } from "@/lib/account-form"
+
+import {
+  AccountFieldError,
+  getInvalidFieldProps,
+} from "./account-form-field-error"
 
 interface AccountIdentifiersTabProps {
   formId: string
@@ -22,18 +26,6 @@ export function AccountIdentifiersTab({
   onUpdateIdentifier,
   onRemoveIdentifier,
 }: AccountIdentifiersTabProps) {
-  function invalidFieldProps(fieldId: string) {
-    return formError?.fieldId === fieldId
-      ? { "aria-invalid": true, "aria-describedby": `${fieldId}-error` }
-      : undefined
-  }
-
-  function renderFieldError(fieldId: string) {
-    return formError?.fieldId === fieldId ? (
-      <FieldError id={`${fieldId}-error`}>{formError.message}</FieldError>
-    ) : null
-  }
-
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
@@ -69,7 +61,7 @@ export function AccountIdentifiersTab({
                 onChange={(e) => onUpdateIdentifier(row.key, e.target.value)}
                 placeholder="e.g. 1234 or GoPay Coins"
                 className="sm:flex-1"
-                {...invalidFieldProps(valueId)}
+                {...getInvalidFieldProps(formError, valueId)}
               />
               <Button
                 type="button"
@@ -81,7 +73,7 @@ export function AccountIdentifiersTab({
                 Remove
               </Button>
             </div>
-            {renderFieldError(valueId)}
+            <AccountFieldError formError={formError} fieldId={valueId} />
           </div>
         )
       })}

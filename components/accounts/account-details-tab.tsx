@@ -2,14 +2,8 @@
 
 import type { RefObject } from "react"
 
-import { ACCOUNT_TYPE_LABELS } from "./account-type-labels"
 import { DatePicker } from "@/components/date-picker"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -26,6 +20,12 @@ import type {
 import type { AccountSummary, AccountType } from "@/lib/api/types.generated"
 import { minorToDecimalInput } from "@/lib/format"
 
+import {
+  AccountFieldError,
+  getInvalidFieldProps,
+} from "./account-form-field-error"
+import { ACCOUNT_TYPE_LABELS } from "./account-type-labels"
+
 const ACCOUNT_TYPES: readonly AccountType[] = [
   "credit_card",
   "debit_card",
@@ -36,6 +36,19 @@ const ACCOUNT_TYPE_OPTIONS = ACCOUNT_TYPES.map((value) => ({
   value,
   label: ACCOUNT_TYPE_LABELS[value],
 }))
+
+function getInitialBalanceDescription(
+  account: AccountSummary | null | undefined,
+  isCreditCard: boolean
+): string | null {
+  if (account?.latest_reconciliation) {
+    return "Current balance is anchored by your latest reconciliation. Use Reconcile to adjust today's balance."
+  }
+  if (isCreditCard) {
+    return "Enter a positive amount for what you currently owe."
+  }
+  return null
+}
 
 interface AccountDetailsTabProps {
   account?: AccountSummary | null
@@ -65,18 +78,9 @@ export function AccountDetailsTab({
   onPatchForm,
 }: AccountDetailsTabProps) {
   const { nameId, balanceId, balanceDateId, statementDayId } = fieldIds
-
-  function invalidFieldProps(fieldId: string) {
-    return formError?.fieldId === fieldId
-      ? { "aria-invalid": true, "aria-describedby": `${fieldId}-error` }
-      : undefined
-  }
-
-  function renderFieldError(fieldId: string) {
-    return formError?.fieldId === fieldId ? (
-      <FieldError id={`${fieldId}-error`}>{formError.message}</FieldError>
-    ) : null
-  }
+  const effectiveCurrency = account?.currency || currency
+  const isCreditCard = type === "credit_card"
+  const balanceDescription = getInitialBalanceDescription(account, isCreditCard)
 
   return (
     <div className="space-y-4">
@@ -90,9 +94,9 @@ export function AccountDetailsTab({
           value={name}
           onChange={(e) => onPatchForm({ name: e.target.value })}
           placeholder="e.g. BCA Debit or Jenius Visa"
-          {...invalidFieldProps(nameId)}
+          {...getInvalidFieldProps(formError, nameId)}
         />
-        {renderFieldError(nameId)}
+        <AccountFieldError formError={formError} fieldId={nameId} />
       </Field>
 
       <Field>
@@ -127,9 +131,9 @@ export function AccountDetailsTab({
       <div className="grid gap-4 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor={balanceId}>
-            {type === "credit_card"
-              ? `Initial balance owed (${account?.currency || currency})`
-              : `Initial balance (${account?.currency || currency})`}
+            {isCreditCard
+              ? `Initial balance owed (${effectiveCurrency})`
+              : `Initial balance (${effectiveCurrency})`}
           </FieldLabel>
           <Input
             id={balanceId}
@@ -138,21 +142,12 @@ export function AccountDetailsTab({
             required={!account}
             value={initialBalance}
             onChange={(e) => onPatchForm({ initialBalance: e.target.value })}
-            placeholder={minorToDecimalInput(0, account?.currency || currency)}
-            {...invalidFieldProps(balanceId)}
+            placeholder={minorToDecimalInput(0, effectiveCurrency)}
+            {...getInvalidFieldProps(formError, balanceId)}
           />
-          {renderFieldError(balanceId)}
-          {account?.latest_reconciliation ? (
-            <FieldDescription>
-              Current balance is anchored by your latest reconciliation. Use
-              Reconcile to adjust today&apos;s balance.
-            </FieldDescription>
-          ) : (
-            type === "credit_card" && (
-              <FieldDescription>
-                Enter a positive amount for what you currently owe.
-              </FieldDescription>
-            )
+          <AccountFieldError formError={formError} fieldId={balanceId} />
+          {balanceDescription && (
+            <FieldDescription>{balanceDescription}</FieldDescription>
           )}
         </Field>
 
@@ -164,11 +159,11 @@ export function AccountDetailsTab({
             onChange={(value) => onPatchForm({ initialBalanceAsOf: value })}
             ariaLabel="As of date"
           />
-          {renderFieldError(balanceDateId)}
+          <AccountFieldError formError={formError} fieldId={balanceDateId} />
         </Field>
       </div>
 
-      {type === "credit_card" && (
+      {isCreditCard && (
         <Field>
           <FieldLabel htmlFor={statementDayId}>
             Statement day (optional)
@@ -183,9 +178,9 @@ export function AccountDetailsTab({
             value={statementDay}
             onChange={(e) => onPatchForm({ statementDay: e.target.value })}
             placeholder="e.g. 22"
-            {...invalidFieldProps(statementDayId)}
+            {...getInvalidFieldProps(formError, statementDayId)}
           />
-          {renderFieldError(statementDayId)}
+          <AccountFieldError formError={formError} fieldId={statementDayId} />
           <FieldDescription>
             Day of the month your credit card statement closes (1–31). Shorter
             months clamp to the last day of the month.

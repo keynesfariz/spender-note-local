@@ -29,6 +29,147 @@ import { buildManualImportPrompt } from "@/lib/manual-import"
 import { useManualImportStore } from "@/stores/manual-import-store"
 import { AccountSelect } from "./import-account-select"
 
+function TargetAccountField({
+  accountsLoading,
+  hasAccounts,
+  accountSelectItems,
+  effectiveAccountId,
+  onSelectAccount,
+}: {
+  accountsLoading: boolean
+  hasAccounts: boolean
+  accountSelectItems: Array<{ value: string; label: string }>
+  effectiveAccountId: string
+  onSelectAccount: (accountId: string) => void
+}) {
+  if (accountsLoading) {
+    return (
+      <Skeleton
+        role="status"
+        aria-label="Loading accounts"
+        className="h-9 w-full rounded-lg"
+      />
+    )
+  }
+
+  if (!hasAccounts) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No accounts found.{" "}
+        <Link href="/accounts" className="text-link underline underline-offset-4">
+          Create an account
+        </Link>{" "}
+        first.
+      </p>
+    )
+  }
+
+  return (
+    <AccountSelect
+      id="import-account"
+      className="w-full"
+      items={accountSelectItems}
+      value={effectiveAccountId}
+      onValueChange={onSelectAccount}
+    />
+  )
+}
+
+function GeneratedPromptPreview({
+  generatedPrompt,
+  promptExpanded,
+  copied,
+  onToggleExpanded,
+  onCopyPrompt,
+}: {
+  generatedPrompt: string
+  promptExpanded: boolean
+  copied: boolean
+  onToggleExpanded: () => void
+  onCopyPrompt: () => void
+}) {
+  return (
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-muted/25 lg:col-span-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5">
+        <span className="text-xs font-medium text-foreground">
+          Generated prompt preview
+        </span>
+        <div className="flex items-center gap-1.5">
+          {generatedPrompt && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={onToggleExpanded}
+              aria-expanded={promptExpanded}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              {promptExpanded ? (
+                <>
+                  Collapse
+                  <ChevronUpIcon
+                    className="ml-1 size-3.5"
+                    aria-hidden="true"
+                  />
+                </>
+              ) : (
+                <>
+                  Show full prompt
+                  <ChevronDownIcon
+                    className="ml-1 size-3.5"
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="xs"
+            disabled={!generatedPrompt}
+            onClick={onCopyPrompt}
+          >
+            {copied ? (
+              <>
+                <CheckIcon className="mr-1 size-3.5" aria-hidden="true" />
+                Copied prompt
+              </>
+            ) : (
+              <>
+                <CopyIcon className="mr-1 size-3.5" aria-hidden="true" />
+                Copy prompt
+              </>
+            )}
+          </Button>
+          <span role="status" aria-live="polite" className="sr-only">
+            {copied ? "Prompt copied to clipboard." : ""}
+          </span>
+        </div>
+      </div>
+      <div className="relative flex-1">
+        <pre
+          id="generated-prompt"
+          aria-label="Generated extraction prompt"
+          className={`px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground ${
+            promptExpanded
+              ? "max-h-[32rem] overflow-y-auto"
+              : "max-h-60 overflow-hidden"
+          }`}
+        >
+          {generatedPrompt ||
+            "Select an account and configure Settings to generate the prompt."}
+        </pre>
+        {generatedPrompt && !promptExpanded && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card via-card/80 to-transparent"
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function ImportPromptStep({
   accounts,
   accountsLoading,
@@ -145,32 +286,13 @@ export function ImportPromptStep({
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="import-account">Target account</Label>
-              {accountsLoading ? (
-                <Skeleton
-                  role="status"
-                  aria-label="Loading accounts"
-                  className="h-9 w-full rounded-lg"
-                />
-              ) : accounts.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No accounts found.{" "}
-                  <Link
-                    href="/accounts"
-                    className="text-link underline underline-offset-4"
-                  >
-                    Create an account
-                  </Link>{" "}
-                  first.
-                </p>
-              ) : (
-                <AccountSelect
-                  id="import-account"
-                  className="w-full"
-                  items={accountSelectItems}
-                  value={effectiveAccountId}
-                  onValueChange={setSelectedAccountId}
-                />
-              )}
+              <TargetAccountField
+                accountsLoading={accountsLoading}
+                hasAccounts={accounts.length > 0}
+                accountSelectItems={accountSelectItems}
+                effectiveAccountId={effectiveAccountId}
+                onSelectAccount={setSelectedAccountId}
+              />
             </div>
 
             <div className="space-y-2">
@@ -193,84 +315,13 @@ export function ImportPromptStep({
             )}
           </div>
 
-          <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-muted/25 lg:col-span-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5">
-              <span className="text-xs font-medium text-foreground">
-                Generated prompt preview
-              </span>
-              <div className="flex items-center gap-1.5">
-                {generatedPrompt && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={togglePromptExpanded}
-                    aria-expanded={promptExpanded}
-                    className="text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    {promptExpanded ? (
-                      <>
-                        Collapse
-                        <ChevronUpIcon
-                          className="ml-1 size-3.5"
-                          aria-hidden="true"
-                        />
-                      </>
-                    ) : (
-                      <>
-                        Show full prompt
-                        <ChevronDownIcon
-                          className="ml-1 size-3.5"
-                          aria-hidden="true"
-                        />
-                      </>
-                    )}
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  size="xs"
-                  disabled={!generatedPrompt}
-                  onClick={handleCopyPrompt}
-                >
-                  {copied ? (
-                    <>
-                      <CheckIcon className="mr-1 size-3.5" aria-hidden="true" />
-                      Copied prompt
-                    </>
-                  ) : (
-                    <>
-                      <CopyIcon className="mr-1 size-3.5" aria-hidden="true" />
-                      Copy prompt
-                    </>
-                  )}
-                </Button>
-                <span role="status" aria-live="polite" className="sr-only">
-                  {copied ? "Prompt copied to clipboard." : ""}
-                </span>
-              </div>
-            </div>
-            <div className="relative flex-1">
-              <pre
-                id="generated-prompt"
-                aria-label="Generated extraction prompt"
-                className={`px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground ${
-                  promptExpanded
-                    ? "max-h-[32rem] overflow-y-auto"
-                    : "max-h-60 overflow-hidden"
-                }`}
-              >
-                {generatedPrompt ||
-                  "Select an account and configure Settings to generate the prompt."}
-              </pre>
-              {generatedPrompt && !promptExpanded && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card via-card/80 to-transparent"
-                />
-              )}
-            </div>
-          </div>
+          <GeneratedPromptPreview
+            generatedPrompt={generatedPrompt}
+            promptExpanded={promptExpanded}
+            copied={Boolean(copied)}
+            onToggleExpanded={togglePromptExpanded}
+            onCopyPrompt={handleCopyPrompt}
+          />
         </div>
       </CardContent>
       <CardFooter className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">

@@ -15,15 +15,23 @@ import {
   importManualTransactionsApi,
   invalidateTransactionRelatedQueries,
 } from "@/lib/api/transactions"
-import type { ParsedManualImportRow } from "@/lib/manual-import"
+import type {
+  ParsedManualImportRow,
+  ParseManualImportResult,
+} from "@/lib/manual-import"
 import {
   useManualImportStore,
+  type ManualImportParseContext,
   type ManualImportWizardStep,
 } from "@/stores/manual-import-store"
 import { ImportJsonInput } from "./import-json-input"
 import { ImportPreviewStep } from "./import-preview-step"
 import { ImportPromptStep } from "./import-prompt-step"
 import { ImportReceiptCard } from "./import-receipt-card"
+import {
+  deriveValidationState,
+  openOrValidatePreview,
+} from "./import-validation-helpers"
 
 const WIZARD_STEPS: ReadonlyArray<{
   step: ManualImportWizardStep
@@ -34,16 +42,123 @@ const WIZARD_STEPS: ReadonlyArray<{
   { step: 3, label: "Preview & import" },
 ]
 
-export function ManualImportView() {
-  const queryClient = useQueryClient()
+interface StepStatusFlags {
+  currentStep: ManualImportWizardStep
+  canAdvanceStep1: boolean
+  canPreview: boolean
+  canValidate: boolean
+  hasReceipt: boolean
+  isPending: boolean
+}
+
+function getStepButtonClass(isActive: boolean, isDisabled: boolean): string {
+  if (isActive) {
+    return "border-primary bg-primary/8 font-medium text-foreground"
+  }
+  if (isDisabled) {
+    return "cursor-not-allowed border-border/60 bg-muted/30 text-muted-foreground opacity-60"
+  }
+  return "border-border bg-card text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+}
+
+function isStepCompleted(
+  step: ManualImportWizardStep,
+  flags: StepStatusFlags
+): boolean {
+  if (step === 1) return flags.currentStep > 1
+  if (step === 2) return flags.currentStep > 2 || flags.canPreview
+  return flags.hasReceipt
+}
+
+function isStepDisabled(
+  step: ManualImportWizardStep,
+  flags: StepStatusFlags
+): boolean {
+  if (flags.isPending) return true
+  if (step === 2) return !flags.canAdvanceStep1
+  if (step === 3) return !flags.canValidate && !flags.hasReceipt
+  return false
+}
+
+function ImportWizardStepper({
+  flags,
+  onSelectStep,
+  onOpenPreview,
+}: {
+  flags: StepStatusFlags
+  onSelectStep: (step: ManualImportWizardStep) => void
+  onOpenPreview: () => void
+}) {
+  return (
+    <nav aria-label="Import steps" className="grid gap-2 sm:grid-cols-3">
+      {WIZARD_STEPS.map(({ step: s, label }) => {
+        const isActive = flags.currentStep === s
+        const isCompleted = isStepCompleted(s, flags)
+        const isDisabled = isStepDisabled(s, flags)
+        const showCheck = isCompleted && !isActive
+
+        return (
+          <button
+            key={s}
+            type="button"
+            disabled={isDisabled}
+            aria-current={isActive ? "step" : undefined}
+            onClick={() => (s === 3 ? onOpenPreview() : onSelectStep(s))}
+            className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left text-sm transition-colors ${getStepButtonClass(isActive, isDisabled)}`}
+          >
+            <span
+              className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                isActive || isCompleted
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground"
+              }`}
+            >
+              {showCheck ? (
+                <>
+                  <CheckIcon className="size-3.5" aria-hidden="true" />
+                  <span className="sr-only">Completed</span>
+                </>
+              ) : (
+                s
+              )}
+            </span>
+            <span className="truncate">{label}</span>
+          </button>
+        )
+      })}
+    </nav>
+  )
+}
+
+function useBeforeUnloadWarning(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload)
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload)
+  }, [enabled])
+}
+
+function resolveLocale(data?: {
+  timezone: string | null
+  currency: string | null
+}) {
+  const timezone = data?.timezone ?? ""
+  const currency = data?.currency ?? ""
+  return { timezone, currency, isConfigured: Boolean(timezone && currency) }
+}
+
+function useManualImportContext(selectedAccountId: string) {
   const localeDataQuery = useQuery(localeQuery())
   const accountsDataQuery = useQuery(accountOptionsQuery())
   const categoriesDataQuery = useQuery(categoriesQuery())
   const tagsDataQuery = useQuery(tagsQuery())
 
-  const timezone = localeDataQuery.data?.timezone ?? ""
-  const currency = localeDataQuery.data?.currency ?? ""
-  const isConfigured = Boolean(timezone && currency)
+  const { timezone, currency, isConfigured } = resolveLocale(
+    localeDataQuery.data
+  )
 
   const accounts = useMemo(
     () => accountsDataQuery.data ?? [],
@@ -57,7 +172,205 @@ export function ManualImportView() {
     () => (tagsDataQuery.data ?? []).map((t) => t.name),
     [tagsDataQuery.data]
   )
+  const accountSelectItems = useMemo(
+    () =>
+      accounts.map((a) => ({
+        value: a.id,
+        label: `${a.name} (${a.currency})`,
+      })),
+    [accounts]
+  )
+  const parseOptions = useMemo(
+    () => ({
+      defaultCurrency: currency,
+      timezone,
+      categories: categoryNames,
+      tags: tagNames,
+    }),
+    [currency, timezone, categoryNames, tagNames]
+  )
 
+  const effectiveAccountId = selectedAccountId || accounts[0]?.id || ""
+  const selectedAccount = accounts.find((a) => a.id === effectiveAccountId)
+
+  return {
+    localeLoading: localeDataQuery.isLoading,
+    accountsLoading: accountsDataQuery.isLoading,
+    timezone,
+    currency,
+    isConfigured,
+    accounts,
+    categoryNames,
+    tagNames,
+    accountSelectItems,
+    effectiveAccountId,
+    selectedAccount,
+    validationContext: isConfigured ? parseOptions : null,
+  }
+}
+
+function useManualImportSubmission(params: {
+  canPreview: boolean
+  selectedAccount?: { id: string; name: string; type: string }
+  bumpInputRevision: () => void
+  onImportSuccess: () => void
+}) {
+  const { canPreview, selectedAccount, bumpInputRevision, onImportSuccess } =
+    params
+  const queryClient = useQueryClient()
+  const submitting = useRef(false)
+
+  const importMutation = useMutation({
+    mutationFn: ({
+      request,
+    }: {
+      request: Parameters<typeof importManualTransactionsApi>[0]
+      accountName: string
+      accountType: string
+    }) => importManualTransactionsApi(request),
+    onSuccess: () => {
+      onImportSuccess()
+      invalidateTransactionRelatedQueries(queryClient)
+    },
+    onSettled: () => {
+      submitting.current = false
+    },
+  })
+
+  function submitImport(selectedValidRows: ParsedManualImportRow[]) {
+    if (submitting.current || !canPreview || !selectedAccount) return
+    const transactions = selectedValidRows.flatMap((row) =>
+      row.payload ? [row.payload] : []
+    )
+    if (transactions.length === 0) return
+    submitting.current = true
+    bumpInputRevision()
+    importMutation.mutate({
+      request: { account_id: selectedAccount.id, transactions },
+      accountName: selectedAccount.name,
+      accountType: selectedAccount.type,
+    })
+  }
+
+  return {
+    importMutation,
+    submitImport,
+    importedCount: importMutation.data?.importedCount ?? null,
+    importedAccountName: importMutation.variables?.accountName,
+    importedAccountType: importMutation.variables?.accountType,
+  }
+}
+
+function ManualImportStepContent({
+  step,
+  ctx,
+  canAdvanceStep1,
+  hasReceipt,
+  importedCount,
+  importedAccountName,
+  importedAccountType,
+  parsedResult,
+  importPending,
+  importIsError,
+  importError,
+  onResetImport,
+  onStartOver,
+  onSubmitImport,
+}: {
+  step: ManualImportWizardStep
+  ctx: ReturnType<typeof useManualImportContext> & {
+    validationContext: ManualImportParseContext | null
+  }
+  canAdvanceStep1: boolean
+  hasReceipt: boolean
+  importedCount: number | null
+  importedAccountName?: string
+  importedAccountType?: string
+  parsedResult: ParseManualImportResult | null | undefined
+  importPending: boolean
+  importIsError: boolean
+  importError: unknown
+  onResetImport: () => void
+  onStartOver: () => void
+  onSubmitImport: (selectedValidRows: ParsedManualImportRow[]) => void
+}) {
+  if (step === 1) {
+    return (
+      <ImportPromptStep
+        accounts={ctx.accounts}
+        accountsLoading={ctx.accountsLoading}
+        accountSelectItems={ctx.accountSelectItems}
+        effectiveAccountId={ctx.effectiveAccountId}
+        selectedAccount={ctx.selectedAccount}
+        isConfigured={ctx.isConfigured}
+        currency={ctx.currency}
+        timezone={ctx.timezone}
+        categoryNames={ctx.categoryNames}
+        tagNames={ctx.tagNames}
+        canAdvanceStep1={canAdvanceStep1}
+      />
+    )
+  }
+
+  if (step === 2) {
+    return (
+      <ImportJsonInput
+        selectedAccount={ctx.selectedAccount}
+        validationContext={ctx.validationContext}
+        hasReceipt={hasReceipt}
+        onResetImport={onResetImport}
+      />
+    )
+  }
+
+  if (importedCount !== null) {
+    return (
+      <ImportReceiptCard
+        importedCount={importedCount}
+        accountName={importedAccountName}
+        accountType={importedAccountType}
+        onStartOver={onStartOver}
+      />
+    )
+  }
+
+  if (!parsedResult) return null
+
+  return (
+    <ImportPreviewStep
+      parsedResult={parsedResult}
+      accounts={ctx.accounts}
+      accountSelectItems={ctx.accountSelectItems}
+      effectiveAccountId={ctx.effectiveAccountId}
+      selectedAccount={ctx.selectedAccount}
+      defaultCurrency={ctx.currency}
+      importPending={importPending}
+      importIsError={importIsError}
+      importError={importError}
+      onSubmitImport={onSubmitImport}
+    />
+  )
+}
+
+function resolvePreviewState(params: {
+  requestedStep: ManualImportWizardStep
+  canPreview: boolean
+  isPending: boolean
+  importedCount: number | null
+  validationResult: ParseManualImportResult | undefined
+  currentResult: ParseManualImportResult | null
+}) {
+  const hasReceipt = params.importedCount !== null
+  const canStayOnPreview = params.canPreview || hasReceipt || params.isPending
+  const step: ManualImportWizardStep =
+    params.requestedStep === 3 && !canStayOnPreview ? 2 : params.requestedStep
+  const parsedResult = params.isPending
+    ? params.validationResult
+    : params.currentResult
+  return { hasReceipt, step, parsedResult }
+}
+
+export function ManualImportView() {
   const {
     requestedStep,
     setStep,
@@ -84,108 +397,46 @@ export function ManualImportView() {
     }))
   )
 
-  const effectiveAccountId =
-    selectedAccountId || (accounts.length > 0 ? accounts[0].id : "")
-  const selectedAccount = accounts.find((a) => a.id === effectiveAccountId)
-
-  const accountSelectItems = useMemo(
-    () =>
-      accounts.map((a) => ({
-        value: a.id,
-        label: `${a.name} (${a.currency})`,
-      })),
-    [accounts]
-  )
-
-  const parseOptions = useMemo(
-    () => ({
-      defaultCurrency: currency,
-      timezone,
-      categories: categoryNames,
-      tags: tagNames,
-    }),
-    [currency, timezone, categoryNames, tagNames]
-  )
-
-  const validationContext = isConfigured ? parseOptions : null
-  const submitting = useRef(false)
-  const currentResult =
-    validation?.context === validationContext ? validation.result : null
-  const canPreview = Boolean(
-    !isReadingFile &&
-    currentResult &&
-    !currentResult.error &&
-    currentResult.rows.length > 0
-  )
-  const canValidate = Boolean(
-    !isReadingFile && validationContext && rawJson.trim()
-  )
-
-  const importMutation = useMutation({
-    mutationFn: ({
-      request,
-    }: {
-      request: Parameters<typeof importManualTransactionsApi>[0]
-      accountName: string
-      accountType: string
-    }) => importManualTransactionsApi(request),
-    onSuccess: () => {
-      onImportSuccess()
-      invalidateTransactionRelatedQueries(queryClient)
-    },
-    onSettled: () => {
-      submitting.current = false
-    },
+  const ctx = useManualImportContext(selectedAccountId)
+  const { currentResult, canPreview, canValidate } = deriveValidationState({
+    validation,
+    validationContext: ctx.validationContext,
+    isReadingFile,
+    rawJson,
+  })
+  const {
+    importMutation,
+    submitImport,
+    importedCount,
+    importedAccountName,
+    importedAccountType,
+  } = useManualImportSubmission({
+    canPreview,
+    selectedAccount: ctx.selectedAccount,
+    bumpInputRevision,
+    onImportSuccess,
   })
 
-  const parsedResult = importMutation.isPending
-    ? validation?.result
-    : currentResult
+  const { hasReceipt, step, parsedResult } = resolvePreviewState({
+    requestedStep,
+    canPreview,
+    isPending: importMutation.isPending,
+    importedCount,
+    validationResult: validation?.result,
+    currentResult,
+  })
 
-  const receipt = importMutation.data
-  const importedCount = receipt?.importedCount ?? null
-  const importedAccountName = receipt
-    ? importMutation.variables?.accountName
-    : undefined
-  const importedAccountType = receipt
-    ? importMutation.variables?.accountType
-    : undefined
-  const step =
-    requestedStep === 3 && !canPreview && !receipt && !importMutation.isPending
-      ? 2
-      : requestedStep
-
-  const hasUnsavedRawJson = rawJson.trim().length > 0 && importedCount === null
-
-  useEffect(() => {
-    if (!hasUnsavedRawJson) return
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-    }
-    window.addEventListener("beforeunload", handleBeforeUnload)
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload)
-  }, [hasUnsavedRawJson])
+  useBeforeUnloadWarning(Boolean(rawJson.trim()) && !hasReceipt)
 
   function openPreview() {
-    if (receipt || canPreview) {
-      setStep(3)
-    } else if (!currentResult) {
-      validateAndPreview(rawJson, validationContext)
-    }
-  }
-
-  function submitImport(selectedValidRows: ParsedManualImportRow[]) {
-    if (submitting.current || !canPreview || !selectedAccount) return
-    const transactions = selectedValidRows.flatMap((row) =>
-      row.payload ? [row.payload] : []
-    )
-    if (transactions.length === 0) return
-    submitting.current = true
-    bumpInputRevision()
-    importMutation.mutate({
-      request: { account_id: selectedAccount.id, transactions },
-      accountName: selectedAccount.name,
-      accountType: selectedAccount.type,
+    openOrValidatePreview({
+      hasReceipt,
+      canPreview,
+      currentResult,
+      rawJson,
+      validationContext: ctx.validationContext,
+      setStep,
+      validateAndPreview,
     })
   }
 
@@ -194,117 +445,50 @@ export function ManualImportView() {
     importMutation.reset()
   }
 
-  const canAdvanceStep1 = Boolean(isConfigured && selectedAccount)
+  const canAdvanceStep1 = Boolean(ctx.isConfigured && ctx.selectedAccount)
+  const showLocaleAlert = !ctx.localeLoading && !ctx.isConfigured
 
   return (
     <PageLayout
       title="Manual Import"
       subtitle="Import bank statement PDFs by generating a tailored extraction prompt and reviewing the parsed transactions before saving."
     >
-      {!localeDataQuery.isLoading && !isConfigured && (
+      {showLocaleAlert && (
         <LocaleSetupAlert showTitle>
           Configure your currency and timezone in Settings before generating an
           import prompt.
         </LocaleSetupAlert>
       )}
 
-      <nav aria-label="Import steps" className="grid gap-2 sm:grid-cols-3">
-        {WIZARD_STEPS.map(({ step: s, label }) => {
-          const isActive = step === s
-          const isCompleted =
-            (s === 1 && step > 1) ||
-            (s === 2 && (step > 2 || canPreview)) ||
-            (s === 3 && importedCount !== null)
-          const isDisabled =
-            importMutation.isPending ||
-            (s === 2 && !canAdvanceStep1) ||
-            (s === 3 && !canValidate && importedCount === null)
+      <ImportWizardStepper
+        flags={{
+          currentStep: step,
+          canAdvanceStep1,
+          canPreview,
+          canValidate,
+          hasReceipt,
+          isPending: importMutation.isPending,
+        }}
+        onSelectStep={setStep}
+        onOpenPreview={openPreview}
+      />
 
-          return (
-            <button
-              key={s}
-              type="button"
-              disabled={isDisabled}
-              aria-current={isActive ? "step" : undefined}
-              onClick={() => (s === 3 ? openPreview() : setStep(s))}
-              className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left text-sm transition-colors ${
-                isActive
-                  ? "border-primary bg-primary/8 font-medium text-foreground"
-                  : isDisabled
-                    ? "cursor-not-allowed border-border/60 bg-muted/30 text-muted-foreground opacity-60"
-                    : "border-border bg-card text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-              }`}
-            >
-              <span
-                className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                  isActive || isCompleted
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted text-muted-foreground"
-                }`}
-              >
-                {isCompleted && !isActive ? (
-                  <>
-                    <CheckIcon className="size-3.5" aria-hidden="true" />
-                    <span className="sr-only">Completed</span>
-                  </>
-                ) : (
-                  s
-                )}
-              </span>
-              <span className="truncate">{label}</span>
-            </button>
-          )
-        })}
-      </nav>
-
-      {step === 1 && (
-        <ImportPromptStep
-          accounts={accounts}
-          accountsLoading={accountsDataQuery.isLoading}
-          accountSelectItems={accountSelectItems}
-          effectiveAccountId={effectiveAccountId}
-          selectedAccount={selectedAccount}
-          isConfigured={isConfigured}
-          currency={currency}
-          timezone={timezone}
-          categoryNames={categoryNames}
-          tagNames={tagNames}
-          canAdvanceStep1={canAdvanceStep1}
-        />
-      )}
-
-      {step === 2 && (
-        <ImportJsonInput
-          selectedAccount={selectedAccount}
-          validationContext={validationContext}
-          hasReceipt={Boolean(receipt)}
-          onResetImport={importMutation.reset}
-        />
-      )}
-
-      {step === 3 && importedCount !== null && (
-        <ImportReceiptCard
-          importedCount={importedCount}
-          accountName={importedAccountName}
-          accountType={importedAccountType}
-          onStartOver={handleStartOver}
-        />
-      )}
-
-      {step === 3 && importedCount === null && parsedResult && (
-        <ImportPreviewStep
-          parsedResult={parsedResult}
-          accounts={accounts}
-          accountSelectItems={accountSelectItems}
-          effectiveAccountId={effectiveAccountId}
-          selectedAccount={selectedAccount}
-          defaultCurrency={currency}
-          importPending={importMutation.isPending}
-          importIsError={importMutation.isError}
-          importError={importMutation.error}
-          onSubmitImport={submitImport}
-        />
-      )}
+      <ManualImportStepContent
+        step={step}
+        ctx={ctx}
+        canAdvanceStep1={canAdvanceStep1}
+        hasReceipt={hasReceipt}
+        importedCount={importedCount}
+        importedAccountName={importedAccountName}
+        importedAccountType={importedAccountType}
+        parsedResult={parsedResult}
+        importPending={importMutation.isPending}
+        importIsError={importMutation.isError}
+        importError={importMutation.error}
+        onResetImport={importMutation.reset}
+        onStartOver={handleStartOver}
+        onSubmitImport={submitImport}
+      />
     </PageLayout>
   )
 }

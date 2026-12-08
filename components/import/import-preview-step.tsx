@@ -36,6 +36,269 @@ import {
 } from "./import-preview-helpers"
 import { ImportPreviewTable } from "./import-preview-table"
 
+type PreviewFilter = "all" | "attention"
+
+interface ImportAccount {
+  id: string
+  name: string
+  type: string
+  currency: string
+}
+
+function pluralize(count: number, singular: string, plural: string): string {
+  return count === 1 ? singular : plural
+}
+
+function PreviewSummaryBar({
+  summaryStats,
+  totalRowsCount,
+  attentionCount,
+  previewFilter,
+  onFilterChange,
+}: {
+  summaryStats: ReturnType<typeof computePreviewSummaryStats>
+  totalRowsCount: number
+  attentionCount: number
+  previewFilter: PreviewFilter
+  onFilterChange: (filter: PreviewFilter) => void
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-summary px-4 py-3">
+      <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+        <div>
+          <dt className="text-muted-foreground">Expenses</dt>
+          <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
+            {summaryStats.totals
+              .map((t) => formatMinorCurrency(t.expensesMinor, t.currency))
+              .join(" · ")}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">Income</dt>
+          <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
+            {summaryStats.totals
+              .map((t) => formatMinorCurrency(t.incomeMinor, t.currency))
+              .join(" · ")}
+          </dd>
+        </div>
+        {summaryStats.dateSpan && (
+          <div>
+            <dt className="text-muted-foreground">Date span</dt>
+            <dd className="mt-0.5 font-mono text-sm font-medium tabular-nums">
+              {summaryStats.dateSpan}
+            </dd>
+          </div>
+        )}
+      </dl>
+
+      {attentionCount > 0 && (
+        <div
+          role="group"
+          aria-label="Filter preview rows"
+          className="flex items-center gap-1 rounded-4xl border border-border bg-card p-0.5"
+        >
+          <Button
+            type="button"
+            size="xs"
+            aria-pressed={previewFilter === "all"}
+            variant={previewFilter === "all" ? "secondary" : "ghost"}
+            onClick={() => onFilterChange("all")}
+          >
+            All ({totalRowsCount})
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            aria-pressed={previewFilter === "attention"}
+            variant={previewFilter === "attention" ? "secondary" : "ghost"}
+            onClick={() => onFilterChange("attention")}
+          >
+            Needs attention ({attentionCount})
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CurrencyMismatchAlert({
+  mismatchedCurrencies,
+  selectedAccount,
+  confirmed,
+  disabled,
+  onConfirmChange,
+}: {
+  mismatchedCurrencies: string[]
+  selectedAccount?: ImportAccount
+  confirmed: boolean
+  disabled: boolean
+  onConfirmChange: (checked: boolean) => void
+}) {
+  if (mismatchedCurrencies.length === 0 || !selectedAccount) return null
+
+  return (
+    <Alert variant="destructive">
+      <AlertTriangleIcon className="size-4" />
+      <AlertTitle>Currency mismatch</AlertTitle>
+      <AlertDescription className="space-y-2.5">
+        <p>
+          Selected rows are in {mismatchedCurrencies.join(", ")}, but{" "}
+          <strong>{selectedAccount.name}</strong> uses{" "}
+          {selectedAccount.currency}. Switch the target account above or confirm
+          below before importing.
+        </p>
+        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+          <Checkbox
+            checked={confirmed}
+            disabled={disabled}
+            onCheckedChange={(checked) => onConfirmChange(Boolean(checked))}
+          />
+          <span>
+            Import anyway into {selectedAccount.name} (
+            {selectedAccount.currency})
+          </span>
+        </label>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+function SkippedInvalidRowsBanner({
+  invalidRowsCount,
+  selectedValidCount,
+  disabled,
+  onEditOutput,
+}: {
+  invalidRowsCount: number
+  selectedValidCount: number
+  disabled: boolean
+  onEditOutput: () => void
+}) {
+  if (invalidRowsCount === 0) return null
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-warning-border bg-warning px-4 py-2.5 text-xs text-warning-foreground">
+      <div className="flex items-center gap-2">
+        <AlertTriangleIcon className="size-4 shrink-0" aria-hidden="true" />
+        <span>
+          {invalidRowsCount} invalid{" "}
+          {pluralize(invalidRowsCount, "row", "rows")} will be skipped
+          automatically. You can import the {selectedValidCount} valid{" "}
+          {pluralize(selectedValidCount, "row", "rows")} now or go back to edit
+          the output.
+        </span>
+      </div>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        disabled={disabled}
+        onClick={onEditOutput}
+      >
+        Edit output
+      </Button>
+    </div>
+  )
+}
+
+function formatSubmitLabel(
+  importPending: boolean,
+  selectedCount: number,
+  accountName?: string
+): string {
+  if (importPending) return "Importing..."
+  const noun = pluralize(selectedCount, "transaction", "transactions")
+  const target = accountName ? ` to ${accountName}` : ""
+  return `Import ${selectedCount} ${noun}${target}`
+}
+
+function PreviewAccountSelector({
+  accountsCount,
+  selectedAccount,
+  accountSelectItems,
+  effectiveAccountId,
+  disabled,
+  onSelectAccount,
+}: {
+  accountsCount: number
+  selectedAccount?: ImportAccount
+  accountSelectItems: Array<{ value: string; label: string }>
+  effectiveAccountId: string
+  disabled: boolean
+  onSelectAccount: (accountId: string) => void
+}) {
+  if (accountsCount === 0) return null
+  const badge = selectedAccount
+    ? getAccountTypeBadge(selectedAccount.type)
+    : null
+
+  return (
+    <div className="flex items-center gap-2">
+      {badge && <Badge className={badge.className}>{badge.label}</Badge>}
+      <Label htmlFor="preview-account" className="sr-only">
+        Target account
+      </Label>
+      <AccountSelect
+        id="preview-account"
+        disabled={disabled}
+        className="w-48"
+        items={accountSelectItems}
+        value={effectiveAccountId}
+        onValueChange={onSelectAccount}
+      />
+    </div>
+  )
+}
+
+function usePreviewRows(
+  parsedResult: ParseManualImportResult,
+  previewFilter: PreviewFilter,
+  deselectedIndices: Set<number>
+) {
+  const validRows = useMemo(
+    () => parsedResult.rows.filter((r) => r.valid),
+    [parsedResult]
+  )
+  const invalidRowsCount = parsedResult.rows.length - validRows.length
+  const selectedValidRows = useMemo(
+    () => validRows.filter((r) => !deselectedIndices.has(r.index)),
+    [validRows, deselectedIndices]
+  )
+  const attentionRows = useMemo(
+    () => getAttentionRows(parsedResult.rows),
+    [parsedResult]
+  )
+  const displayedRows = useMemo(
+    () =>
+      previewFilter === "attention" && attentionRows.length > 0
+        ? attentionRows
+        : parsedResult.rows,
+    [previewFilter, attentionRows, parsedResult]
+  )
+  const visibleValidRows = useMemo(
+    () => displayedRows.filter((r) => r.valid),
+    [displayedRows]
+  )
+  const selectedVisibleValidCount = useMemo(
+    () =>
+      visibleValidRows.filter((r) => !deselectedIndices.has(r.index)).length,
+    [visibleValidRows, deselectedIndices]
+  )
+
+  return {
+    validRows,
+    invalidRowsCount,
+    selectedValidRows,
+    attentionRows,
+    displayedRows,
+    visibleValidRows,
+    allVisibleValidSelected:
+      visibleValidRows.length > 0 &&
+      selectedVisibleValidCount === visibleValidRows.length,
+    someVisibleValidSelected: selectedVisibleValidCount > 0,
+  }
+}
+
 export function ImportPreviewStep({
   parsedResult,
   accounts,
@@ -49,20 +312,10 @@ export function ImportPreviewStep({
   onSubmitImport,
 }: {
   parsedResult: ParseManualImportResult
-  accounts: ReadonlyArray<{
-    id: string
-    name: string
-    type: string
-    currency: string
-  }>
+  accounts: ReadonlyArray<ImportAccount>
   accountSelectItems: Array<{ value: string; label: string }>
   effectiveAccountId: string
-  selectedAccount?: {
-    id: string
-    name: string
-    type: string
-    currency: string
-  }
+  selectedAccount?: ImportAccount
   defaultCurrency: string
   importPending: boolean
   importIsError: boolean
@@ -93,26 +346,16 @@ export function ImportPreviewStep({
     }))
   )
 
-  const validRows = useMemo(
-    () => parsedResult.rows.filter((r) => r.valid),
-    [parsedResult]
-  )
-  const invalidRowsCount = parsedResult.rows.length - validRows.length
-  const selectedValidRows = useMemo(
-    () => validRows.filter((r) => !deselectedIndices.has(r.index)),
-    [validRows, deselectedIndices]
-  )
-  const attentionRows = useMemo(
-    () => getAttentionRows(parsedResult.rows),
-    [parsedResult]
-  )
-  const displayedRows = useMemo(
-    () =>
-      previewFilter === "attention" && attentionRows.length > 0
-        ? attentionRows
-        : parsedResult.rows,
-    [previewFilter, attentionRows, parsedResult]
-  )
+  const {
+    validRows,
+    invalidRowsCount,
+    selectedValidRows,
+    attentionRows,
+    displayedRows,
+    visibleValidRows,
+    allVisibleValidSelected,
+    someVisibleValidSelected,
+  } = usePreviewRows(parsedResult, previewFilter, deselectedIndices)
 
   const summaryStats = useMemo(
     () =>
@@ -128,16 +371,6 @@ export function ImportPreviewStep({
     [selectedValidRows, selectedAccount]
   )
 
-  const visibleValidRows = useMemo(
-    () => displayedRows.filter((r) => r.valid),
-    [displayedRows]
-  )
-  const selectedVisibleValidCount = useMemo(
-    () =>
-      visibleValidRows.filter((r) => !deselectedIndices.has(r.index)).length,
-    [visibleValidRows, deselectedIndices]
-  )
-
   function toggleAllVisibleValid(checked: boolean) {
     toggleAllVisibleValidInStore(
       visibleValidRows.map((row) => row.index),
@@ -145,10 +378,17 @@ export function ImportPreviewStep({
     )
   }
 
-  const allVisibleValidSelected =
-    visibleValidRows.length > 0 &&
-    selectedVisibleValidCount === visibleValidRows.length
-  const someVisibleValidSelected = selectedVisibleValidCount > 0
+  const invalidSummary =
+    invalidRowsCount > 0
+      ? ` · ${invalidRowsCount} invalid ${pluralize(invalidRowsCount, "row", "rows")} excluded`
+      : ""
+  const hasUnconfirmedMismatch =
+    mismatchedCurrencies.length > 0 && !confirmCurrencyMismatch
+  const submitDisabled =
+    selectedValidRows.length === 0 ||
+    !selectedAccount ||
+    importPending ||
+    hasUnconfirmedMismatch
 
   return (
     <Card>
@@ -160,146 +400,43 @@ export function ImportPreviewStep({
           </CardTitle>
           <CardDescription>
             {selectedValidRows.length} of {validRows.length} valid{" "}
-            {validRows.length === 1 ? "row" : "rows"} selected
-            {invalidRowsCount > 0
-              ? ` · ${invalidRowsCount} invalid ${invalidRowsCount === 1 ? "row" : "rows"} excluded`
-              : ""}
-            . Unmatched categories default to Other and unmatched tags are
-            dropped.
+            {pluralize(validRows.length, "row", "rows")} selected
+            {invalidSummary}. Unmatched categories default to Other and
+            unmatched tags are dropped.
           </CardDescription>
         </div>
-        {accounts.length > 0 && (
-          <div className="flex items-center gap-2">
-            {selectedAccount &&
-              (() => {
-                const badge = getAccountTypeBadge(selectedAccount.type)
-                return <Badge className={badge.className}>{badge.label}</Badge>
-              })()}
-            <Label htmlFor="preview-account" className="sr-only">
-              Target account
-            </Label>
-            <AccountSelect
-              id="preview-account"
-              disabled={importPending}
-              className="w-48"
-              items={accountSelectItems}
-              value={effectiveAccountId}
-              onValueChange={setSelectedAccountId}
-            />
-          </div>
-        )}
+        <PreviewAccountSelector
+          accountsCount={accounts.length}
+          selectedAccount={selectedAccount}
+          accountSelectItems={accountSelectItems}
+          effectiveAccountId={effectiveAccountId}
+          disabled={importPending}
+          onSelectAccount={setSelectedAccountId}
+        />
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-summary px-4 py-3">
-          <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-            <div>
-              <dt className="text-muted-foreground">Expenses</dt>
-              <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
-                {summaryStats.totals
-                  .map((t) => formatMinorCurrency(t.expensesMinor, t.currency))
-                  .join(" · ")}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Income</dt>
-              <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
-                {summaryStats.totals
-                  .map((t) => formatMinorCurrency(t.incomeMinor, t.currency))
-                  .join(" · ")}
-              </dd>
-            </div>
-            {summaryStats.dateSpan && (
-              <div>
-                <dt className="text-muted-foreground">Date span</dt>
-                <dd className="mt-0.5 font-mono text-sm font-medium tabular-nums">
-                  {summaryStats.dateSpan}
-                </dd>
-              </div>
-            )}
-          </dl>
+        <PreviewSummaryBar
+          summaryStats={summaryStats}
+          totalRowsCount={parsedResult.rows.length}
+          attentionCount={attentionRows.length}
+          previewFilter={previewFilter}
+          onFilterChange={setPreviewFilter}
+        />
 
-          {attentionRows.length > 0 && (
-            <div
-              role="group"
-              aria-label="Filter preview rows"
-              className="flex items-center gap-1 rounded-4xl border border-border bg-card p-0.5"
-            >
-              <Button
-                type="button"
-                size="xs"
-                aria-pressed={previewFilter === "all"}
-                variant={previewFilter === "all" ? "secondary" : "ghost"}
-                onClick={() => setPreviewFilter("all")}
-              >
-                All ({parsedResult.rows.length})
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                aria-pressed={previewFilter === "attention"}
-                variant={previewFilter === "attention" ? "secondary" : "ghost"}
-                onClick={() => setPreviewFilter("attention")}
-              >
-                Needs attention ({attentionRows.length})
-              </Button>
-            </div>
-          )}
-        </div>
+        <CurrencyMismatchAlert
+          mismatchedCurrencies={mismatchedCurrencies}
+          selectedAccount={selectedAccount}
+          confirmed={confirmCurrencyMismatch}
+          disabled={importPending}
+          onConfirmChange={setConfirmCurrencyMismatch}
+        />
 
-        {mismatchedCurrencies.length > 0 && selectedAccount && (
-          <Alert variant="destructive">
-            <AlertTriangleIcon className="size-4" />
-            <AlertTitle>Currency mismatch</AlertTitle>
-            <AlertDescription className="space-y-2.5">
-              <p>
-                Selected rows are in {mismatchedCurrencies.join(", ")}, but{" "}
-                <strong>{selectedAccount.name}</strong> uses{" "}
-                {selectedAccount.currency}. Switch the target account above or
-                confirm below before importing.
-              </p>
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-                <Checkbox
-                  checked={confirmCurrencyMismatch}
-                  disabled={importPending}
-                  onCheckedChange={(checked) =>
-                    setConfirmCurrencyMismatch(Boolean(checked))
-                  }
-                />
-                <span>
-                  Import anyway into {selectedAccount.name} (
-                  {selectedAccount.currency})
-                </span>
-              </label>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {invalidRowsCount > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-warning-border bg-warning px-4 py-2.5 text-xs text-warning-foreground">
-            <div className="flex items-center gap-2">
-              <AlertTriangleIcon
-                className="size-4 shrink-0"
-                aria-hidden="true"
-              />
-              <span>
-                {invalidRowsCount} invalid{" "}
-                {invalidRowsCount === 1 ? "row" : "rows"} will be skipped
-                automatically. You can import the {selectedValidRows.length}{" "}
-                valid {selectedValidRows.length === 1 ? "row" : "rows"} now or
-                go back to edit the output.
-              </span>
-            </div>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={importPending}
-              onClick={() => setStep(2)}
-            >
-              Edit output
-            </Button>
-          </div>
-        )}
+        <SkippedInvalidRowsBanner
+          invalidRowsCount={invalidRowsCount}
+          selectedValidCount={selectedValidRows.length}
+          disabled={importPending}
+          onEditOutput={() => setStep(2)}
+        />
 
         {importIsError && (
           <Alert variant="destructive">
@@ -334,17 +471,14 @@ export function ImportPreviewStep({
         </Button>
         <Button
           type="button"
-          disabled={
-            selectedValidRows.length === 0 ||
-            !selectedAccount ||
-            importPending ||
-            (mismatchedCurrencies.length > 0 && !confirmCurrencyMismatch)
-          }
+          disabled={submitDisabled}
           onClick={() => onSubmitImport(selectedValidRows)}
         >
-          {importPending
-            ? "Importing..."
-            : `Import ${selectedValidRows.length} ${selectedValidRows.length === 1 ? "transaction" : "transactions"}${selectedAccount ? ` to ${selectedAccount.name}` : ""}`}
+          {formatSubmitLabel(
+            importPending,
+            selectedValidRows.length,
+            selectedAccount?.name
+          )}
         </Button>
       </CardFooter>
     </Card>

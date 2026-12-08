@@ -20,14 +20,8 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
+import { SettingsSelectField } from "./settings-select-field"
 import { accountsQuery } from "@/lib/api/accounts"
 import {
   createSenderApi,
@@ -252,54 +246,28 @@ export function GmailSendersTab({
               />
             </Field>
 
-            <Field>
-              <FieldLabel>Sender role</FieldLabel>
-              <Select
-                items={SENDER_ROLE_OPTIONS}
-                value={newSender.role}
-                onValueChange={(v) => {
-                  if (v === "auto" || v === "card_charge" || v === "receipt") {
-                    setNewSender((prev) => ({ ...prev, role: v }))
-                  }
-                }}
-              >
-                <SelectTrigger className="w-full" aria-label="Sender role">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SENDER_ROLE_OPTIONS.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-
-            <Field>
-              <FieldLabel>Default account</FieldLabel>
-              <Select
-                items={defaultAccountItems}
-                value={newSender.accountId}
-                onValueChange={(v) =>
-                  setNewSender((prev) => ({
-                    ...prev,
-                    accountId: v ?? NO_DEFAULT_ACCOUNT,
-                  }))
+            <SettingsSelectField
+              label="Sender role"
+              items={SENDER_ROLE_OPTIONS}
+              value={newSender.role}
+              onValueChange={(v) => {
+                if (v === "auto" || v === "card_charge" || v === "receipt") {
+                  setNewSender((prev) => ({ ...prev, role: v }))
                 }
-              >
-                <SelectTrigger className="w-full" aria-label="Default account">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {defaultAccountItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
+              }}
+            />
+
+            <SettingsSelectField
+              label="Default account"
+              items={defaultAccountItems}
+              value={newSender.accountId}
+              onValueChange={(v) =>
+                setNewSender((prev) => ({
+                  ...prev,
+                  accountId: v ?? NO_DEFAULT_ACCOUNT,
+                }))
+              }
+            />
 
             <div className="flex items-end gap-2">
               <Field className="min-w-0 flex-1">

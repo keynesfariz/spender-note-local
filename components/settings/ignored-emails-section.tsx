@@ -28,12 +28,266 @@ import {
   promoteIgnoredEmailApi,
   triageIgnoredEmailsQuery,
 } from "@/lib/api/triage"
-import { type SavedSettingsView } from "@/lib/api/types.generated"
+import {
+  type IgnoredEmailItem,
+  type SavedSettingsView,
+} from "@/lib/api/types.generated"
 import { formatMinorCurrency, formatUtcInTimezone } from "@/lib/format"
 import { IgnoredEmailBodyPreview } from "./ignored-email-body"
 
 const ALL_SENDERS = "__all__"
 const IGNORED_PAGE_SIZE = 25
+
+function buildSenderSelectItems(
+  availableSenders: readonly string[] | undefined,
+  senderFilter: string
+) {
+  const items = [
+    { value: ALL_SENDERS, label: "All senders" },
+    ...(availableSenders ?? []).map((sender) => ({
+      value: sender,
+      label: sender,
+    })),
+  ]
+  if (
+    senderFilter !== ALL_SENDERS &&
+    !items.some((item) => item.value === senderFilter)
+  ) {
+    items.push({ value: senderFilter, label: senderFilter })
+  }
+  return items
+}
+
+function IgnoredEmailAmountBadge({ item }: { item: IgnoredEmailItem }) {
+  if (item.amount_minor !== null && item.amount_minor > 0 && item.currency) {
+    return (
+      <Badge variant="secondary" className="tabular-nums">
+        {formatMinorCurrency(item.amount_minor, item.currency)}
+      </Badge>
+    )
+  }
+  return (
+    <Badge variant="outline">
+      {item.preLlmSkipped ? "Skipped before extraction" : "No draft amount"}
+    </Badge>
+  )
+}
+
+function IgnoredEmailRow({
+  item,
+  timezone,
+  showSeparator,
+  isPromotePending,
+  isPromotingThis,
+  onPromote,
+}: {
+  item: IgnoredEmailItem
+  timezone: string | null | undefined
+  showSeparator: boolean
+  isPromotePending: boolean
+  isPromotingThis: boolean
+  onPromote: () => void
+}) {
+  const timestamp = formatUtcInTimezone(
+    item.occurred_at_utc ?? item.received_at_utc,
+    timezone
+  )
+  const metaLine = [item.sender_email, timestamp, item.merchant_raw]
+    .filter(Boolean)
+    .join(" · ")
+  const patternLine = [
+    `Pattern: ${item.triage_subject_pattern || "(any)"}`,
+    item.triage_body_cue ? `Cue: ${item.triage_body_cue}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
+  return (
+    <div>
+      {showSeparator && <Separator className="mb-3" />}
+      <div className="space-y-2.5 rounded-lg border bg-muted/25 p-3 text-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium wrap-break-word text-foreground">
+                {item.subject || "Untitled email"}
+              </span>
+              <IgnoredEmailAmountBadge item={item} />
+            </div>
+            <p className="text-xs text-muted-foreground">{metaLine}</p>
+            <p className="font-mono text-xs wrap-break-word text-muted-foreground">
+              {patternLine}
+            </p>
+          </div>
+
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isPromotePending}
+            onClick={onPromote}
+          >
+            {isPromotingThis ? "Promoting..." : "Promote"}
+          </Button>
+        </div>
+
+        <IgnoredEmailBodyPreview emailId={item.email_id} />
+      </div>
+    </div>
+  )
+}
+
+function IgnoredEmailsPagination({
+  clampedPage,
+  totalPages,
+  totalCount,
+  isFetching,
+  onPreviousPage,
+  onNextPage,
+}: {
+  clampedPage: number
+  totalPages: number
+  totalCount: number
+  isFetching: boolean
+  onPreviousPage: () => void
+  onNextPage: () => void
+}) {
+  const rangeStart = (clampedPage - 1) * IGNORED_PAGE_SIZE + 1
+  const rangeEnd = Math.min(clampedPage * IGNORED_PAGE_SIZE, totalCount)
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
+      <span>
+        Showing {rangeStart}–{rangeEnd} of {totalCount} ignored{" "}
+        {totalCount === 1 ? "email" : "emails"}
+      </span>
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={clampedPage <= 1 || isFetching}
+          onClick={onPreviousPage}
+        >
+          Previous page
+        </Button>
+        <span className="tabular-nums">
+          Page {clampedPage} of {totalPages}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={clampedPage >= totalPages || isFetching}
+          onClick={onNextPage}
+        >
+          Next page
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function IgnoredEmailsList({
+  isPending,
+  isError,
+  error,
+  data,
+  page,
+  isFetching,
+  hasActiveFilters,
+  timezone,
+  promotingEmailId,
+  isPromotePending,
+  onPromote,
+  onPreviousPage,
+  onNextPage,
+}: {
+  isPending: boolean
+  isError: boolean
+  error: unknown
+  data: { items: readonly IgnoredEmailItem[]; totalCount: number } | undefined
+  page: number
+  isFetching: boolean
+  hasActiveFilters: boolean
+  timezone: string | null | undefined
+  promotingEmailId: string | undefined
+  isPromotePending: boolean
+  onPromote: (emailId: string) => void
+  onPreviousPage: () => void
+  onNextPage: () => void
+}) {
+  if (isPending) {
+    return (
+      <div className="space-y-3">
+        <Skeleton className="h-20 w-full" />
+        <Skeleton className="h-20 w-full" />
+      </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>
+          {error instanceof Error
+            ? error.message
+            : "Failed to load ignored emails."}
+        </AlertDescription>
+      </Alert>
+    )
+  }
+
+  const items = data ? data.items : []
+  const totalCount = data ? data.totalCount : 0
+
+  if (items.length === 0) {
+    return (
+      <p className="py-4 text-sm text-muted-foreground">
+        {hasActiveFilters
+          ? "No ignored emails match the current filters."
+          : "No ignored emails stored right now."}
+      </p>
+    )
+  }
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / IGNORED_PAGE_SIZE))
+  const clampedPage = Math.min(page, totalPages)
+
+  return (
+    <div className="space-y-3">
+      {items.map((item, idx) => (
+        <IgnoredEmailRow
+          key={item.email_id}
+          item={item}
+          timezone={timezone}
+          showSeparator={idx > 0}
+          isPromotePending={isPromotePending}
+          isPromotingThis={isPromotePending && promotingEmailId === item.email_id}
+          onPromote={() => onPromote(item.email_id)}
+        />
+      ))}
+
+      {totalCount > IGNORED_PAGE_SIZE && (
+        <IgnoredEmailsPagination
+          clampedPage={clampedPage}
+          totalPages={totalPages}
+          totalCount={totalCount}
+          isFetching={isFetching}
+          onPreviousPage={onPreviousPage}
+          onNextPage={onNextPage}
+        />
+      )}
+    </div>
+  )
+}
+
+function getPromoteErrorMessage(isError: boolean, error: unknown): string | null {
+  if (!isError) return null
+  return error instanceof Error
+    ? error.message
+    : "Failed to promote ignored email."
+}
 
 export function IgnoredEmailsSection({
   settings,
@@ -48,57 +302,39 @@ export function IgnoredEmailsSection({
   })
 
   const { sender: senderFilter, search, page } = filters
+  const trimmedSearch = search.trim()
+  const activeSender = senderFilter === ALL_SENDERS ? undefined : senderFilter
 
   const ignoredQuery = useQuery(
     triageIgnoredEmailsQuery({
-      senderEmail: senderFilter === ALL_SENDERS ? undefined : senderFilter,
-      search: search.trim() || undefined,
+      senderEmail: activeSender,
+      search: trimmedSearch || undefined,
       page,
       pageSize: IGNORED_PAGE_SIZE,
     })
   )
 
-  const availableSenders = ignoredQuery.data?.availableSenders
-  const senderSelectItems = useMemo(() => {
-    const items = [
-      { value: ALL_SENDERS, label: "All senders" },
-      ...(availableSenders ?? []).map((sender) => ({
-        value: sender,
-        label: sender,
-      })),
-    ]
-    if (
-      senderFilter !== ALL_SENDERS &&
-      !items.some((item) => item.value === senderFilter)
-    ) {
-      items.push({ value: senderFilter, label: senderFilter })
-    }
-    return items
-  }, [availableSenders, senderFilter])
+  const data = ignoredQuery.data
+  const availableSenders = data?.availableSenders
+  const senderSelectItems = useMemo(
+    () => buildSenderSelectItems(availableSenders, senderFilter),
+    [availableSenders, senderFilter]
+  )
 
   const promoteIgnoredMutation = useMutation({
     mutationFn: promoteIgnoredEmailApi,
     onSuccess: () => {
-      if ((ignoredQuery.data?.items.length ?? 0) <= 1 && page > 1) {
+      if ((data?.items.length ?? 0) <= 1 && page > 1) {
         setFilters((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }))
       }
       invalidateTriageRelatedQueries(queryClient)
     },
   })
 
-  const promoteError = promoteIgnoredMutation.isError
-    ? promoteIgnoredMutation.error instanceof Error
-      ? promoteIgnoredMutation.error.message
-      : "Failed to promote ignored email."
-    : null
-
-  const ignoredItems = ignoredQuery.data?.items ?? []
-  const ignoredTotalCount = ignoredQuery.data?.totalCount ?? 0
-  const ignoredTotalPages = Math.max(
-    1,
-    Math.ceil(ignoredTotalCount / IGNORED_PAGE_SIZE)
+  const promoteError = getPromoteErrorMessage(
+    promoteIgnoredMutation.isError,
+    promoteIgnoredMutation.error
   )
-  const clampedPage = Math.min(page, ignoredTotalPages)
 
   return (
     <Card>
@@ -153,141 +389,28 @@ export function IgnoredEmailsSection({
           </Alert>
         )}
 
-        {ignoredQuery.isPending ? (
-          <div className="space-y-3">
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-20 w-full" />
-          </div>
-        ) : ignoredQuery.isError ? (
-          <Alert variant="destructive">
-            <AlertDescription>
-              {ignoredQuery.error instanceof Error
-                ? ignoredQuery.error.message
-                : "Failed to load ignored emails."}
-            </AlertDescription>
-          </Alert>
-        ) : ignoredItems.length === 0 ? (
-          <p className="py-4 text-sm text-muted-foreground">
-            {senderFilter !== ALL_SENDERS || search.trim()
-              ? "No ignored emails match the current filters."
-              : "No ignored emails stored right now."}
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {ignoredItems.map((item, idx) => {
-              const hasDraftAmount =
-                item.amount_minor !== null &&
-                item.amount_minor > 0 &&
-                Boolean(item.currency)
-              const isPromotingThis =
-                promoteIgnoredMutation.isPending &&
-                promoteIgnoredMutation.variables === item.email_id
-
-              return (
-                <div key={item.email_id}>
-                  {idx > 0 && <Separator className="mb-3" />}
-                  <div className="space-y-2.5 rounded-lg border bg-muted/25 p-3 text-sm">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium wrap-break-word text-foreground">
-                            {item.subject || "Untitled email"}
-                          </span>
-                          {hasDraftAmount && item.currency ? (
-                            <Badge variant="secondary" className="tabular-nums">
-                              {formatMinorCurrency(
-                                item.amount_minor!,
-                                item.currency
-                              )}
-                            </Badge>
-                          ) : item.preLlmSkipped ? (
-                            <Badge variant="outline">
-                              Skipped before extraction
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline">No draft amount</Badge>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          {item.sender_email} ·{" "}
-                          {formatUtcInTimezone(
-                            item.occurred_at_utc ?? item.received_at_utc,
-                            settings?.timezone
-                          )}
-                          {item.merchant_raw ? ` · ${item.merchant_raw}` : ""}
-                        </p>
-                        <p className="font-mono text-xs wrap-break-word text-muted-foreground">
-                          Pattern: {item.triage_subject_pattern || "(any)"}
-                          {item.triage_body_cue
-                            ? ` · Cue: ${item.triage_body_cue}`
-                            : ""}
-                        </p>
-                      </div>
-
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={promoteIgnoredMutation.isPending}
-                        onClick={() =>
-                          promoteIgnoredMutation.mutate(item.email_id)
-                        }
-                      >
-                        {isPromotingThis ? "Promoting..." : "Promote"}
-                      </Button>
-                    </div>
-
-                    <IgnoredEmailBodyPreview emailId={item.email_id} />
-                  </div>
-                </div>
-              )
-            })}
-
-            {ignoredTotalCount > IGNORED_PAGE_SIZE && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
-                <span>
-                  Showing {(clampedPage - 1) * IGNORED_PAGE_SIZE + 1}–
-                  {Math.min(clampedPage * IGNORED_PAGE_SIZE, ignoredTotalCount)}{" "}
-                  of {ignoredTotalCount} ignored{" "}
-                  {ignoredTotalCount === 1 ? "email" : "emails"}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={clampedPage <= 1 || ignoredQuery.isFetching}
-                    onClick={() =>
-                      setFilters((prev) => ({
-                        ...prev,
-                        page: Math.max(1, prev.page - 1),
-                      }))
-                    }
-                  >
-                    Previous page
-                  </Button>
-                  <span className="tabular-nums">
-                    Page {clampedPage} of {ignoredTotalPages}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                      clampedPage >= ignoredTotalPages ||
-                      ignoredQuery.isFetching
-                    }
-                    onClick={() =>
-                      setFilters((prev) => ({ ...prev, page: prev.page + 1 }))
-                    }
-                  >
-                    Next page
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        <IgnoredEmailsList
+          isPending={ignoredQuery.isPending}
+          isError={ignoredQuery.isError}
+          error={ignoredQuery.error}
+          data={data}
+          page={page}
+          isFetching={ignoredQuery.isFetching}
+          hasActiveFilters={Boolean(activeSender || trimmedSearch)}
+          timezone={settings?.timezone}
+          promotingEmailId={promoteIgnoredMutation.variables}
+          isPromotePending={promoteIgnoredMutation.isPending}
+          onPromote={(emailId) => promoteIgnoredMutation.mutate(emailId)}
+          onPreviousPage={() =>
+            setFilters((prev) => ({
+              ...prev,
+              page: Math.max(1, prev.page - 1),
+            }))
+          }
+          onNextPage={() =>
+            setFilters((prev) => ({ ...prev, page: prev.page + 1 }))
+          }
+        />
       </CardContent>
     </Card>
   )

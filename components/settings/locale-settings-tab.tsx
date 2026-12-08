@@ -13,16 +13,233 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Field, FieldLabel } from "@/components/ui/field"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { updateLocaleSettingsApi } from "@/lib/api/settings"
 import { type SavedSettingsView } from "@/lib/api/types.generated"
+import { SettingsSelectField, type SelectOption } from "./settings-select-field"
+
+const LOCALE_INVALIDATION_KEYS = [
+  "settings",
+  "spending",
+  "transactions",
+  "triage",
+  "accounts",
+] as const
+
+type CountryCatalogItem = SavedSettingsView["countryCatalog"][number]
+
+function buildCountryItems(
+  catalog: readonly CountryCatalogItem[],
+  currency: string | null,
+  filterByCurrency: boolean
+): SelectOption[] {
+  const items = filterByCurrency
+    ? catalog.filter((c) => c.currency === currency)
+    : catalog
+  return items.map((c) => ({
+    value: c.code,
+    label: `${c.name} (${c.currency})`,
+  }))
+}
+
+function buildTimezoneItems(
+  timezones: readonly string[],
+  selectedTimezone: string
+): SelectOption[] {
+  const base = timezones.map((tz) => ({ value: tz, label: tz }))
+  if (selectedTimezone && !base.some((item) => item.value === selectedTimezone)) {
+    base.push({ value: selectedTimezone, label: selectedTimezone })
+  }
+  return base
+}
+
+function getCurrencyLockHint(
+  currencyLocked: boolean,
+  currency: string | null,
+  hasSelectedCountry: boolean
+): string {
+  if (!currencyLocked) {
+    return "Currency is derived from your country and locks once accounts or transactions exist."
+  }
+  const suffix = hasSelectedCountry
+    ? "Timezone remains editable."
+    : "Select a matching country or add its country file."
+  return `Currency (${currency}) is locked because accounts or transactions exist. ${suffix}`
+}
+
+function UnsupportedCountryNotice({
+  savedCountryCode,
+  currencyLocked,
+  currency,
+}: {
+  savedCountryCode: string
+  currencyLocked: boolean
+  currency: string | null
+}) {
+  return (
+    <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+      Saved country <strong>{savedCountryCode}</strong> is not present in{" "}
+      <code>countries/</code>.{" "}
+      {currencyLocked
+        ? `Add countries/${savedCountryCode}.json to keep using ${currency}.`
+        : `Select an available country below or add countries/${savedCountryCode}.json.`}
+    </p>
+  )
+}
+
+function normalizeLocaleSettings(settings: SavedSettingsView | undefined) {
+  if (!settings) {
+    return {
+      catalog: [] as readonly CountryCatalogItem[],
+      savedCountryCode: "",
+      savedTimezone: "",
+      currency: null as string | null,
+      currencyLocked: false,
+      hasUnsupportedSavedCountry: false,
+    }
+  }
+  const savedCountryCode = (settings.country_code ?? "").trim().toUpperCase()
+  const hasUnsupportedSavedCountry =
+    savedCountryCode !== "" &&
+    !settings.countryCatalog.some((c) => c.code === savedCountryCode)
+  return {
+    catalog: settings.countryCatalog,
+    savedCountryCode,
+    savedTimezone: settings.timezone ?? "",
+    currency: settings.currency,
+    currencyLocked: settings.currencyLocked,
+    hasUnsupportedSavedCountry,
+  }
+}
+
+function resolveLocaleSelection(
+  catalog: readonly CountryCatalogItem[],
+  countryCode: string,
+  timezone: string,
+  currency: string | null,
+  currencyLocked: boolean
+) {
+  const selectedCountry = catalog.find((c) => c.code === countryCode)
+  const hasSelectedCountry = Boolean(selectedCountry)
+  const canRepairLockedCountry =
+    currencyLocked &&
+    !hasSelectedCountry &&
+    catalog.some((c) => c.currency === currency)
+  return {
+    selectedCountry,
+    hasSelectedCountry,
+    canRepairLockedCountry,
+    countryDisabled: currencyLocked && !canRepairLockedCountry,
+    countryValue: hasSelectedCountry ? countryCode : null,
+    timezoneValue: hasSelectedCountry && timezone ? timezone : null,
+  }
+}
+
+function LocaleSettingsForm({
+  catalog,
+  savedCountryCode,
+  savedTimezone,
+  currency,
+  currencyLocked,
+  isSaving,
+  onSave,
+}: {
+  catalog: readonly CountryCatalogItem[]
+  savedCountryCode: string
+  savedTimezone: string
+  currency: string | null
+  currencyLocked: boolean
+  isSaving: boolean
+  onSave: (payload: {
+    country_code: string
+    timezone: string | undefined
+    currency: string | undefined
+  }) => void
+}) {
+  const [countryDraft, setCountryDraft] = useState<string | null>(null)
+  const [timezoneDraft, setTimezoneDraft] = useState<string | null>(null)
+
+  const countryCode = (countryDraft ?? savedCountryCode).trim().toUpperCase()
+  const timezone = timezoneDraft ?? savedTimezone
+  const {
+    selectedCountry,
+    hasSelectedCountry,
+    canRepairLockedCountry,
+    countryDisabled,
+    countryValue,
+    timezoneValue,
+  } = resolveLocaleSelection(
+    catalog,
+    countryCode,
+    timezone,
+    currency,
+    currencyLocked
+  )
+
+  const countryItems = useMemo(
+    () => buildCountryItems(catalog, currency, canRepairLockedCountry),
+    [catalog, currency, canRepairLockedCountry]
+  )
+
+  const timezoneItems = useMemo(
+    () =>
+      selectedCountry
+        ? buildTimezoneItems(selectedCountry.timezones, timezone)
+        : [],
+    [selectedCountry, timezone]
+  )
+
+  function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!countryCode) return
+    onSave({
+      country_code: countryCode,
+      timezone: timezone || undefined,
+      currency: currencyLocked
+        ? (currency ?? undefined)
+        : selectedCountry?.currency,
+    })
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
+      <SettingsSelectField
+        label="Country"
+        items={countryItems}
+        value={countryValue}
+        placeholder="Select country..."
+        disabled={countryDisabled}
+        onValueChange={(nextCode) => {
+          const code = nextCode ?? ""
+          setCountryDraft(code)
+          const match = catalog.find((c) => c.code === code)
+          if (match) setTimezoneDraft(match.defaultTimezone)
+        }}
+      />
+
+      <SettingsSelectField
+        label="Timezone"
+        items={timezoneItems}
+        value={timezoneValue}
+        placeholder="Select timezone..."
+        disabled={!hasSelectedCountry}
+        onValueChange={(val) => setTimezoneDraft(val ?? "")}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-4 sm:col-span-2">
+        <p className="text-xs text-muted-foreground">
+          {getCurrencyLockHint(currencyLocked, currency, hasSelectedCountry)}
+        </p>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={!hasSelectedCountry || isSaving}
+        >
+          {isSaving ? "Saving..." : "Save locale"}
+        </Button>
+      </div>
+    </form>
+  )
+}
 
 export function LocaleSettingsTab({
   settings,
@@ -30,67 +247,24 @@ export function LocaleSettingsTab({
   settings: SavedSettingsView | undefined
 }) {
   const queryClient = useQueryClient()
-  const [countryDraft, setCountryDraft] = useState<string | null>(null)
-  const [timezoneDraft, setTimezoneDraft] = useState<string | null>(null)
   const [localeMessage, setLocaleMessage] = useState<string | null>(null)
 
-  const rawCountryCode = countryDraft ?? settings?.country_code ?? ""
-  const countryCode = rawCountryCode.trim().toUpperCase()
-  const timezone = timezoneDraft ?? settings?.timezone ?? ""
-
-  const selectedCountry = (settings?.countryCatalog ?? []).find(
-    (c) => c.code === countryCode
-  )
-  const savedCountryCode = (settings?.country_code ?? "").trim().toUpperCase()
-  const hasUnsupportedSavedCountry =
-    savedCountryCode !== "" &&
-    !(settings?.countryCatalog ?? []).some((c) => c.code === savedCountryCode)
-  const canRepairLockedCountry =
-    Boolean(settings?.currencyLocked) &&
-    !selectedCountry &&
-    (settings?.countryCatalog ?? []).some(
-      (c) => c.currency === settings?.currency
-    )
-
-  const countryItems = useMemo(
-    () =>
-      (settings?.countryCatalog ?? []).flatMap((c) =>
-        canRepairLockedCountry && c.currency !== settings?.currency
-          ? []
-          : [
-              {
-                value: c.code,
-                label: `${c.name} (${c.currency})`,
-              },
-            ]
-      ),
-    [settings?.countryCatalog, settings?.currency, canRepairLockedCountry]
-  )
-
-  const timezoneItems = useMemo(() => {
-    const base = (selectedCountry?.timezones ?? []).map((tz) => ({
-      value: tz,
-      label: tz,
-    }))
-    if (
-      selectedCountry &&
-      timezone &&
-      !base.some((item) => item.value === timezone)
-    ) {
-      base.push({ value: timezone, label: timezone })
-    }
-    return base
-  }, [selectedCountry, timezone])
+  const {
+    catalog,
+    savedCountryCode,
+    savedTimezone,
+    currency,
+    currencyLocked,
+    hasUnsupportedSavedCountry,
+  } = normalizeLocaleSettings(settings)
 
   const localeMutation = useMutation({
     mutationFn: updateLocaleSettingsApi,
     onSuccess: () => {
       setLocaleMessage("Locale settings saved.")
-      void queryClient.invalidateQueries({ queryKey: ["settings"] })
-      void queryClient.invalidateQueries({ queryKey: ["spending"] })
-      void queryClient.invalidateQueries({ queryKey: ["transactions"] })
-      void queryClient.invalidateQueries({ queryKey: ["triage"] })
-      void queryClient.invalidateQueries({ queryKey: ["accounts"] })
+      for (const key of LOCALE_INVALIDATION_KEYS) {
+        void queryClient.invalidateQueries({ queryKey: [key] })
+      }
     },
     onError: (err) => {
       setLocaleMessage(
@@ -98,18 +272,6 @@ export function LocaleSettingsTab({
       )
     },
   })
-
-  function handleLocaleSubmit(e: SubmitEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if (!countryCode) return
-    localeMutation.mutate({
-      country_code: countryCode,
-      timezone: timezone || undefined,
-      currency: settings?.currencyLocked
-        ? (settings.currency ?? undefined)
-        : selectedCountry?.currency,
-    })
-  }
 
   return (
     <Card>
@@ -119,96 +281,32 @@ export function LocaleSettingsTab({
           All monthly reports and account balances use your selected
           country&apos;s IANA timezone and ISO 4217 currency.
         </CardDescription>
-        {settings?.currency && (
+        {currency && (
           <CardAction>
             <Badge variant="secondary" className="font-mono">
-              {settings.currency}
+              {currency}
             </Badge>
           </CardAction>
         )}
       </CardHeader>
       <CardContent className="space-y-4">
         {hasUnsupportedSavedCountry && (
-          <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-            Saved country <strong>{savedCountryCode}</strong> is not present in{" "}
-            <code>countries/</code>.{" "}
-            {settings?.currencyLocked
-              ? `Add countries/${savedCountryCode}.json to keep using ${settings.currency}.`
-              : `Select an available country below or add countries/${savedCountryCode}.json.`}
-          </p>
+          <UnsupportedCountryNotice
+            savedCountryCode={savedCountryCode}
+            currencyLocked={currencyLocked}
+            currency={currency}
+          />
         )}
-        <form
-          onSubmit={handleLocaleSubmit}
-          className="grid gap-4 sm:grid-cols-2"
-        >
-          <Field>
-            <FieldLabel>Country</FieldLabel>
-            <Select
-              items={countryItems}
-              value={selectedCountry ? countryCode : null}
-              disabled={
-                Boolean(settings?.currencyLocked) && !canRepairLockedCountry
-              }
-              onValueChange={(nextCode) => {
-                const code = nextCode ?? ""
-                setCountryDraft(code)
-                const match = settings?.countryCatalog.find(
-                  (c) => c.code === code
-                )
-                if (match) setTimezoneDraft(match.defaultTimezone)
-              }}
-            >
-              <SelectTrigger className="w-full" aria-label="Country">
-                <SelectValue placeholder="Select country..." />
-              </SelectTrigger>
-              <SelectContent>
-                {countryItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
 
-          <Field>
-            <FieldLabel>Timezone</FieldLabel>
-            <Select
-              items={timezoneItems}
-              value={selectedCountry ? timezone || null : null}
-              disabled={!selectedCountry}
-              onValueChange={(val) => setTimezoneDraft(val ?? "")}
-            >
-              <SelectTrigger className="w-full" aria-label="Timezone">
-                <SelectValue placeholder="Select timezone..." />
-              </SelectTrigger>
-              <SelectContent>
-                {timezoneItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-
-          <div className="flex flex-wrap items-center justify-between gap-4 sm:col-span-2">
-            <p className="text-xs text-muted-foreground">
-              {settings?.currencyLocked
-                ? selectedCountry
-                  ? `Currency (${settings.currency}) is locked because accounts or transactions exist. Timezone remains editable.`
-                  : `Currency (${settings.currency}) is locked because accounts or transactions exist. Select a matching country or add its country file.`
-                : "Currency is derived from your country and locks once accounts or transactions exist."}
-            </p>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={!selectedCountry || localeMutation.isPending}
-            >
-              {localeMutation.isPending ? "Saving..." : "Save locale"}
-            </Button>
-          </div>
-        </form>
+        <LocaleSettingsForm
+          catalog={catalog}
+          savedCountryCode={savedCountryCode}
+          savedTimezone={savedTimezone}
+          currency={currency}
+          currencyLocked={currencyLocked}
+          isSaving={localeMutation.isPending}
+          onSave={(payload) => localeMutation.mutate(payload)}
+        />
 
         {localeMessage && <p className="text-sm">{localeMessage}</p>}
       </CardContent>

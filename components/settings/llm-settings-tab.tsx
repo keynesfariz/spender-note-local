@@ -1,7 +1,7 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type SubmitEvent } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -35,21 +35,28 @@ import {
   syncStatusQuery,
 } from "@/lib/api/sync"
 import { type SavedSettingsView } from "@/lib/api/types.generated"
+import { type SelectOption } from "./settings-select-field"
 
 const DEFAULT_LLM_BASE_URL = "http://localhost:9931/v1"
-const EMPTY_MODELS: readonly string[] = []
+
+type LlmProbeResult = {
+  availableModels: readonly string[]
+  serverReachable: boolean
+  serverError: string | null
+}
+
+const EMPTY_PROBE: LlmProbeResult = {
+  availableModels: [],
+  serverReachable: false,
+  serverError: null,
+}
 
 type LlmDraftState = {
   baseUrl: string | null
   model: string | null
   customModelMode: boolean
   timeoutMs: number | null
-  probed: {
-    baseUrl: string
-    availableModels: string[]
-    serverReachable: boolean
-    serverError: string | null
-  } | null
+  probed: (LlmProbeResult & { baseUrl: string }) | null
 }
 
 const INITIAL_DRAFT: LlmDraftState = {
@@ -58,6 +65,292 @@ const INITIAL_DRAFT: LlmDraftState = {
   customModelMode: false,
   timeoutMs: null,
   probed: null,
+}
+
+function resolveProbeState(
+  draft: LlmDraftState,
+  baseUrl: string,
+  savedBaseUrl: string | undefined,
+  modelsData: LlmProbeResult | undefined
+): LlmProbeResult {
+  if (draft.probed && draft.probed.baseUrl === baseUrl.trim()) {
+    return draft.probed
+  }
+  const matchesSaved = !draft.baseUrl || draft.baseUrl.trim() === savedBaseUrl
+  if (matchesSaved && modelsData) {
+    return modelsData
+  }
+  return EMPTY_PROBE
+}
+
+function LlmModelField({
+  llmModel,
+  availableModels,
+  modelItems,
+  customModelMode,
+  onToggleCustomMode,
+  onModelChange,
+}: {
+  llmModel: string
+  availableModels: readonly string[]
+  modelItems: readonly SelectOption[]
+  customModelMode: boolean
+  onToggleCustomMode: () => void
+  onModelChange: (value: string) => void
+}) {
+  const hasServerModels = availableModels.length > 0
+
+  return (
+    <Field className="sm:col-span-2">
+      <div className="flex items-center justify-between gap-2">
+        <FieldLabel>Model</FieldLabel>
+        {hasServerModels && (
+          <button
+            type="button"
+            className="text-xs text-muted-foreground underline hover:text-foreground"
+            onClick={onToggleCustomMode}
+          >
+            {customModelMode
+              ? "Choose from server list"
+              : "Enter model ID manually"}
+          </button>
+        )}
+      </div>
+      {hasServerModels && !customModelMode ? (
+        <Select
+          items={modelItems}
+          value={llmModel || null}
+          onValueChange={(v) => onModelChange(v ?? "")}
+        >
+          <SelectTrigger className="w-full" aria-label="Selected model">
+            <SelectValue placeholder="Select a model from your local server..." />
+          </SelectTrigger>
+          <SelectContent>
+            {modelItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <Input
+          type="text"
+          placeholder="Enter model ID (e.g. qwen2.5-3b-instruct)"
+          value={llmModel}
+          onChange={(e) => onModelChange(e.target.value)}
+        />
+      )}
+      {!llmModel && (
+        <FieldDescription>
+          Start llama.app (or your local server), click Refresh models, and
+          select a model before syncing.
+        </FieldDescription>
+      )}
+    </Field>
+  )
+}
+
+function LlmServerForm({
+  baseUrl,
+  llmModel,
+  timeoutMs,
+  probe,
+  modelItems,
+  customModelMode,
+  isSaving,
+  isTesting,
+  isSyncRunning,
+  onBaseUrlChange,
+  onToggleCustomMode,
+  onModelChange,
+  onTimeoutChange,
+  onSubmit,
+  onTestConnection,
+}: {
+  baseUrl: string
+  llmModel: string
+  timeoutMs: number
+  probe: LlmProbeResult
+  modelItems: readonly SelectOption[]
+  customModelMode: boolean
+  isSaving: boolean
+  isTesting: boolean
+  isSyncRunning: boolean
+  onBaseUrlChange: (value: string) => void
+  onToggleCustomMode: () => void
+  onModelChange: (value: string) => void
+  onTimeoutChange: (value: number) => void
+  onSubmit: (e: SubmitEvent<HTMLFormElement>) => void
+  onTestConnection: () => void
+}) {
+  return (
+    <form className="grid gap-4 sm:grid-cols-3" onSubmit={onSubmit}>
+      <Field className="sm:col-span-3">
+        <FieldLabel>Server URL</FieldLabel>
+        <Input
+          type="url"
+          placeholder={DEFAULT_LLM_BASE_URL}
+          value={baseUrl}
+          onChange={(e) => onBaseUrlChange(e.target.value)}
+        />
+        {!probe.serverReachable && probe.serverError && (
+          <FieldDescription>
+            Server unreachable: {probe.serverError}
+          </FieldDescription>
+        )}
+      </Field>
+
+      <LlmModelField
+        llmModel={llmModel}
+        availableModels={probe.availableModels}
+        modelItems={modelItems}
+        customModelMode={customModelMode}
+        onToggleCustomMode={onToggleCustomMode}
+        onModelChange={onModelChange}
+      />
+
+      <Field>
+        <FieldLabel>Per-email timeout (ms)</FieldLabel>
+        <Input
+          type="number"
+          min={1000}
+          max={600000}
+          step={1000}
+          value={timeoutMs}
+          onChange={(e) => onTimeoutChange(Number(e.target.value))}
+        />
+      </Field>
+
+      <div className="flex items-end gap-2 sm:col-span-3">
+        <Button type="submit" size="sm" disabled={isSaving}>
+          Save server settings
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={isSyncRunning || isTesting || !llmModel.trim()}
+          onClick={onTestConnection}
+        >
+          {isTesting ? "Testing..." : "Test connection"}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function LlmExtractionQueueSection({
+  isRunning,
+  pendingCount,
+  failedCount,
+}: {
+  isRunning: boolean
+  pendingCount: number
+  failedCount: number
+}) {
+  const queryClient = useQueryClient()
+  const [queueMessage, setQueueMessage] = useState<string | null>(null)
+
+  const handleQueueSuccess = () => {
+    setQueueMessage(null)
+    void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
+  }
+
+  const handleQueueError = (err: unknown, fallback: string) => {
+    setQueueMessage(err instanceof Error ? err.message : fallback)
+  }
+
+  const retryMutation = useMutation({
+    mutationFn: retryFailedExtractionsApi,
+    onSuccess: handleQueueSuccess,
+    onError: (err) => handleQueueError(err, "Could not start retry."),
+  })
+
+  const dismissQueueMutation = useMutation({
+    mutationFn: dismissPendingQueueApi,
+    onSuccess: handleQueueSuccess,
+    onError: (err) =>
+      handleQueueError(err, "Could not dismiss pending queue."),
+  })
+
+  const isMutating = retryMutation.isPending || dismissQueueMutation.isPending
+  const isEmpty = pendingCount === 0 && failedCount === 0
+  const queueActionsDisabled = isRunning || isMutating || isEmpty
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <span className="text-muted-foreground">
+          Extraction queue: {pendingCount} pending, {failedCount} failed
+        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={queueActionsDisabled}
+            onClick={() => retryMutation.mutate()}
+          >
+            Retry pending &amp; failed
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={queueActionsDisabled}
+            onClick={() => dismissQueueMutation.mutate()}
+          >
+            Dismiss pending queue
+          </Button>
+        </div>
+      </div>
+
+      {queueMessage && (
+        <Alert variant="destructive">
+          <AlertDescription>{queueMessage}</AlertDescription>
+        </Alert>
+      )}
+    </>
+  )
+}
+
+const DEFAULT_LLM_SETTINGS = {
+  llm_base_url: DEFAULT_LLM_BASE_URL,
+  llm_model: "",
+  llm_timeout_ms: 60000,
+} as const
+
+function resolveLlmFormValues(
+  draft: LlmDraftState,
+  settings: SavedSettingsView | undefined
+) {
+  const base = settings ?? DEFAULT_LLM_SETTINGS
+  return {
+    baseUrl: draft.baseUrl ?? base.llm_base_url,
+    llmModel: draft.model ?? base.llm_model ?? "",
+    timeoutMs: draft.timeoutMs ?? base.llm_timeout_ms,
+    savedBaseUrl: settings?.llm_base_url,
+  }
+}
+
+function resolveSyncQueueProps(
+  data:
+    | {
+        isRunning: boolean
+        pendingEmailCount: number
+        failedEmailCount: number
+      }
+    | undefined
+) {
+  if (!data) {
+    return { isRunning: false, pendingCount: 0, failedCount: 0 }
+  }
+  return {
+    isRunning: data.isRunning,
+    pendingCount: data.pendingEmailCount,
+    failedCount: data.failedEmailCount,
+  }
 }
 
 export function LlmSettingsTab({
@@ -73,41 +366,25 @@ export function LlmSettingsTab({
   const [feedback, setFeedback] = useState<{
     llmMessage: string | null
     modelTestResult: string | null
-    queueMessage: string | null
   }>({
     llmMessage: null,
     modelTestResult: null,
-    queueMessage: null,
   })
 
-  const baseUrl =
-    draft.baseUrl ?? settings?.llm_base_url ?? DEFAULT_LLM_BASE_URL
-  const llmModel = draft.model ?? settings?.llm_model ?? ""
-  const timeoutMs = draft.timeoutMs ?? settings?.llm_timeout_ms ?? 60000
-
-  const activeProbe =
-    draft.probed && draft.probed.baseUrl === baseUrl.trim()
-      ? draft.probed
-      : null
-  const savedProbe =
-    !draft.baseUrl || draft.baseUrl.trim() === settings?.llm_base_url
-      ? models.data
-      : undefined
-  const probe = activeProbe ?? savedProbe
-  const availableModels = probe?.availableModels ?? EMPTY_MODELS
-  const serverReachable = probe?.serverReachable ?? false
-  const serverError = probe?.serverError ?? null
+  const { baseUrl, llmModel, timeoutMs, savedBaseUrl } = resolveLlmFormValues(
+    draft,
+    settings
+  )
+  const syncQueue = resolveSyncQueueProps(syncStatus.data)
+  const probe = resolveProbeState(draft, baseUrl, savedBaseUrl, models.data)
 
   const modelItems = useMemo(() => {
-    const base = availableModels.map((id) => ({
-      value: id,
-      label: id,
-    }))
+    const base = probe.availableModels.map((id) => ({ value: id, label: id }))
     if (llmModel && !base.some((item) => item.value === llmModel)) {
       base.push({ value: llmModel, label: llmModel })
     }
     return base
-  }, [availableModels, llmModel])
+  }, [probe.availableModels, llmModel])
 
   const llmMutation = useMutation({
     mutationFn: updateLlmSettingsApi,
@@ -165,38 +442,6 @@ export function LlmSettingsTab({
     },
   })
 
-  const retryMutation = useMutation({
-    mutationFn: retryFailedExtractionsApi,
-    onSuccess: () => {
-      setFeedback((prev) => ({ ...prev, queueMessage: null }))
-      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
-    },
-    onError: (err) => {
-      setFeedback((prev) => ({
-        ...prev,
-        queueMessage:
-          err instanceof Error ? err.message : "Could not start retry.",
-      }))
-    },
-  })
-
-  const dismissQueueMutation = useMutation({
-    mutationFn: dismissPendingQueueApi,
-    onSuccess: () => {
-      setFeedback((prev) => ({ ...prev, queueMessage: null }))
-      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
-    },
-    onError: (err) => {
-      setFeedback((prev) => ({
-        ...prev,
-        queueMessage:
-          err instanceof Error
-            ? err.message
-            : "Could not dismiss pending queue.",
-      }))
-    },
-  })
-
   return (
     <Card>
       <CardHeader>
@@ -218,8 +463,29 @@ export function LlmSettingsTab({
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-4">
-        <form
-          className="grid gap-4 sm:grid-cols-3"
+        <LlmServerForm
+          baseUrl={baseUrl}
+          llmModel={llmModel}
+          timeoutMs={timeoutMs}
+          probe={probe}
+          modelItems={modelItems}
+          customModelMode={draft.customModelMode}
+          isSaving={llmMutation.isPending}
+          isTesting={testModelMutation.isPending}
+          isSyncRunning={syncQueue.isRunning}
+          onBaseUrlChange={(value) =>
+            setDraft((prev) => ({ ...prev, baseUrl: value }))
+          }
+          onToggleCustomMode={() =>
+            setDraft((prev) => ({
+              ...prev,
+              customModelMode: !prev.customModelMode,
+            }))
+          }
+          onModelChange={(model) => setDraft((prev) => ({ ...prev, model }))}
+          onTimeoutChange={(value) =>
+            setDraft((prev) => ({ ...prev, timeoutMs: value }))
+          }
           onSubmit={(e) => {
             e.preventDefault()
             setFeedback((prev) => ({ ...prev, llmMessage: null }))
@@ -229,124 +495,15 @@ export function LlmSettingsTab({
               llm_timeout_ms: timeoutMs || 60000,
             })
           }}
-        >
-          <Field className="sm:col-span-3">
-            <FieldLabel>Server URL</FieldLabel>
-            <Input
-              type="url"
-              placeholder={DEFAULT_LLM_BASE_URL}
-              value={baseUrl}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, baseUrl: e.target.value }))
-              }
-            />
-            {!serverReachable && serverError && (
-              <FieldDescription>
-                Server unreachable: {serverError}
-              </FieldDescription>
-            )}
-          </Field>
-
-          <Field className="sm:col-span-2">
-            <div className="flex items-center justify-between gap-2">
-              <FieldLabel>Model</FieldLabel>
-              {availableModels.length > 0 && (
-                <button
-                  type="button"
-                  className="text-xs text-muted-foreground underline hover:text-foreground"
-                  onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      customModelMode: !prev.customModelMode,
-                    }))
-                  }
-                >
-                  {draft.customModelMode
-                    ? "Choose from server list"
-                    : "Enter model ID manually"}
-                </button>
-              )}
-            </div>
-            {availableModels.length > 0 && !draft.customModelMode ? (
-              <Select
-                items={modelItems}
-                value={llmModel || null}
-                onValueChange={(v) =>
-                  setDraft((prev) => ({ ...prev, model: v ?? "" }))
-                }
-              >
-                <SelectTrigger className="w-full" aria-label="Selected model">
-                  <SelectValue placeholder="Select a model from your local server..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {modelItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input
-                type="text"
-                placeholder="Enter model ID (e.g. qwen2.5-3b-instruct)"
-                value={llmModel}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, model: e.target.value }))
-                }
-              />
-            )}
-            {!llmModel && (
-              <FieldDescription>
-                Start llama.app (or your local server), click Refresh models,
-                and select a model before syncing.
-              </FieldDescription>
-            )}
-          </Field>
-
-          <Field>
-            <FieldLabel>Per-email timeout (ms)</FieldLabel>
-            <Input
-              type="number"
-              min={1000}
-              max={600000}
-              step={1000}
-              value={timeoutMs}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  timeoutMs: Number(e.target.value),
-                }))
-              }
-            />
-          </Field>
-
-          <div className="flex items-end gap-2 sm:col-span-3">
-            <Button type="submit" size="sm" disabled={llmMutation.isPending}>
-              Save server settings
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={
-                syncStatus.data?.isRunning ||
-                testModelMutation.isPending ||
-                !llmModel.trim()
-              }
-              onClick={() => {
-                setFeedback((prev) => ({ ...prev, modelTestResult: null }))
-                testModelMutation.mutate({
-                  llm_base_url: baseUrl,
-                  llm_model: llmModel.trim(),
-                  llm_timeout_ms: timeoutMs || 60000,
-                })
-              }}
-            >
-              {testModelMutation.isPending ? "Testing..." : "Test connection"}
-            </Button>
-          </div>
-        </form>
+          onTestConnection={() => {
+            setFeedback((prev) => ({ ...prev, modelTestResult: null }))
+            testModelMutation.mutate({
+              llm_base_url: baseUrl,
+              llm_model: llmModel.trim(),
+              llm_timeout_ms: timeoutMs || 60000,
+            })
+          }}
+        />
 
         {feedback.llmMessage && (
           <p className="text-sm">{feedback.llmMessage}</p>
@@ -359,50 +516,11 @@ export function LlmSettingsTab({
 
         <Separator />
 
-        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <span className="text-muted-foreground">
-            Extraction queue: {syncStatus.data?.pendingEmailCount ?? 0} pending,{" "}
-            {syncStatus.data?.failedEmailCount ?? 0} failed
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={
-                syncStatus.data?.isRunning ||
-                retryMutation.isPending ||
-                dismissQueueMutation.isPending ||
-                ((syncStatus.data?.pendingEmailCount ?? 0) === 0 &&
-                  (syncStatus.data?.failedEmailCount ?? 0) === 0)
-              }
-              onClick={() => retryMutation.mutate()}
-            >
-              Retry pending &amp; failed
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              disabled={
-                syncStatus.data?.isRunning ||
-                retryMutation.isPending ||
-                dismissQueueMutation.isPending ||
-                ((syncStatus.data?.pendingEmailCount ?? 0) === 0 &&
-                  (syncStatus.data?.failedEmailCount ?? 0) === 0)
-              }
-              onClick={() => dismissQueueMutation.mutate()}
-            >
-              Dismiss pending queue
-            </Button>
-          </div>
-        </div>
-
-        {feedback.queueMessage && (
-          <Alert variant="destructive">
-            <AlertDescription>{feedback.queueMessage}</AlertDescription>
-          </Alert>
-        )}
+        <LlmExtractionQueueSection
+          isRunning={syncQueue.isRunning}
+          pendingCount={syncQueue.pendingCount}
+          failedCount={syncQueue.failedCount}
+        />
       </CardContent>
     </Card>
   )

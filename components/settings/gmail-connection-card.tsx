@@ -26,6 +26,56 @@ import { Separator } from "@/components/ui/separator"
 import type { GmailStatusView } from "@/lib/api/types.generated"
 import { type SubmitEvent } from "react"
 
+function GmailConnectionAction({
+  gmail,
+  disconnectPending,
+  onDisconnect,
+}: {
+  gmail: GmailStatusView | undefined
+  disconnectPending: boolean
+  onDisconnect: () => void
+}) {
+  if (gmail?.status !== "connected") {
+    return (
+      <a href="/api/gmail/auth" className={buttonVariants({ size: "sm" })}>
+        {gmail?.status === "expired" ? "Reconnect Gmail" : "Connect Gmail"}
+      </a>
+    )
+  }
+
+  return (
+    <>
+      <Badge className="h-auto max-w-full min-w-0 wrap-anywhere whitespace-normal">
+        Connected: {gmail.email_address}
+      </Badge>
+      <AlertDialog>
+        <AlertDialogTrigger
+          render={
+            <Button variant="outline" size="sm" disabled={disconnectPending} />
+          }
+        >
+          Disconnect Gmail
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Disconnect Gmail account?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Spender will stop syncing alerts and receipts from{" "}
+              {gmail.email_address ?? "your Gmail account"} until you reconnect.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onDisconnect}>
+              Disconnect Gmail account
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}
+
 export function GmailConnectionCard({
   gmail,
   gmailError,
@@ -56,56 +106,11 @@ export function GmailConnectionCard({
           configured senders.
         </CardDescription>
         <CardAction className="flex min-w-0 flex-wrap items-center gap-2">
-          {gmail?.status === "connected" ? (
-            <>
-              <Badge className="h-auto max-w-full min-w-0 wrap-anywhere whitespace-normal">
-              Connected: {gmail.email_address}
-            </Badge>
-              <AlertDialog>
-                <AlertDialogTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={disconnectPending}
-                    />
-                  }
-                >
-                  Disconnect Gmail
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>
-                      Disconnect Gmail account?
-                    </AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Spender will stop syncing alerts and receipts from{" "}
-                      {gmail.email_address ?? "your Gmail account"} until you
-                      reconnect.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                      variant="destructive"
-                      onClick={onDisconnect}
-                    >
-                      Disconnect Gmail account
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </>
-          ) : (
-            <a
-              href="/api/gmail/auth"
-              className={buttonVariants({ size: "sm" })}
-            >
-              {gmail?.status === "expired"
-                ? "Reconnect Gmail"
-                : "Connect Gmail"}
-            </a>
-          )}
+          <GmailConnectionAction
+            gmail={gmail}
+            disconnectPending={disconnectPending}
+            onDisconnect={onDisconnect}
+          />
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-4">

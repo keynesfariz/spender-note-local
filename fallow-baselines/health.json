@@ -24,15 +24,19 @@
         "count": 1
       }
     },
-    "components/accounts/accounts-view.tsx": {
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 4
-      },
+    "components/accounts/accounts-view-dialogs.tsx": {
       "crap_moderate": {
         "count": 2
+      }
+    },
+    "components/accounts/accounts-view-sections.tsx": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/accounts/accounts-view.tsx": {
+      "crap_moderate": {
+        "count": 1
       }
     },
     "components/accounts/merge-account-dialog.tsx": {
@@ -44,14 +48,18 @@
       }
     },
     "components/accounts/reconcile-account-dialog.tsx": {
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 3
-      },
       "crap_moderate": {
-        "count": 5
+        "count": 1
+      }
+    },
+    "components/accounts/reconcile-account-fields.tsx": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "components/accounts/reconcile-account-helpers.ts": {
+      "crap_moderate": {
+        "count": 4
       }
     },
     "components/app-shell.tsx": {
@@ -85,10 +93,12 @@
         "count": 1
       }
     },
-    "components/dashboard/dashboard-view.tsx": {
-      "crap_high": {
-        "count": 4
-      },
+    "components/dashboard/dashboard-view-helpers.ts": {
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "components/dashboard/dashboard-view-sections.tsx": {
       "crap_moderate": {
         "count": 2
       }
@@ -185,10 +195,12 @@
         "count": 1
       }
     },
-    "components/settings/llm-settings-tab.tsx": {
-      "crap_high": {
-        "count": 2
-      },
+    "components/settings/llm-settings-helpers.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/settings/llm-settings-sections.tsx": {
       "crap_moderate": {
         "count": 3
       }
@@ -256,15 +268,22 @@
         "count": 1
       }
     },
-    "components/transactions/manual-merge-dialog.tsx": {
-      "complexity_high": {
-        "count": 2
-      },
-      "crap_high": {
-        "count": 4
+    "components/transactions/manual-merge-combine-body.tsx": {
+      "complexity_moderate": {
+        "count": 1
       },
       "crap_moderate": {
         "count": 1
+      }
+    },
+    "components/transactions/manual-merge-dialog.tsx": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transactions/manual-merge-helpers.ts": {
+      "crap_moderate": {
+        "count": 2
       }
     },
     "components/transactions/skipped-transactions-list.tsx": {
@@ -283,6 +302,11 @@
         "count": 1
       }
     },
+    "components/transactions/transaction-inspector-details-form.tsx": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
     "components/transactions/transaction-inspector-drawer.tsx": {
       "crap_high": {
         "count": 1
@@ -292,9 +316,11 @@
       }
     },
     "components/transactions/transaction-inspector-form.tsx": {
-      "crap_high": {
-        "count": 2
-      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "components/transactions/transaction-inspector-sections.tsx": {
       "crap_moderate": {
         "count": 2
       }
@@ -336,15 +362,17 @@
         "count": 2
       }
     },
+    "components/transactions/transactions-view-hooks.ts": {
+      "crap_moderate": {
+        "count": 3
+      }
+    },
     "components/transactions/transactions-view.tsx": {
       "complexity_moderate": {
         "count": 1
       },
-      "crap_high": {
-        "count": 2
-      },
       "crap_moderate": {
-        "count": 2
+        "count": 1
       }
     },
     "components/transactions/triage-undo-toast.tsx": {
@@ -413,6 +441,11 @@
     "components/ui/toast.tsx": {
       "crap_high": {
         "count": 2
+      }
+    },
+    "docs/ideation/2026-11-24-user-data-learning-ideation.html": {
+      "file_lines_moderate": {
+        "count": 1
       }
     },
     "hooks/use-ledger-freshness-polling.ts": {
@@ -499,12 +532,19 @@
         "count": 3
       }
     },
-    "lib/transaction-draft.ts": {
-      "crap_high": {
-        "count": 5
-      },
+    "lib/transaction-draft-combine.ts": {
       "crap_moderate": {
-        "count": 5
+        "count": 2
+      }
+    },
+    "lib/transaction-draft-magic.ts": {
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "lib/transaction-draft.ts": {
+      "crap_moderate": {
+        "count": 3
       }
     },
     "lib/transaction-ledger.ts": {
@@ -535,24 +575,28 @@
   "target_keys": [
     "components/ui/collapsible.tsx:dead code",
     "components/ui/button-group.tsx:dead code",
-    "components/ui/field.tsx:dead code",
     "components/settings/gmail-senders-tab.tsx:hidden coupling",
     "components/date-picker.tsx:hidden coupling",
-    "components/ui/select.tsx:dead code",
     "components/ui/toast.tsx:dead code",
+    "components/ui/select.tsx:dead code",
     "components/app-shell.tsx:hidden coupling",
+    "components/ui/field.tsx:dead code",
+    "components/accounts/account-form-dialog.tsx:hidden coupling",
     "components/transactions/transaction-list.tsx:hidden coupling",
-    "components/accounts/merge-account-dialog.tsx:hidden coupling",
-    "components/ui/dropdown-menu.tsx:dead code",
-    "components/transactions/transaction-form.tsx:hidden coupling",
-    "components/transactions/transaction-list-filters.tsx:hidden coupling",
     "components/transactions/transactions-view.tsx:hidden coupling",
-    "components/transactions/manual-merge-dialog.tsx:hidden coupling",
-    "components/ui/dialog.tsx:hidden coupling",
-    "components/ui/popover.tsx:dead code",
+    "components/accounts/accounts-view.tsx:hidden coupling",
+    "components/accounts/merge-account-dialog.tsx:hidden coupling",
+    "components/transactions/transaction-form.tsx:hidden coupling",
     "components/settings/llm-settings-tab.tsx:hidden coupling",
+    "components/transactions/manual-merge-dialog.tsx:hidden coupling",
+    "components/transactions/transaction-list-filters.tsx:hidden coupling",
+    "components/ui/dropdown-menu.tsx:dead code",
+    "components/transactions/skipped-transactions-list.tsx:hidden coupling",
     "components/transactions/transaction-inspector-form.tsx:hidden coupling",
     "components/accounts/reconcile-account-dialog.tsx:hidden coupling",
+    "components/accounts/account-card.tsx:hidden coupling",
+    "components/ui/dialog.tsx:hidden coupling",
+    "components/ui/popover.tsx:dead code",
     "components/ui/checkbox.tsx:hidden coupling",
     "components/ui/calendar.tsx:hidden coupling"
   ],

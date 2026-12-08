@@ -30,6 +30,9 @@
       { "from": "app", "allow": ["app", "components", "hooks", "stores", "lib"] }
     ]
   },
+  "health": {
+    "maxFileLines": 500
+  },
   "baselines": {
     "deadCode": "fallow-baselines/dead-code.json",
     "health": "fallow-baselines/health.json"

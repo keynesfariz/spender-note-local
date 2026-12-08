@@ -22,14 +22,30 @@ type SettingsPayload = {
   timezone?: string
 }
 
+type IncomingChatMessage = {
+  role: "user" | "assistant" | "system"
+  content?: string
+  parts?: Array<{ type: string; content?: string; text?: string }>
+}
+
 type ChatBody = {
   threadId?: string
   data?: { threadId?: string }
-  messages?: Array<{
-    role: "user" | "assistant" | "system"
-    content?: string
-    parts?: Array<{ type: string; content?: string; text?: string }>
-  }>
+  messages?: IncomingChatMessage[]
+}
+
+async function parseChatRequest(request: Request) {
+  const body = (await request.json()) as ChatBody
+  const threadId = (body.threadId ?? body.data?.threadId ?? "").trim()
+  const messages = body.messages ?? []
+  const latestPrompt = extractLatestUserPrompt(messages)
+  if (!threadId) {
+    return { error: "Assistant threadId is required." as const }
+  }
+  if (!latestPrompt) {
+    return { error: "A user prompt is required." as const }
+  }
+  return { threadId, messages, latestPrompt }
 }
 
 async function loadAssistantRuntime(origin: string) {
@@ -39,21 +55,13 @@ async function loadAssistantRuntime(origin: string) {
   }
   const settings = (await response.json()) as SettingsPayload
   const baseURL = normalizeLocalOpenAIBaseUrl(settings.llmBaseUrl ?? "")
-  const model = (
-    settings.llmAssistantModel ||
-    settings.llmModel ||
-    ""
-  ).trim()
+  const model = (settings.llmAssistantModel || settings.llmModel || "").trim()
   if (!baseURL || !model) {
     throw new Error(
       "Configure a Local LLM server URL and model in Settings -> Local LLM first."
     )
   }
-  return {
-    baseURL,
-    model,
-    timezone: settings.timezone ?? "UTC",
-  }
+  return { baseURL, model, timezone: settings.timezone ?? "UTC" }
 }
 
 async function persistThreadMessage(
@@ -90,6 +98,16 @@ async function* trackAndPersistStream(
     if (chunk.type === "TEXT_MESSAGE_CONTENT" && "delta" in chunk) {
       assistantText += chunk.delta
     }
+    if (chunk.type === "RUN_ERROR" && "error" in chunk && chunk.error) {
+      yield {
+        ...chunk,
+        error: {
+          ...chunk.error,
+          message: formatAssistantError(chunk.error.message),
+        },
+      }
+      continue
+    }
     yield chunk
   }
   const finalContent = assistantText.trim()
@@ -107,25 +125,18 @@ async function* trackAndPersistStream(
 export async function POST(request: Request) {
   const origin = new URL(request.url).origin
   try {
-    const body = (await request.json()) as ChatBody
-    const threadId = (body.threadId ?? body.data?.threadId ?? "").trim()
-    const messages = body.messages ?? []
-    if (!threadId) {
-      return Response.json(
-        { error: "Assistant threadId is required." },
-        { status: 400 }
-      )
-    }
-    const latestPrompt = extractLatestUserPrompt(messages)
-    if (!latestPrompt) {
-      return Response.json(
-        { error: "A user prompt is required." },
-        { status: 400 }
-      )
+    const parsed = await parseChatRequest(request)
+    if ("error" in parsed) {
+      return Response.json({ error: parsed.error }, { status: 400 })
     }
 
     const runtime = await loadAssistantRuntime(origin)
-    await persistThreadMessage(origin, threadId, "user", latestPrompt)
+    await persistThreadMessage(
+      origin,
+      parsed.threadId,
+      "user",
+      parsed.latestPrompt
+    )
 
     const collectedArtifacts: AssistantToolArtifact[] = []
     const provider = openaiCompatible({
@@ -138,15 +149,15 @@ export async function POST(request: Request) {
 
     const stream = chat({
       adapter: provider(runtime.model),
-      threadId,
-      messages: messages as never,
+      threadId: parsed.threadId,
+      messages: parsed.messages as never,
       systemPrompts: [buildAssistantSystemPrompt(runtime.timezone)],
       tools: createAssistantTools(origin, collectedArtifacts),
       agentLoopStrategy: maxIterations(5),
     })
 
     return toServerSentEventsResponse(
-      trackAndPersistStream(stream, origin, threadId, collectedArtifacts)
+      trackAndPersistStream(stream, origin, parsed.threadId, collectedArtifacts)
     )
   } catch (error) {
     return Response.json(

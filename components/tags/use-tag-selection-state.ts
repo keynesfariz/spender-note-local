@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import type { TagSummary } from "@/lib/api/types.generated"
 
-function normalizeTagName(name: string) {
+export function normalizeTagName(name: string) {
   return name.trim().toLowerCase()
 }
 
@@ -52,7 +52,7 @@ export function useTagSelectionState(
     [draftTagNames, tagByName]
   )
   const activeDraftSet = useMemo(
-    () => new Set(activeDraftNames.map((n) => n.toLowerCase())),
+    () => new Set(activeDraftNames.map(normalizeTagName)),
     [activeDraftNames]
   )
   const popoverDraftNames = useMemo(

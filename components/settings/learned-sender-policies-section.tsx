@@ -268,11 +268,18 @@ function LearnedSenderPoliciesContent({
   )
 }
 
-function getPendingId<T>(
-  isPending: boolean,
-  getId: () => T | undefined
-): T | undefined {
-  return isPending ? getId() : undefined
+function resolvePendingPolicyIds(
+  updateMutation: { isPending: boolean; variables?: { id: string } },
+  deleteMutation: { isPending: boolean; variables?: string }
+) {
+  return {
+    updatingPolicyId: updateMutation.isPending
+      ? updateMutation.variables?.id
+      : undefined,
+    deletingPolicyId: deleteMutation.isPending
+      ? deleteMutation.variables
+      : undefined,
+  }
 }
 
 export function LearnedSenderPoliciesSection({
@@ -324,6 +331,10 @@ export function LearnedSenderPoliciesSection({
     updatePolicyMutation,
     deletePolicyMutation
   )
+  const { updatingPolicyId, deletingPolicyId } = resolvePendingPolicyIds(
+    updatePolicyMutation,
+    deletePolicyMutation
+  )
 
   return (
     <Card>
@@ -348,14 +359,8 @@ export function LearnedSenderPoliciesSection({
           error={policiesQuery.error}
           policies={policies}
           isPolicyBusy={isPolicyBusy}
-          updatingPolicyId={getPendingId(
-            updatePolicyMutation.isPending,
-            () => updatePolicyMutation.variables?.id
-          )}
-          deletingPolicyId={getPendingId(
-            deletePolicyMutation.isPending,
-            () => deletePolicyMutation.variables
-          )}
+          updatingPolicyId={updatingPolicyId}
+          deletingPolicyId={deletingPolicyId}
           onToggleAction={(id, action) =>
             updatePolicyMutation.mutate({ id, action })
           }

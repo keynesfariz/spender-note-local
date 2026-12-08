@@ -187,6 +187,11 @@ export function DatePicker({
   time?: { value: string; onChange: (next: string) => void; step?: number }
 }) {
   const [open, setOpen] = useState(false)
+  const [prevDisabled, setPrevDisabled] = useState(disabled)
+  if (disabled !== prevDisabled) {
+    setPrevDisabled(disabled)
+    if (disabled) setOpen(false)
+  }
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const selected = isoDateStringToDate(value)
   const displayValue = formatDateDisplayValue(value, placeholder, time?.value)
@@ -205,6 +210,7 @@ export function DatePicker({
       <Popover
         open={!disabled && open}
         onOpenChange={(nextOpen, { event }) => {
+          if (disabled && nextOpen) return
           if (nextOpen) setKeyboardOpen(isKeyboardActivation(event))
           setOpen(nextOpen)
         }}

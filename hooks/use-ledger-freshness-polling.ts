@@ -37,19 +37,32 @@ type UseLedgerFreshnessPollingOptions = {
   onRefreshLocale: () => Promise<unknown>
 }
 
+function resolveTodayStr(
+  ledgerToday: string | undefined,
+  displayLedger: boolean,
+  timezone: string | null | undefined
+): string {
+  if (displayLedger && ledgerToday) return ledgerToday
+  return getTodayDateString(timezone)
+}
+
+function resolveDisplayItems(
+  items: TransactionListItem[] | undefined,
+  displayLedger: boolean
+): TransactionListItem[] {
+  return displayLedger && items ? items : EMPTY_TRANSACTIONS
+}
+
 function resolveLedgerDisplay(
   data: PaginatedTransactionsResponse | undefined,
   displayLedger: boolean,
   timezone: string | null | undefined
 ) {
   const ledger = data?.ledger
-  if (!displayLedger) {
-    return { ledger, todayStr: getTodayDateString(timezone), items: EMPTY_TRANSACTIONS }
-  }
   return {
     ledger,
-    todayStr: ledger?.today || getTodayDateString(timezone),
-    items: data?.items ?? EMPTY_TRANSACTIONS,
+    todayStr: resolveTodayStr(ledger?.today, displayLedger, timezone),
+    items: resolveDisplayItems(data?.items, displayLedger),
   }
 }
 

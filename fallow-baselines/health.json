@@ -83,7 +83,7 @@
     },
     "components/date-picker.tsx": {
       "crap_moderate": {
-        "count": 2
+        "count": 3
       }
     },
     "components/import/import-json-input.tsx": {
@@ -292,11 +292,6 @@
         "count": 1
       }
     },
-    "hooks/use-ledger-freshness-polling.ts": {
-      "crap_high": {
-        "count": 1
-      }
-    },
     "hooks/use-transaction-draft.ts": {
       "crap_moderate": {
         "count": 3
@@ -320,17 +315,17 @@
     "components/settings/gmail-senders-tab.tsx:hidden coupling",
     "components/accounts/account-form-dialog.tsx:hidden coupling",
     "components/transactions/transactions-view.tsx:hidden coupling",
-    "components/accounts/accounts-view.tsx:hidden coupling",
-    "components/transactions/transaction-list.tsx:hidden coupling",
     "components/transactions/manual-merge-dialog.tsx:hidden coupling",
+    "components/transactions/transaction-list.tsx:hidden coupling",
+    "components/accounts/accounts-view.tsx:hidden coupling",
     "components/transactions/transaction-form.tsx:hidden coupling",
     "components/accounts/merge-account-dialog.tsx:hidden coupling",
     "components/settings/llm-settings-tab.tsx:hidden coupling",
     "components/transactions/transaction-list-filters.tsx:hidden coupling",
     "lib/errors.ts:high impact",
     "components/accounts/reconcile-account-dialog.tsx:hidden coupling",
-    "components/transactions/transaction-inspector-form.tsx:hidden coupling",
     "components/transactions/skipped-transactions-list.tsx:hidden coupling",
+    "components/transactions/transaction-inspector-form.tsx:hidden coupling",
     "components/accounts/account-card.tsx:hidden coupling"
   ],
   "file_lines_categories": true

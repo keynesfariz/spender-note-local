@@ -21,14 +21,13 @@ import {
 } from "@/components/ui/popover"
 import { createTagApi, tagsQuery } from "@/lib/api/tags"
 import { type TagSummary } from "@/lib/api/types.generated"
-import { useTagSelectionState } from "./use-tag-selection-state"
+import {
+  normalizeTagName,
+  useTagSelectionState,
+} from "./use-tag-selection-state"
 
 const EMPTY_DRAFT_TAG_NAMES: string[] = []
 const tagsQueryKey = tagsQuery().queryKey
-
-function normalizeTagName(name: string) {
-  return name.trim().toLowerCase()
-}
 
 function TagOptionList({
   filteredTags,

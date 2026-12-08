@@ -1,7 +1,8 @@
 "use client"
 
 import { type useQuery } from "@tanstack/react-query"
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon, InfoIcon } from "lucide-react"
+import { memo, useMemo } from "react"
 
 import { BreakdownPanels } from "@/components/dashboard/breakdown-panels"
 import { DailyAverageStrip } from "@/components/dashboard/daily-average-strip"
@@ -18,16 +19,23 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { type monthlySummaryQuery } from "@/lib/api/transactions"
 import { shiftYearMonth } from "@/lib/format"
 import {
   buildYearOptions,
   MONTH_OPTIONS,
   parseYearMonth,
+  type DashboardFlowMode,
   type TransactionsHrefOverrides,
 } from "./dashboard-view-helpers"
+import { FlowModeTabs } from "./flow-mode-tabs"
 
-function ReportFilter({
+const ReportFilter = memo(function ReportFilter({
   ariaLabel,
   allLabel,
   entries,
@@ -44,10 +52,13 @@ function ReportFilter({
   unavailable: boolean
   triggerClassName?: string
 }) {
-  const items = [
-    { value: "", label: allLabel },
-    ...entries.map((entry) => ({ value: entry.id, label: entry.name })),
-  ]
+  const items = useMemo(
+    () => [
+      { value: "", label: allLabel },
+      ...entries.map((entry) => ({ value: entry.id, label: entry.name })),
+    ],
+    [allLabel, entries]
+  )
   return (
     <Select
       items={items}
@@ -67,9 +78,9 @@ function ReportFilter({
       </SelectContent>
     </Select>
   )
-}
+})
 
-function PeriodSelector({
+const PeriodSelector = memo(function PeriodSelector({
   activeMonth,
   onSelectMonth,
 }: {
@@ -77,10 +88,14 @@ function PeriodSelector({
   onSelectMonth: (month: string) => void
 }) {
   const activeParts = parseYearMonth(activeMonth)
-  const yearItems = buildYearOptions(activeParts.year).map((yr) => ({
-    value: yr,
-    label: yr,
-  }))
+  const yearItems = useMemo(
+    () =>
+      buildYearOptions(activeParts.year).map((yr) => ({
+        value: yr,
+        label: yr,
+      })),
+    [activeParts.year]
+  )
 
   return (
     <div
@@ -159,9 +174,11 @@ function PeriodSelector({
       </Button>
     </div>
   )
-}
+})
 
 export function SpendingFiltersBar({
+  flowMode,
+  onFlowModeChange,
   activeMonth,
   selectedMonth,
   categories,
@@ -171,6 +188,8 @@ export function SpendingFiltersBar({
   hasActiveFilters,
   onUpdateUrl,
 }: {
+  flowMode: DashboardFlowMode
+  onFlowModeChange: (mode: DashboardFlowMode) => void
   activeMonth: string
   selectedMonth: string | undefined
   categories: { id: string; name: string }[] | undefined
@@ -187,58 +206,77 @@ export function SpendingFiltersBar({
   return (
     <section
       aria-label="Spending filters"
-      className="flex flex-wrap items-center gap-2"
+      className="flex flex-wrap items-center justify-between gap-3"
     >
-      <div className="flex flex-wrap items-center gap-1 rounded-4xl border border-border bg-card p-1">
-        <PeriodSelector
-          activeMonth={activeMonth}
-          onSelectMonth={(month) => onUpdateUrl({ month })}
-        />
+      <div className="flex items-center gap-1.5">
+        <FlowModeTabs value={flowMode} onValueChange={onFlowModeChange} />
 
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
-
-        <ReportFilter
-          ariaLabel="Filter by category"
-          allLabel="All categories"
-          entries={categories ?? []}
-          value={categoryId}
-          unavailable={!categories}
-          onValueChange={(value) => onUpdateUrl({ category: value })}
-          triggerClassName="min-w-32 border-transparent bg-transparent px-2.5 shadow-none"
-        />
-
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
-
-        <ReportFilter
-          ariaLabel="Filter by tag"
-          allLabel="All tags"
-          entries={tags ?? []}
-          value={tagId}
-          unavailable={!tags}
-          onValueChange={(value) => onUpdateUrl({ tag: value })}
-          triggerClassName="min-w-28 border-transparent bg-transparent px-2.5 shadow-none"
-        />
+        <Tooltip>
+          <TooltipTrigger
+            aria-label="Flow toggle scope"
+            className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <InfoIcon className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            Applies to Daily average and Breakdowns. Cashflow charts below are
+            not affected.
+          </TooltipContent>
+        </Tooltip>
       </div>
 
-      {selectedMonth && (
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => onUpdateUrl({ month: null })}
-        >
-          This month
-        </Button>
-      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center gap-1 rounded-4xl border border-border bg-card p-1">
+          <PeriodSelector
+            activeMonth={activeMonth}
+            onSelectMonth={(month) => onUpdateUrl({ month })}
+          />
 
-      {hasActiveFilters && (
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => onUpdateUrl({ category: "", tag: "" })}
-        >
-          Clear filters
-        </Button>
-      )}
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+
+          <ReportFilter
+            ariaLabel="Filter by category"
+            allLabel="All categories"
+            entries={categories ?? []}
+            value={categoryId}
+            unavailable={!categories}
+            onValueChange={(value) => onUpdateUrl({ category: value })}
+            triggerClassName="min-w-32 border-transparent bg-transparent px-2.5 shadow-none"
+          />
+
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+
+          <ReportFilter
+            ariaLabel="Filter by tag"
+            allLabel="All tags"
+            entries={tags ?? []}
+            value={tagId}
+            unavailable={!tags}
+            onValueChange={(value) => onUpdateUrl({ tag: value })}
+            triggerClassName="min-w-28 border-transparent bg-transparent px-2.5 shadow-none"
+          />
+        </div>
+
+        {selectedMonth && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => onUpdateUrl({ month: null })}
+          >
+            This month
+          </Button>
+        )}
+
+        {hasActiveFilters && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => onUpdateUrl({ category: "", tag: "" })}
+          >
+            Clear filters
+          </Button>
+        )}
+      </div>
     </section>
   )
 }
@@ -268,12 +306,16 @@ type MonthlySummaryQueryResult = ReturnType<
 
 export function DashboardBody({
   summaryQuery,
+  flowMode,
+  onFlowModeChange,
   transactionsHref,
   activeFilterLabels,
   buildTransactionsHref,
   accountTypesById,
 }: {
   summaryQuery: MonthlySummaryQueryResult
+  flowMode: DashboardFlowMode
+  onFlowModeChange: (mode: DashboardFlowMode) => void
   transactionsHref: string
   activeFilterLabels: string[]
   buildTransactionsHref: (overrides?: TransactionsHrefOverrides) => string
@@ -324,11 +366,14 @@ export function DashboardBody({
       />
       <DailyAverageStrip
         summary={summaryQuery.data}
+        flowMode={flowMode}
         activeFilterLabels={activeFilterLabels}
       />
       <DashboardCharts summary={summaryQuery.data} />
       <BreakdownPanels
         summary={summaryQuery.data}
+        flowMode={flowMode}
+        onFlowModeChange={onFlowModeChange}
         buildTransactionsHref={buildTransactionsHref}
         accountTypesById={accountTypesById}
       />

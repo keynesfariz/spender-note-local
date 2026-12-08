@@ -1,47 +1,42 @@
 "use client"
 
 import Link from "next/link"
-import { memo, useMemo, useState } from "react"
+import { memo, useMemo } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type {
   MonthlySpendingSummary,
   SpendingGroupRow,
 } from "@/lib/api/types.generated"
 import { formatMinorCurrency } from "@/lib/format"
 import { UNTAGGED_TAG_FILTER } from "@/lib/transaction-list"
-
-type BreakdownMode = "combined" | "expenses" | "incomes"
+import { type DashboardFlowMode } from "./dashboard-view-helpers"
+import { FlowModeTabs } from "./flow-mode-tabs"
 
 const MODE_CONFIG: Record<
-  BreakdownMode,
+  DashboardFlowMode,
   {
-    label: string
     titlePrefix: string
     emptyNoun: string
     getCount: (row: SpendingGroupRow) => number
     getAmount: (row: SpendingGroupRow) => number
   }
 > = {
-  combined: {
-    label: "Combined",
+  net: {
     titlePrefix: "Net",
     emptyNoun: "activity",
     getCount: (row) => row.expense_count + row.income_count,
     getAmount: (row) => row.net_minor,
   },
   expenses: {
-    label: "Expenses",
     titlePrefix: "Expenses",
     emptyNoun: "spending",
     getCount: (row) => row.expense_count,
     getAmount: (row) => row.expense_minor,
   },
   incomes: {
-    label: "Incomes",
     titlePrefix: "Incomes",
     emptyNoun: "income",
     getCount: (row) => row.income_count,
@@ -49,11 +44,9 @@ const MODE_CONFIG: Record<
   },
 }
 
-const MODES: BreakdownMode[] = ["combined", "expenses", "incomes"]
-
 function filterAndSortRows(
   rows: SpendingGroupRow[],
-  mode: BreakdownMode
+  mode: DashboardFlowMode
 ): SpendingGroupRow[] {
   const { getCount, getAmount } = MODE_CONFIG[mode]
   const filtered = rows.filter((row) => getCount(row) > 0)
@@ -108,7 +101,7 @@ function BreakdownRow({
 }: {
   row: SpendingGroupRow
   showSeparator: boolean
-  mode: BreakdownMode
+  mode: DashboardFlowMode
   currency: string
   href: string | null
   accountType?: string
@@ -116,9 +109,9 @@ function BreakdownRow({
   const { getCount, getAmount } = MODE_CONFIG[mode]
   const count = getCount(row)
   const amount = getAmount(row)
-  const isNetInflow = mode === "combined" && amount < 0
+  const isNetInflow = mode === "net" && amount < 0
   const showSplit =
-    mode === "combined" && row.expense_minor > 0 && row.income_minor > 0
+    mode === "net" && row.expense_minor > 0 && row.income_minor > 0
 
   const rowContent = (
     <div className="flex items-start justify-between gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-muted/60">
@@ -175,7 +168,7 @@ function BreakdownColumn({
   title: string
   emptyText: string
   rows: SpendingGroupRow[]
-  mode: BreakdownMode
+  mode: DashboardFlowMode
   currency: string
   getRowHref: (row: SpendingGroupRow) => string | null
   accountTypesById?: Record<string, string>
@@ -229,12 +222,16 @@ export const BreakdownPanels = memo(function BreakdownPanels({
   summary,
   buildTransactionsHref,
   accountTypesById,
+  flowMode,
+  onFlowModeChange,
 }: {
   summary: MonthlySpendingSummary
   buildTransactionsHref: BuildTransactionsHref
   accountTypesById?: Record<string, string>
+  flowMode: DashboardFlowMode
+  onFlowModeChange: (mode: DashboardFlowMode) => void
 }) {
-  const [mode, setMode] = useState<BreakdownMode>("combined")
+  const mode = flowMode
   const currency = summary.currency ?? "USD"
   const { titlePrefix, emptyNoun } = MODE_CONFIG[mode]
 
@@ -254,18 +251,7 @@ export const BreakdownPanels = memo(function BreakdownPanels({
       <Card className="gap-0 py-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
           <h2 className="font-heading text-base font-medium">Breakdowns</h2>
-          <Tabs
-            value={mode}
-            onValueChange={(value) => setMode(value as BreakdownMode)}
-          >
-            <TabsList>
-              {MODES.map((m) => (
-                <TabsTrigger key={m} value={m}>
-                  {MODE_CONFIG[m].label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          <FlowModeTabs value={mode} onValueChange={onFlowModeChange} />
         </div>
         <div className="grid divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0">
           <BreakdownColumn

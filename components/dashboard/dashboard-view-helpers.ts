@@ -15,6 +15,19 @@ export const MONTH_OPTIONS = [
   { value: "12", label: "December" },
 ]
 
+export type DashboardFlowMode = "net" | "expenses" | "incomes"
+
+export const DEFAULT_DASHBOARD_FLOW_MODE: DashboardFlowMode = "expenses"
+
+export const DASHBOARD_FLOW_MODES: readonly {
+  value: DashboardFlowMode
+  label: string
+}[] = [
+  { value: "net", label: "Net" },
+  { value: "expenses", label: "Expenses" },
+  { value: "incomes", label: "Incomes" },
+]
+
 export type TransactionsHrefOverrides = {
   category?: string
   tag?: string
@@ -28,6 +41,11 @@ export function parseYearMonth(yearMonth: string): {
   const match = /^(\d{4})-(\d{2})$/.exec(yearMonth.trim())
   if (!match) return { year: "", month: "" }
   return { year: match[1], month: match[2] }
+}
+
+export function formatDayTick(date: string): string {
+  const day = Number(date.slice(8, 10))
+  return Number.isNaN(day) ? date : String(day)
 }
 
 export function buildYearOptions(activeYear: string): string[] {

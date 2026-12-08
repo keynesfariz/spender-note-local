@@ -35,7 +35,7 @@ import {
   formatMinorCurrency,
   formatYearMonthLabel,
 } from "@/lib/format"
-import { getShortMonthName } from "./dashboard-view-helpers"
+import { formatDayTick, getShortMonthName } from "./dashboard-view-helpers"
 
 const cashflowChartConfig = {
   expense_minor: {
@@ -54,11 +54,6 @@ const cashflowChartConfig = {
 
 const CHART_MARGIN = { top: 8, right: 8, left: 0, bottom: 0 } as const
 const LINE_DOT = { r: 3 } as const
-
-function formatDayTick(date: string): string {
-  const day = Number(date.slice(8, 10))
-  return Number.isNaN(day) ? date : String(day)
-}
 
 function formatMonthTick(month: string): string {
   return getShortMonthName(month) ?? month

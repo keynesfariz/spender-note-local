@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "entry": [
+    "src/index.{ts,tsx,js,jsx}",
+    "src/main.{ts,tsx,js,jsx}",
+    "**/*.test.{ts,tsx}"
+  ],
+  "overrides": [
+    {
+      "files": ["components/ui/**"],
+      "rules": {
+        "unused-exports": "off",
+        "unused-types": "off"
+      }
+    }
+  ],
+  "boundaries": {
+    "zones": [
+      { "name": "lib", "patterns": ["lib/**"] },
+      { "name": "stores", "patterns": ["stores/**"] },
+      { "name": "hooks", "patterns": ["hooks/**"] },
+      { "name": "components", "patterns": ["components/**"] },
+      { "name": "app", "patterns": ["app/**"] }
+    ],
+    "rules": [
+      { "from": "lib", "allow": ["lib"] },
+      { "from": "stores", "allow": ["stores", "lib"] },
+      { "from": "hooks", "allow": ["hooks", "stores", "lib"] },
+      { "from": "components", "allow": ["components", "hooks", "stores", "lib"] },
+      { "from": "app", "allow": ["app", "components", "hooks", "stores", "lib"] }
+    ]
+  },
+  "baselines": {
+    "deadCode": "fallow-baselines/dead-code.json",
+    "health": "fallow-baselines/health.json",
+    "dupes": "fallow-baselines/dupes.json"
+  }
+}

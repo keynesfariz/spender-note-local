@@ -221,6 +221,68 @@ function TagsTabCard({
   )
 }
 
+function TaxonomyHeaderAction({
+  isCategoriesTab,
+  newCategoryButton,
+  newTagButton,
+  onCreateCategory,
+  onCreateTag,
+}: {
+  isCategoriesTab: boolean
+  newCategoryButton: React.RefObject<HTMLButtonElement | null>
+  newTagButton: React.RefObject<HTMLButtonElement | null>
+  onCreateCategory: (event: MouseEvent<HTMLButtonElement>) => void
+  onCreateTag: (event: MouseEvent<HTMLButtonElement>) => void
+}) {
+  return (
+    <Button
+      ref={isCategoriesTab ? newCategoryButton : newTagButton}
+      type="button"
+      size="sm"
+      aria-haspopup="dialog"
+      onClick={isCategoriesTab ? onCreateCategory : onCreateTag}
+    >
+      <PlusIcon className="mr-1.5 size-4" />
+      {isCategoriesTab ? "New category" : "New tag"}
+    </Button>
+  )
+}
+
+function TaxonomyTabsList({
+  categoriesLoading,
+  categoriesCount,
+  tagsLoading,
+  tagsCount,
+}: {
+  categoriesLoading: boolean
+  categoriesCount: number
+  tagsLoading: boolean
+  tagsCount: number
+}) {
+  return (
+    <TabsList
+      variant="line"
+      className="max-w-full overflow-x-auto pb-1.5"
+      aria-label="Categories and Tags sections"
+    >
+      <TabsTrigger value="categories">
+        <FolderKanbanIcon className="size-4" />
+        Categories
+        <Badge variant="secondary" className="text-xs">
+          {categoriesLoading ? "…" : categoriesCount}
+        </Badge>
+      </TabsTrigger>
+      <TabsTrigger value="tags">
+        <TagIcon className="size-4" />
+        Tags
+        <Badge variant="secondary" className="text-xs">
+          {tagsLoading ? "…" : tagsCount}
+        </Badge>
+      </TabsTrigger>
+    </TabsList>
+  )
+}
+
 export function CategoriesTagsView() {
   const [tab, setTab] = useQueryState(
     "tab",
@@ -259,10 +321,10 @@ export function CategoriesTagsView() {
     (item: TagSummary) => openOperation({ kind: "delete-tag", item }),
     [openOperation]
   )
+  const openCreateCategory = (event: MouseEvent<HTMLButtonElement>) =>
+    openCategoryForm(null, event.currentTarget)
   const openCreateTag = (event: MouseEvent<HTMLButtonElement>) =>
     openTagForm(null, event.currentTarget)
-
-  const isCategoriesTab = tab === "categories"
 
   return (
     <PageLayout
@@ -270,20 +332,13 @@ export function CategoriesTagsView() {
       subtitle="Manage transaction categories used by AI classification and manual
             tags for custom filtering."
       actions={
-        <Button
-          ref={isCategoriesTab ? newCategoryButton : newTagButton}
-          type="button"
-          size="sm"
-          aria-haspopup="dialog"
-          onClick={
-            isCategoriesTab
-              ? (event) => openCategoryForm(null, event.currentTarget)
-              : openCreateTag
-          }
-        >
-          <PlusIcon className="mr-1.5 size-4" />
-          {isCategoriesTab ? "New category" : "New tag"}
-        </Button>
+        <TaxonomyHeaderAction
+          isCategoriesTab={tab === "categories"}
+          newCategoryButton={newCategoryButton}
+          newTagButton={newTagButton}
+          onCreateCategory={openCreateCategory}
+          onCreateTag={openCreateTag}
+        />
       }
     >
       <Tabs
@@ -293,26 +348,12 @@ export function CategoriesTagsView() {
           if (value === "categories" || value === "tags") void setTab(value)
         }}
       >
-        <TabsList
-          variant="line"
-          className="max-w-full overflow-x-auto pb-1.5"
-          aria-label="Categories and Tags sections"
-        >
-          <TabsTrigger value="categories">
-            <FolderKanbanIcon className="size-4" />
-            Categories
-            <Badge variant="secondary" className="text-xs">
-              {catQuery.isLoading ? "…" : categories.length}
-            </Badge>
-          </TabsTrigger>
-          <TabsTrigger value="tags">
-            <TagIcon className="size-4" />
-            Tags
-            <Badge variant="secondary" className="text-xs">
-              {tagQuery.isLoading ? "…" : tags.length}
-            </Badge>
-          </TabsTrigger>
-        </TabsList>
+        <TaxonomyTabsList
+          categoriesLoading={catQuery.isLoading}
+          categoriesCount={categories.length}
+          tagsLoading={tagQuery.isLoading}
+          tagsCount={tags.length}
+        />
         <TabsContent value="categories">
           <CategoriesTabCard
             isLoading={catQuery.isLoading}

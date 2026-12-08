@@ -11,6 +11,36 @@ import type {
 
 const UNDO_TIMEOUT_MS = 12_000
 
+function buildUndoToastOptions({
+  isUndoing,
+  isVerdictPending,
+  undoError,
+  onUndo,
+}: {
+  isUndoing: boolean
+  isVerdictPending: boolean
+  undoError: string | null
+  onUndo: () => void
+}) {
+  const isBusy = isUndoing || isVerdictPending
+  return {
+    timeout: isBusy || undoError ? 0 : UNDO_TIMEOUT_MS,
+    actionProps: {
+      children: isUndoing ? "Undoing..." : "Undo",
+      disabled: isBusy,
+      onClick: onUndo,
+    },
+    data: {
+      preventDismiss: isUndoing,
+      details: undoError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{undoError}</AlertDescription>
+        </Alert>
+      ) : undefined,
+    },
+  }
+}
+
 export function TriageUndoToast({
   verdict,
   action,
@@ -62,22 +92,15 @@ export function TriageUndoToast({
   const undo = useEffectEvent(onUndo)
   useEffect(() => {
     if (!toastId.current) return
-    update(toastId.current, {
-      timeout: isUndoing || isVerdictPending || undoError ? 0 : UNDO_TIMEOUT_MS,
-      actionProps: {
-        children: isUndoing ? "Undoing..." : "Undo",
-        disabled: isUndoing || isVerdictPending,
-        onClick: () => undo(),
-      },
-      data: {
-        preventDismiss: isUndoing,
-        details: undoError ? (
-          <Alert variant="destructive">
-            <AlertDescription>{undoError}</AlertDescription>
-          </Alert>
-        ) : undefined,
-      },
-    })
+    update(
+      toastId.current,
+      buildUndoToastOptions({
+        isUndoing,
+        isVerdictPending,
+        undoError,
+        onUndo: () => undo(),
+      })
+    )
   }, [description, isUndoing, isVerdictPending, title, undoError, update])
 
   return null

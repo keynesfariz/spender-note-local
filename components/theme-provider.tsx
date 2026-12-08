@@ -34,23 +34,22 @@ function isTypingTarget(target: EventTarget | null) {
   )
 }
 
+function hasModifierKey(event: KeyboardEvent) {
+  return event.metaKey || event.ctrlKey || event.altKey
+}
+
+function isThemeToggleKeyEvent(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.repeat || hasModifierKey(event)) {
+    return false
+  }
+  return event.key.toLowerCase() === "d" && !isTypingTarget(event.target)
+}
+
 function ThemeHotkey() {
   const { resolvedTheme, setTheme } = useTheme()
 
   const onKeyDown = React.useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.repeat) {
-      return
-    }
-
-    if (event.metaKey || event.ctrlKey || event.altKey) {
-      return
-    }
-
-    if (event.key.toLowerCase() !== "d") {
-      return
-    }
-
-    if (isTypingTarget(event.target)) {
+    if (!isThemeToggleKeyEvent(event)) {
       return
     }
 

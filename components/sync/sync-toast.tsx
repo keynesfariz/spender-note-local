@@ -32,23 +32,17 @@ function formatPhase(phase: string): string {
   }
 }
 
+const RUN_STATUS_LABELS: Record<string, string> = {
+  running: "Syncing in background",
+  completed: "Sync complete",
+  partial_error: "Sync completed with errors",
+  failed: "Sync failed",
+  cancelled: "Sync cancelled",
+  interrupted: "Previous sync interrupted",
+}
+
 function formatRunStatus(status: string): string {
-  switch (status) {
-    case "running":
-      return "Syncing in background"
-    case "completed":
-      return "Sync complete"
-    case "partial_error":
-      return "Sync completed with errors"
-    case "failed":
-      return "Sync failed"
-    case "cancelled":
-      return "Sync cancelled"
-    case "interrupted":
-      return "Previous sync interrupted"
-    default:
-      return status
-  }
+  return RUN_STATUS_LABELS[status] ?? status
 }
 
 type SyncRun = NonNullable<SyncStatusView["latestRun"]>
@@ -84,6 +78,39 @@ const SYNC_INVALIDATION_KEYS = [
   "gmail-status",
 ] as const
 
+function SyncRetryRow({
+  failedCount,
+  pendingCount,
+  isRetrying,
+  onRetry,
+}: {
+  failedCount: number
+  pendingCount: number
+  isRetrying: boolean
+  onRetry: () => void
+}) {
+  if (failedCount <= 0 && pendingCount <= 0) return null
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <span className="text-muted-foreground">
+        {pendingCount} pending, {failedCount} failed
+      </span>
+      <div className="flex items-center gap-2">
+        <Button size="sm" disabled={isRetrying} onClick={onRetry}>
+          {failedCount > 0 ? "Retry pending & failed" : "Retry pending"}
+        </Button>
+        <Link
+          href="/settings"
+          className={buttonVariants({ variant: "link", size: "sm" })}
+        >
+          Settings
+        </Link>
+      </div>
+    </div>
+  )
+}
+
 function SyncToastPostRunAlerts({
   run,
   failedCount,
@@ -100,7 +127,6 @@ function SyncToastPostRunAlerts({
   onRetry: () => void
 }) {
   if (run.status === "running") return null
-  const showRetryRow = failedCount > 0 || pendingCount > 0
 
   return (
     <>
@@ -125,24 +151,12 @@ function SyncToastPostRunAlerts({
         </Alert>
       )}
 
-      {showRetryRow && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-muted-foreground">
-            {pendingCount} pending, {failedCount} failed
-          </span>
-          <div className="flex items-center gap-2">
-            <Button size="sm" disabled={isRetrying} onClick={onRetry}>
-              {failedCount > 0 ? "Retry pending & failed" : "Retry pending"}
-            </Button>
-            <Link
-              href="/settings"
-              className={buttonVariants({ variant: "link", size: "sm" })}
-            >
-              Settings
-            </Link>
-          </div>
-        </div>
-      )}
+      <SyncRetryRow
+        failedCount={failedCount}
+        pendingCount={pendingCount}
+        isRetrying={isRetrying}
+        onRetry={onRetry}
+      />
     </>
   )
 }
@@ -199,6 +213,17 @@ function SyncToastDetails({
   )
 }
 
+function isFastCompletedRun(
+  initialized: boolean,
+  isRunning: boolean,
+  latestRunId: string | null,
+  prevRunId: string | null
+) {
+  return (
+    initialized && !isRunning && latestRunId !== null && latestRunId !== prevRunId
+  )
+}
+
 function useSyncCompletionInvalidation(
   isRunning: boolean,
   latestRunId: string | null
@@ -210,11 +235,12 @@ function useSyncCompletionInvalidation(
 
   useEffect(() => {
     const transitionedToDone = prevRunningRef.current && !isRunning
-    const fastCompletedNewRun =
-      initializedRef.current &&
-      !isRunning &&
-      latestRunId !== null &&
-      latestRunId !== prevRunIdRef.current
+    const fastCompletedNewRun = isFastCompletedRun(
+      initializedRef.current,
+      isRunning,
+      latestRunId,
+      prevRunIdRef.current
+    )
 
     if (transitionedToDone || fastCompletedNewRun) {
       for (const key of SYNC_INVALIDATION_KEYS) {
@@ -246,10 +272,64 @@ function useSyncActionMutation(
 }
 
 function getSyncCounts(data: SyncStatusView | undefined) {
+  if (!data) {
+    return { failedCount: 0, pendingCount: 0, provisionalCount: 0 }
+  }
   return {
-    failedCount: data?.failedEmailCount ?? 0,
-    pendingCount: data?.pendingEmailCount ?? 0,
-    provisionalCount: data?.provisionalAccountCount ?? 0,
+    failedCount: data.failedEmailCount ?? 0,
+    pendingCount: data.pendingEmailCount ?? 0,
+    provisionalCount: data.provisionalAccountCount ?? 0,
+  }
+}
+
+function buildSyncToastOptions({
+  run,
+  actionError,
+  failedCount,
+  pendingCount,
+  provisionalCount,
+  isCancelling,
+  isRetrying,
+  onCancel,
+  onRetry,
+}: {
+  run: SyncRun
+  actionError: string | null
+  failedCount: number
+  pendingCount: number
+  provisionalCount: number
+  isCancelling: boolean
+  isRetrying: boolean
+  onCancel: () => void
+  onRetry: () => void
+}) {
+  const running = run.status === "running"
+  return {
+    title: formatRunStatus(run.status),
+    type: getToastType(run),
+    description: formatOutcomeSummary(run),
+    timeout: 0,
+    actionProps: running
+      ? {
+          children: isCancelling ? "Cancelling..." : "Cancel",
+          disabled: isCancelling,
+          onClick: onCancel,
+        }
+      : undefined,
+    data: {
+      preventDismiss: running,
+      details: (
+        <SyncToastDetails
+          run={run}
+          actionError={actionError}
+          failedCount={failedCount}
+          pendingCount={pendingCount}
+          provisionalCount={provisionalCount}
+          isRetrying={isRetrying}
+          onRetry={onRetry}
+        />
+      ),
+    },
   }
 }
 
@@ -287,34 +367,17 @@ export function SyncToast() {
   const publish = useEffectEvent(() => {
     if (!run || dismissedRunId === run.id) return
 
-    const running = run.status === "running"
-    const options = {
-      title: formatRunStatus(run.status),
-      type: getToastType(run),
-      description: formatOutcomeSummary(run),
-      timeout: 0,
-      actionProps: running
-        ? {
-            children: cancelMutation.isPending ? "Cancelling..." : "Cancel",
-            disabled: cancelMutation.isPending,
-            onClick: () => cancelMutation.mutate(),
-          }
-        : undefined,
-      data: {
-        preventDismiss: running,
-        details: (
-          <SyncToastDetails
-            run={run}
-            actionError={actionError}
-            failedCount={failedCount}
-            pendingCount={pendingCount}
-            provisionalCount={provisionalCount}
-            isRetrying={retryMutation.isPending}
-            onRetry={() => retryMutation.mutate()}
-          />
-        ),
-      },
-    }
+    const options = buildSyncToastOptions({
+      run,
+      actionError,
+      failedCount,
+      pendingCount,
+      provisionalCount,
+      isCancelling: cancelMutation.isPending,
+      isRetrying: retryMutation.isPending,
+      onCancel: () => cancelMutation.mutate(),
+      onRetry: () => retryMutation.mutate(),
+    })
 
     const previous = notification.current
     if (previous?.runId === run.id) {

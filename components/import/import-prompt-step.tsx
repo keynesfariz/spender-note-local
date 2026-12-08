@@ -75,6 +75,96 @@ function TargetAccountField({
   )
 }
 
+function PromptExpandButton({
+  promptExpanded,
+  onToggleExpanded,
+}: {
+  promptExpanded: boolean
+  onToggleExpanded: () => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      onClick={onToggleExpanded}
+      aria-expanded={promptExpanded}
+      className="text-xs text-muted-foreground hover:text-foreground"
+    >
+      {promptExpanded ? "Collapse" : "Show full prompt"}
+      {promptExpanded ? (
+        <ChevronUpIcon className="ml-1 size-3.5" aria-hidden="true" />
+      ) : (
+        <ChevronDownIcon className="ml-1 size-3.5" aria-hidden="true" />
+      )}
+    </Button>
+  )
+}
+
+function PromptCopyButton({
+  hasPrompt,
+  copied,
+  onCopyPrompt,
+}: {
+  hasPrompt: boolean
+  copied: boolean
+  onCopyPrompt: () => void
+}) {
+  return (
+    <>
+      <Button
+        type="button"
+        size="xs"
+        disabled={!hasPrompt}
+        onClick={onCopyPrompt}
+      >
+        {copied ? (
+          <CheckIcon className="mr-1 size-3.5" aria-hidden="true" />
+        ) : (
+          <CopyIcon className="mr-1 size-3.5" aria-hidden="true" />
+        )}
+        {copied ? "Copied prompt" : "Copy prompt"}
+      </Button>
+      <span role="status" aria-live="polite" className="sr-only">
+        {copied ? "Prompt copied to clipboard." : ""}
+      </span>
+    </>
+  )
+}
+
+function PromptPreviewActions({
+  hasPrompt,
+  promptExpanded,
+  copied,
+  onToggleExpanded,
+  onCopyPrompt,
+}: {
+  hasPrompt: boolean
+  promptExpanded: boolean
+  copied: boolean
+  onToggleExpanded: () => void
+  onCopyPrompt: () => void
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      {hasPrompt && (
+        <PromptExpandButton
+          promptExpanded={promptExpanded}
+          onToggleExpanded={onToggleExpanded}
+        />
+      )}
+      <PromptCopyButton
+        hasPrompt={hasPrompt}
+        copied={copied}
+        onCopyPrompt={onCopyPrompt}
+      />
+    </div>
+  )
+}
+
+const PROMPT_FALLBACK_TEXT =
+  "Select an account and configure Settings to generate the prompt."
+
 function GeneratedPromptPreview({
   generatedPrompt,
   promptExpanded,
@@ -88,78 +178,34 @@ function GeneratedPromptPreview({
   onToggleExpanded: () => void
   onCopyPrompt: () => void
 }) {
+  const scrollClass = promptExpanded
+    ? "max-h-[32rem] overflow-y-auto"
+    : "max-h-60 overflow-hidden"
+  const showFade = Boolean(generatedPrompt && !promptExpanded)
+
   return (
     <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-muted/25 lg:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5">
         <span className="text-xs font-medium text-foreground">
           Generated prompt preview
         </span>
-        <div className="flex items-center gap-1.5">
-          {generatedPrompt && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={onToggleExpanded}
-              aria-expanded={promptExpanded}
-              className="text-xs text-muted-foreground hover:text-foreground"
-            >
-              {promptExpanded ? (
-                <>
-                  Collapse
-                  <ChevronUpIcon
-                    className="ml-1 size-3.5"
-                    aria-hidden="true"
-                  />
-                </>
-              ) : (
-                <>
-                  Show full prompt
-                  <ChevronDownIcon
-                    className="ml-1 size-3.5"
-                    aria-hidden="true"
-                  />
-                </>
-              )}
-            </Button>
-          )}
-          <Button
-            type="button"
-            size="xs"
-            disabled={!generatedPrompt}
-            onClick={onCopyPrompt}
-          >
-            {copied ? (
-              <>
-                <CheckIcon className="mr-1 size-3.5" aria-hidden="true" />
-                Copied prompt
-              </>
-            ) : (
-              <>
-                <CopyIcon className="mr-1 size-3.5" aria-hidden="true" />
-                Copy prompt
-              </>
-            )}
-          </Button>
-          <span role="status" aria-live="polite" className="sr-only">
-            {copied ? "Prompt copied to clipboard." : ""}
-          </span>
-        </div>
+        <PromptPreviewActions
+          hasPrompt={Boolean(generatedPrompt)}
+          promptExpanded={promptExpanded}
+          copied={copied}
+          onToggleExpanded={onToggleExpanded}
+          onCopyPrompt={onCopyPrompt}
+        />
       </div>
       <div className="relative flex-1">
         <pre
           id="generated-prompt"
           aria-label="Generated extraction prompt"
-          className={`px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground ${
-            promptExpanded
-              ? "max-h-[32rem] overflow-y-auto"
-              : "max-h-60 overflow-hidden"
-          }`}
+          className={`px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground ${scrollClass}`}
         >
-          {generatedPrompt ||
-            "Select an account and configure Settings to generate the prompt."}
+          {generatedPrompt || PROMPT_FALLBACK_TEXT}
         </pre>
-        {generatedPrompt && !promptExpanded && (
+        {showFade && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card via-card/80 to-transparent"
@@ -167,6 +213,44 @@ function GeneratedPromptPreview({
         )}
       </div>
     </div>
+  )
+}
+
+function PromptStepFooter({
+  hasCopiedPrompt,
+  canAdvanceStep1,
+  onNext,
+}: {
+  hasCopiedPrompt: boolean
+  canAdvanceStep1: boolean
+  onNext: () => void
+}) {
+  return (
+    <CardFooter className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-start gap-2 text-xs text-muted-foreground">
+        <ShieldAlertIcon
+          className="mt-0.5 size-3.5 shrink-0 text-primary"
+          aria-hidden="true"
+        />
+        <span>
+          <strong className="font-medium text-foreground">Privacy note:</strong>{" "}
+          Manual PDF import uses whichever chat or vision model you choose
+          outside this app&apos;s local-only boundary. Redact account numbers or
+          personal details before uploading to a cloud chat, or use a local
+          vision-capable model.
+        </span>
+      </div>
+      <Button
+        type="button"
+        variant={hasCopiedPrompt ? "default" : "outline"}
+        disabled={!canAdvanceStep1}
+        onClick={onNext}
+        className="shrink-0"
+      >
+        Next: Upload or paste
+        <ArrowRightIcon className="ml-1.5 size-4" />
+      </Button>
+    </CardFooter>
   )
 }
 
@@ -324,33 +408,11 @@ export function ImportPromptStep({
           />
         </div>
       </CardContent>
-      <CardFooter className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-2 text-xs text-muted-foreground">
-          <ShieldAlertIcon
-            className="mt-0.5 size-3.5 shrink-0 text-primary"
-            aria-hidden="true"
-          />
-          <span>
-            <strong className="font-medium text-foreground">
-              Privacy note:
-            </strong>{" "}
-            Manual PDF import uses whichever chat or vision model you choose
-            outside this app&apos;s local-only boundary. Redact account numbers
-            or personal details before uploading to a cloud chat, or use a local
-            vision-capable model.
-          </span>
-        </div>
-        <Button
-          type="button"
-          variant={hasCopiedPrompt ? "default" : "outline"}
-          disabled={!canAdvanceStep1}
-          onClick={() => setStep(2)}
-          className="shrink-0"
-        >
-          Next: Upload or paste
-          <ArrowRightIcon className="ml-1.5 size-4" />
-        </Button>
-      </CardFooter>
+      <PromptStepFooter
+        hasCopiedPrompt={hasCopiedPrompt}
+        canAdvanceStep1={canAdvanceStep1}
+        onNext={() => setStep(2)}
+      />
     </Card>
   )
 }

@@ -74,6 +74,13 @@ function createTooltipFormatter(config: ChartConfig, currency: string) {
   }
 }
 
+function extractDailyTooltipNetMinor(
+  payload: ComponentProps<typeof ChartTooltipContent>["payload"]
+): number | null {
+  const firstPoint = payload?.[0]?.payload as DailySpendingPoint | undefined
+  return typeof firstPoint?.net_minor === "number" ? firstPoint.net_minor : null
+}
+
 function DailyTooltipContent({
   payload,
   formatter,
@@ -85,11 +92,8 @@ function DailyTooltipContent({
     return null
   }
 
-  const firstPoint = payload[0]?.payload as DailySpendingPoint | undefined
-  const footer =
-    typeof firstPoint?.net_minor === "number"
-      ? formatter(firstPoint.net_minor, "net_minor")
-      : null
+  const netMinor = extractDailyTooltipNetMinor(payload)
+  const footer = netMinor !== null ? formatter(netMinor, "net_minor") : null
 
   return (
     <ChartTooltipContent

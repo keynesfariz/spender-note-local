@@ -140,92 +140,76 @@ function PostingTimesDetails({
   )
 }
 
-function TransferRecordFields({
+function buildToAccountPatch(
+  accountId: string,
+  draft: Draft,
+  to: AccountSummary | undefined,
+  accounts: AccountSummary[]
+): Partial<Draft> {
+  const next = accounts.find((account) => account.id === accountId)
+  return {
+    to: accountId,
+    received: to?.currency !== next?.currency ? "" : draft.received,
+  }
+}
+
+function TransferAccountSelectField({
+  id,
+  label,
+  items,
+  value,
+  disabled,
+  onValueChange,
+}: {
+  id: string
+  label: string
+  items: AccountOption[]
+  value: string
+  disabled: boolean
+  onValueChange: (value: string) => void
+}) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Select
+        items={items}
+        required
+        disabled={disabled}
+        value={value || null}
+        onValueChange={(nextValue) => onValueChange(nextValue ?? "")}
+      >
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue placeholder="Choose an account" />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map(({ value: optionValue, label: optionLabel }) => (
+            <SelectItem key={optionValue} value={optionValue}>
+              {optionLabel}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  )
+}
+
+function TransferAmountFields({
   id,
   draft,
+  from,
+  to,
   setDraft,
-  target,
-  accounts,
-  disabled,
 }: {
   id: string
   draft: Draft
+  from: AccountSummary | undefined
+  to: AccountSummary | undefined
   setDraft: (patch: Partial<Draft>) => void
-  target: TransferTarget
-  accounts: AccountSummary[]
-  disabled: boolean
 }) {
-  const from = accounts.find((account) => account.id === draft.from)
-  const to = accounts.find((account) => account.id === draft.to)
   const crossCurrency = Boolean(from && to && from.currency !== to.currency)
-  const accountItems: AccountOption[] = accounts.map((account) => ({
-    value: account.id,
-    label: `${account.name} (${account.currency})`,
-    type: account.type,
-  }))
-  const destinationItems = accountItems.filter(
-    (account) =>
-      account.value !== draft.from &&
-      (!target.cardPayment || account.type === "credit_card")
-  )
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <Field>
-        <FieldLabel htmlFor={`${id}-from`}>From account</FieldLabel>
-        <Select
-          items={accountItems}
-          required
-          disabled={disabled}
-          value={draft.from || null}
-          onValueChange={(value) =>
-            setDraft(
-              buildFromAccountPatch(value ?? "", draft, from, accounts, target)
-            )
-          }
-        >
-          <SelectTrigger id={`${id}-from`} className="w-full">
-            <SelectValue placeholder="Choose an account" />
-          </SelectTrigger>
-          <SelectContent>
-            {accountItems.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={`${id}-to`}>
-          {target.cardPayment ? "Credit card" : "To account"}
-        </FieldLabel>
-        <Select
-          items={destinationItems}
-          required
-          disabled={disabled}
-          value={draft.to || null}
-          onValueChange={(value) => {
-            const accountId = value ?? ""
-            const next = accounts.find((account) => account.id === accountId)
-            setDraft({
-              to: accountId,
-              received: to?.currency !== next?.currency ? "" : draft.received,
-            })
-          }}
-        >
-          <SelectTrigger id={`${id}-to`} className="w-full">
-            <SelectValue placeholder="Choose an account" />
-          </SelectTrigger>
-          <SelectContent>
-            {destinationItems.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
+    <>
       <Field>
         <FieldLabel htmlFor={`${id}-amount`}>
           Amount sent{from && ` (${from.currency})`}
@@ -252,6 +236,67 @@ function TransferRecordFields({
           />
         </Field>
       )}
+    </>
+  )
+}
+
+function TransferRecordFields({
+  id,
+  draft,
+  setDraft,
+  target,
+  accounts,
+  disabled,
+}: {
+  id: string
+  draft: Draft
+  setDraft: (patch: Partial<Draft>) => void
+  target: TransferTarget
+  accounts: AccountSummary[]
+  disabled: boolean
+}) {
+  const from = accounts.find((account) => account.id === draft.from)
+  const to = accounts.find((account) => account.id === draft.to)
+  const accountItems: AccountOption[] = accounts.map((account) => ({
+    value: account.id,
+    label: `${account.name} (${account.currency})`,
+    type: account.type,
+  }))
+  const destinationItems = accountItems.filter(
+    (account) =>
+      account.value !== draft.from &&
+      (!target.cardPayment || account.type === "credit_card")
+  )
+
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <TransferAccountSelectField
+        id={`${id}-from`}
+        label="From account"
+        items={accountItems}
+        value={draft.from}
+        disabled={disabled}
+        onValueChange={(value) =>
+          setDraft(buildFromAccountPatch(value, draft, from, accounts, target))
+        }
+      />
+      <TransferAccountSelectField
+        id={`${id}-to`}
+        label={target.cardPayment ? "Credit card" : "To account"}
+        items={destinationItems}
+        value={draft.to}
+        disabled={disabled}
+        onValueChange={(value) =>
+          setDraft(buildToAccountPatch(value, draft, to, accounts))
+        }
+      />
+      <TransferAmountFields
+        id={id}
+        draft={draft}
+        from={from}
+        to={to}
+        setDraft={setDraft}
+      />
       <Field className="sm:col-span-2">
         <FieldLabel htmlFor={`${id}-date`}>
           Transaction date and time

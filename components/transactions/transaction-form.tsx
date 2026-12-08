@@ -217,6 +217,21 @@ function TransactionAmountField({
   )
 }
 
+function isDateFieldValid(
+  validFields: ReadonlySet<string> | undefined
+): boolean | undefined {
+  return validFields?.has("Date") || validFields?.has("Time") || undefined
+}
+
+function buildTimeConfig(
+  time: string | undefined,
+  onTimeChange: ((value: string) => void) | undefined
+) {
+  return time !== undefined && onTimeChange
+    ? { value: time, onChange: onTimeChange }
+    : undefined
+}
+
 export function TransactionFormFields({
   values,
   options,
@@ -249,12 +264,8 @@ export function TransactionFormFields({
   } = meta
 
   const dateId = useId()
-  const dateValid =
-    validFields?.has("Date") || validFields?.has("Time") || undefined
-  const timeConfig =
-    time !== undefined && onTimeChange
-      ? { value: time, onChange: onTimeChange }
-      : undefined
+  const dateValid = isDateFieldValid(validFields)
+  const timeConfig = buildTimeConfig(time, onTimeChange)
 
   return (
     <div className="grid gap-4 sm:grid-cols-2" inert={inert}>

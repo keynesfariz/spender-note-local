@@ -64,6 +64,143 @@ interface AccountDetailsTabProps {
   onPatchForm: (patch: Partial<AccountFormState>) => void
 }
 
+function AccountTypeField({
+  type,
+  typeLocked,
+  onChange,
+}: {
+  type: AccountType
+  typeLocked: boolean
+  onChange: (type: AccountType) => void
+}) {
+  return (
+    <Field>
+      <FieldLabel>Account type</FieldLabel>
+      <Select
+        items={ACCOUNT_TYPE_OPTIONS}
+        value={type}
+        disabled={typeLocked}
+        onValueChange={(v) => {
+          if (v) onChange(v as AccountType)
+        }}
+      >
+        <SelectTrigger className="w-full" aria-label="Account type">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {ACCOUNT_TYPE_OPTIONS.map((opt) => (
+            <SelectItem key={opt.value} value={opt.value}>
+              {opt.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {typeLocked && (
+        <FieldDescription>
+          Account type is locked because transactions or reconciliations already
+          exist.
+        </FieldDescription>
+      )}
+    </Field>
+  )
+}
+
+function StatementDayField({
+  statementDayId,
+  statementDay,
+  formError,
+  onChange,
+}: {
+  statementDayId: string
+  statementDay: string
+  formError: AccountFormError | null
+  onChange: (statementDay: string) => void
+}) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={statementDayId}>Statement day (optional)</FieldLabel>
+      <Input
+        id={statementDayId}
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={31}
+        step={1}
+        value={statementDay}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="e.g. 22"
+        {...getInvalidFieldProps(formError, statementDayId)}
+      />
+      <AccountFieldError formError={formError} fieldId={statementDayId} />
+      <FieldDescription>
+        Day of the month your credit card statement closes (1–31). Shorter
+        months clamp to the last day of the month.
+      </FieldDescription>
+    </Field>
+  )
+}
+
+function InitialBalanceFields({
+  balanceId,
+  balanceDateId,
+  effectiveCurrency,
+  isCreditCard,
+  required,
+  initialBalance,
+  initialBalanceAsOf,
+  balanceDescription,
+  formError,
+  onPatchForm,
+}: {
+  balanceId: string
+  balanceDateId: string
+  effectiveCurrency: string
+  isCreditCard: boolean
+  required: boolean
+  initialBalance: string
+  initialBalanceAsOf: string
+  balanceDescription: string | null
+  formError: AccountFormError | null
+  onPatchForm: (patch: Partial<AccountFormState>) => void
+}) {
+  const balanceLabel = isCreditCard
+    ? `Initial balance owed (${effectiveCurrency})`
+    : `Initial balance (${effectiveCurrency})`
+
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field>
+        <FieldLabel htmlFor={balanceId}>{balanceLabel}</FieldLabel>
+        <Input
+          id={balanceId}
+          type="text"
+          inputMode="decimal"
+          required={required}
+          value={initialBalance}
+          onChange={(e) => onPatchForm({ initialBalance: e.target.value })}
+          placeholder={minorToDecimalInput(0, effectiveCurrency)}
+          {...getInvalidFieldProps(formError, balanceId)}
+        />
+        <AccountFieldError formError={formError} fieldId={balanceId} />
+        {balanceDescription && (
+          <FieldDescription>{balanceDescription}</FieldDescription>
+        )}
+      </Field>
+
+      <Field>
+        <FieldLabel htmlFor={balanceDateId}>As of date</FieldLabel>
+        <DatePicker
+          id={balanceDateId}
+          value={initialBalanceAsOf}
+          onChange={(value) => onPatchForm({ initialBalanceAsOf: value })}
+          ariaLabel="As of date"
+        />
+        <AccountFieldError formError={formError} fieldId={balanceDateId} />
+      </Field>
+    </div>
+  )
+}
+
 export function AccountDetailsTab({
   account,
   currency,
@@ -80,7 +217,6 @@ export function AccountDetailsTab({
   const { nameId, balanceId, balanceDateId, statementDayId } = fieldIds
   const effectiveCurrency = account?.currency || currency
   const isCreditCard = type === "credit_card"
-  const balanceDescription = getInitialBalanceDescription(account, isCreditCard)
 
   return (
     <div className="space-y-4">
@@ -99,93 +235,32 @@ export function AccountDetailsTab({
         <AccountFieldError formError={formError} fieldId={nameId} />
       </Field>
 
-      <Field>
-        <FieldLabel>Account type</FieldLabel>
-        <Select
-          items={ACCOUNT_TYPE_OPTIONS}
-          value={type}
-          disabled={Boolean(account?.type_locked)}
-          onValueChange={(v) => {
-            if (v) onPatchForm({ type: v as AccountType })
-          }}
-        >
-          <SelectTrigger className="w-full" aria-label="Account type">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {ACCOUNT_TYPE_OPTIONS.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {account?.type_locked && (
-          <FieldDescription>
-            Account type is locked because transactions or reconciliations
-            already exist.
-          </FieldDescription>
-        )}
-      </Field>
+      <AccountTypeField
+        type={type}
+        typeLocked={Boolean(account?.type_locked)}
+        onChange={(nextType) => onPatchForm({ type: nextType })}
+      />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field>
-          <FieldLabel htmlFor={balanceId}>
-            {isCreditCard
-              ? `Initial balance owed (${effectiveCurrency})`
-              : `Initial balance (${effectiveCurrency})`}
-          </FieldLabel>
-          <Input
-            id={balanceId}
-            type="text"
-            inputMode="decimal"
-            required={!account}
-            value={initialBalance}
-            onChange={(e) => onPatchForm({ initialBalance: e.target.value })}
-            placeholder={minorToDecimalInput(0, effectiveCurrency)}
-            {...getInvalidFieldProps(formError, balanceId)}
-          />
-          <AccountFieldError formError={formError} fieldId={balanceId} />
-          {balanceDescription && (
-            <FieldDescription>{balanceDescription}</FieldDescription>
-          )}
-        </Field>
-
-        <Field>
-          <FieldLabel htmlFor={balanceDateId}>As of date</FieldLabel>
-          <DatePicker
-            id={balanceDateId}
-            value={initialBalanceAsOf}
-            onChange={(value) => onPatchForm({ initialBalanceAsOf: value })}
-            ariaLabel="As of date"
-          />
-          <AccountFieldError formError={formError} fieldId={balanceDateId} />
-        </Field>
-      </div>
+      <InitialBalanceFields
+        balanceId={balanceId}
+        balanceDateId={balanceDateId}
+        effectiveCurrency={effectiveCurrency}
+        isCreditCard={isCreditCard}
+        required={!account}
+        initialBalance={initialBalance}
+        initialBalanceAsOf={initialBalanceAsOf}
+        balanceDescription={getInitialBalanceDescription(account, isCreditCard)}
+        formError={formError}
+        onPatchForm={onPatchForm}
+      />
 
       {isCreditCard && (
-        <Field>
-          <FieldLabel htmlFor={statementDayId}>
-            Statement day (optional)
-          </FieldLabel>
-          <Input
-            id={statementDayId}
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={31}
-            step={1}
-            value={statementDay}
-            onChange={(e) => onPatchForm({ statementDay: e.target.value })}
-            placeholder="e.g. 22"
-            {...getInvalidFieldProps(formError, statementDayId)}
-          />
-          <AccountFieldError formError={formError} fieldId={statementDayId} />
-          <FieldDescription>
-            Day of the month your credit card statement closes (1–31). Shorter
-            months clamp to the last day of the month.
-          </FieldDescription>
-        </Field>
+        <StatementDayField
+          statementDayId={statementDayId}
+          statementDay={statementDay}
+          formError={formError}
+          onChange={(nextDay) => onPatchForm({ statementDay: nextDay })}
+        />
       )}
     </div>
   )

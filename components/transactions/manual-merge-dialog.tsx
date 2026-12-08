@@ -154,6 +154,108 @@ function ManualMergeDialogBody({
   )
 }
 
+function useManualMergeController({
+  mode,
+  transactions,
+  timezone,
+  onClose,
+  onSuccess,
+}: {
+  mode: ManualMergeMode | null
+  transactions: TransactionListItem[]
+  timezone: string | null | undefined
+  onClose: () => void
+  onSuccess: () => void
+}) {
+  const [keepId, setKeepId] = useState<string>("")
+  const [formError, setFormError] = useState<string | null>(null)
+  const [previousSelectionKey, setPreviousSelectionKey] = useState<
+    string | null
+  >(null)
+  const draftState = useTransactionDraft()
+
+  const isCombine = mode === "combine"
+  const combineSummary = deriveCombineSummary(isCombine, transactions)
+  const selectionKey = buildSelectionKey(mode, transactions)
+
+  if (previousSelectionKey !== selectionKey) {
+    setPreviousSelectionKey(selectionKey)
+    setFormError(null)
+    setKeepId("")
+    draftState.resetCombine(
+      isCombine && selectionKey ? transactions : [],
+      timezone
+    )
+  }
+
+  useEffect(
+    () => draftState.abortEnrichment,
+    [selectionKey, draftState.abortEnrichment]
+  )
+
+  const { duplicateMutation, combineMutation, isPending } =
+    useManualMergeMutations({
+      onSuccess,
+      onClose,
+      onError: setFormError,
+    })
+
+  const handleMagicEnrich = () => {
+    if (!isCombine || !combineSummary.hasSourceEmails) return
+    draftState.runMagicEnrich({
+      transactionIds: transactions.map((tx) => tx.id),
+      timezone,
+      onStart: () => setFormError(null),
+      onError: (msg) => setFormError(msg),
+    })
+  }
+
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    if (draftState.isEnriching || isPending || draftState.draft.tagCreatePending)
+      return
+    setFormError(null)
+    try {
+      dispatchMergeSubmission({
+        mode,
+        transactions,
+        keepId,
+        draft: draftState.draft,
+        timezone,
+        onDuplicate: (payload) => duplicateMutation.mutate(payload),
+        onCombine: (payload) => combineMutation.mutate(payload),
+      })
+    } catch (err) {
+      setFormError(getErrorMessage(err, "Invalid input."))
+    }
+  }
+
+  const canSubmit = canSubmitMerge({
+    mode,
+    keepId,
+    transactionCount: transactions.length,
+    remark: draftState.draft.remark,
+    date: draftState.draft.date,
+    time: draftState.draft.time,
+    isPending,
+    tagCreatePending: draftState.draft.tagCreatePending,
+    isEnriching: draftState.isEnriching,
+  })
+
+  return {
+    keepId,
+    setKeepId,
+    formError,
+    selectionKey,
+    combineSummary,
+    draftState,
+    isPending,
+    canSubmit,
+    handleMagicEnrich,
+    handleSubmit,
+  }
+}
+
 export function ManualMergeDialog({
   mode,
   transactions,
@@ -169,99 +271,31 @@ export function ManualMergeDialog({
   onClose: () => void
   onSuccess: () => void
 }) {
-  const [keepId, setKeepId] = useState<string>("")
-  const [formError, setFormError] = useState<string | null>(null)
-  const [previousSelectionKey, setPreviousSelectionKey] = useState<
-    string | null
-  >(null)
-  const {
-    draft,
-    isEnriching,
-    abortEnrichment,
-    edit: editDraft,
-    onSelectedTagIdsChange,
-    onDraftTagNamesChange,
-    resetCombine,
-    setTagCreatePending,
-    runMagicEnrich,
-  } = useTransactionDraft()
-
-  const isCombine = mode === "combine"
-  const { primaryTransaction, hasSourceEmails, summedAmount, sharedCurrency } =
-    deriveCombineSummary(isCombine, transactions)
-  const selectionKey = buildSelectionKey(mode, transactions)
-
-  if (previousSelectionKey !== selectionKey) {
-    setPreviousSelectionKey(selectionKey)
-    setFormError(null)
-    setKeepId("")
-    resetCombine(isCombine && selectionKey ? transactions : [], timezone)
-  }
-
-  useEffect(() => abortEnrichment, [selectionKey, abortEnrichment])
-
-  const { duplicateMutation, combineMutation, isPending } =
-    useManualMergeMutations({
-      onSuccess,
-      onClose,
-      onError: setFormError,
-    })
-
-  const handleMagicEnrich = () => {
-    if (!isCombine || !hasSourceEmails) return
-    runMagicEnrich({
-      transactionIds: transactions.map((tx) => tx.id),
-      timezone,
-      onStart: () => setFormError(null),
-      onError: (msg) => setFormError(msg),
-    })
-  }
-
-  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    if (isEnriching || isPending || draft.tagCreatePending) return
-    setFormError(null)
-    try {
-      dispatchMergeSubmission({
-        mode,
-        transactions,
-        keepId,
-        draft,
-        timezone,
-        onDuplicate: (payload) => duplicateMutation.mutate(payload),
-        onCombine: (payload) => combineMutation.mutate(payload),
-      })
-    } catch (err) {
-      setFormError(getErrorMessage(err, "Invalid input."))
-    }
-  }
-
-  const canSubmit = canSubmitMerge({
+  const controller = useManualMergeController({
     mode,
-    keepId,
-    transactionCount: transactions.length,
-    remark: draft.remark,
-    date: draft.date,
-    time: draft.time,
-    isPending,
-    tagCreatePending: draft.tagCreatePending,
-    isEnriching,
+    transactions,
+    timezone,
+    onClose,
+    onSuccess,
   })
   const { title, description, submitLabel } = getMergeDialogCopy(
     mode,
     transactions.length,
-    isPending
+    controller.isPending
   )
 
   return (
     <Dialog
       open={mode !== null}
       onOpenChange={(open) => {
-        if (!open && !isPending) onClose()
+        if (!open && !controller.isPending) onClose()
       }}
     >
       <DialogContent className="max-h-[85vh] gap-0 overflow-hidden p-0 sm:max-w-lg">
-        <form onSubmit={handleSubmit} className="flex max-h-[85vh] flex-col">
+        <form
+          onSubmit={controller.handleSubmit}
+          className="flex max-h-[85vh] flex-col"
+        >
           <DialogHeader className="border-b bg-muted/40 px-6 py-4 pr-14">
             <DialogTitle className="font-heading text-lg font-semibold tracking-tight">
               {title}
@@ -274,24 +308,26 @@ export function ManualMergeDialog({
           <ManualMergeDialogBody
             mode={mode}
             transactions={transactions}
-            keepId={keepId}
-            setKeepId={setKeepId}
+            keepId={controller.keepId}
+            setKeepId={controller.setKeepId}
             timezone={timezone}
-            summedAmount={summedAmount}
-            sharedCurrency={sharedCurrency}
-            hasSourceEmails={hasSourceEmails}
+            summedAmount={controller.combineSummary.summedAmount}
+            sharedCurrency={controller.combineSummary.sharedCurrency}
+            hasSourceEmails={controller.combineSummary.hasSourceEmails}
             accounts={accounts}
-            primaryTransaction={primaryTransaction}
-            selectionKey={selectionKey}
-            draft={draft}
-            isEnriching={isEnriching}
-            isPending={isPending}
-            editDraft={editDraft}
-            onSelectedTagIdsChange={onSelectedTagIdsChange}
-            onDraftTagNamesChange={onDraftTagNamesChange}
-            setTagCreatePending={setTagCreatePending}
-            onMagicEnrich={handleMagicEnrich}
-            formError={formError}
+            primaryTransaction={controller.combineSummary.primaryTransaction}
+            selectionKey={controller.selectionKey}
+            draft={controller.draftState.draft}
+            isEnriching={controller.draftState.isEnriching}
+            isPending={controller.isPending}
+            editDraft={controller.draftState.edit}
+            onSelectedTagIdsChange={
+              controller.draftState.onSelectedTagIdsChange
+            }
+            onDraftTagNamesChange={controller.draftState.onDraftTagNamesChange}
+            setTagCreatePending={controller.draftState.setTagCreatePending}
+            onMagicEnrich={controller.handleMagicEnrich}
+            formError={controller.formError}
           />
 
           <DialogFooter className="border-t px-6 py-3">
@@ -301,13 +337,13 @@ export function ManualMergeDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={isPending}
+                  disabled={controller.isPending}
                 />
               }
             >
               Cancel
             </DialogClose>
-            <Button type="submit" size="sm" disabled={!canSubmit}>
+            <Button type="submit" size="sm" disabled={!controller.canSubmit}>
               {submitLabel}
             </Button>
           </DialogFooter>

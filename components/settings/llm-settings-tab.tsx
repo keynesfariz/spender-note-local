@@ -1,6 +1,6 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -14,12 +14,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
-import {
-  llmModelsQuery,
-  probeLlmModelsApi,
-  testLlmModelApi,
-  updateLlmSettingsApi,
-} from "@/lib/api/settings"
+import { llmModelsQuery } from "@/lib/api/settings"
 import { syncStatusQuery } from "@/lib/api/sync"
 import { type SavedSettingsView } from "@/lib/api/types.generated"
 import {
@@ -35,21 +30,21 @@ import {
   LlmExtractionQueueSection,
   LlmServerForm,
 } from "./llm-settings-sections"
+import {
+  useLlmSettingsMutations,
+  type LlmFeedbackState,
+} from "./use-llm-settings"
 
 export function LlmSettingsTab({
   settings,
 }: {
   settings: SavedSettingsView | undefined
 }) {
-  const queryClient = useQueryClient()
   const syncStatus = useQuery(syncStatusQuery())
   const models = useQuery(llmModelsQuery())
 
   const [draft, setDraft] = useState<LlmDraftState>(INITIAL_DRAFT)
-  const [feedback, setFeedback] = useState<{
-    llmMessage: string | null
-    modelTestResult: string | null
-  }>({
+  const [feedback, setFeedback] = useState<LlmFeedbackState>({
     llmMessage: null,
     modelTestResult: null,
   })
@@ -62,61 +57,8 @@ export function LlmSettingsTab({
   const probe = resolveProbeState(draft, baseUrl, savedBaseUrl, models.data)
   const modelItems = buildModelItems(probe.availableModels, llmModel)
 
-  const llmMutation = useMutation({
-    mutationFn: updateLlmSettingsApi,
-    onSuccess: () => {
-      setDraft((prev) => ({
-        ...INITIAL_DRAFT,
-        customModelMode: prev.customModelMode,
-      }))
-      setFeedback((prev) => ({
-        ...prev,
-        llmMessage: "LLM server settings saved.",
-      }))
-      void queryClient.invalidateQueries({ queryKey: ["settings"] })
-    },
-    onError: (err) => {
-      setFeedback((prev) => ({
-        ...prev,
-        llmMessage:
-          err instanceof Error
-            ? err.message
-            : "Failed to save LLM server settings.",
-      }))
-    },
-  })
-
-  const probeModelsMutation = useMutation({
-    mutationFn: (url: string) => probeLlmModelsApi(url),
-    onSuccess: (res, queriedUrl) => {
-      setDraft((prev) => ({
-        ...prev,
-        probed: {
-          baseUrl: queriedUrl.trim(),
-          availableModels: res.availableModels,
-          serverReachable: res.serverReachable,
-          serverError: res.serverError,
-        },
-      }))
-    },
-  })
-
-  const testModelMutation = useMutation({
-    mutationFn: testLlmModelApi,
-    onSuccess: (res) => {
-      setFeedback((prev) => ({
-        ...prev,
-        modelTestResult: `Connected to ${res.baseUrl} and verified model "${res.model}".`,
-      }))
-    },
-    onError: (err) => {
-      setFeedback((prev) => ({
-        ...prev,
-        modelTestResult:
-          err instanceof Error ? err.message : "Connection test failed.",
-      }))
-    },
-  })
+  const { llmMutation, probeModelsMutation, testModelMutation } =
+    useLlmSettingsMutations({ setDraft, setFeedback })
 
   return (
     <Card>

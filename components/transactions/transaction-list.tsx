@@ -187,41 +187,59 @@ function TransactionListDefaultToolbar({
   )
 }
 
-export function TransactionList({
-  data,
-  filters,
-  toolbarEnd,
-  emptyActions,
-  pagination,
+function TransactionListFooter({
+  page,
+  pageSize,
+  totalCount,
+  isLoading,
+  onPageChange,
+}: {
+  page: number
+  pageSize: number
+  totalCount: number
+  isLoading: boolean
+  onPageChange: (nextPage: number) => void
+}) {
+  if (totalCount <= 0) return null
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
+
+  return (
+    <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
+      <span>
+        Showing {(page - 1) * pageSize + 1}–
+        {Math.min(page * pageSize, totalCount)} of {totalCount}{" "}
+        {totalCount === 1 ? "transaction" : "transactions"}
+      </span>
+      <div className="flex items-center gap-2">
+        <PaginationControls
+          page={page}
+          totalPages={totalPages}
+          isLoading={isLoading}
+          onPageChange={onPageChange}
+        />
+      </div>
+    </CardFooter>
+  )
+}
+
+function useTransactionListController({
+  transactions,
+  accounts,
   selection,
   actions,
 }: {
-  data: TransactionListData
-  filters?: ReactNode
-  toolbarEnd?: ReactNode
-  emptyActions?: ReactNode
-  pagination: TransactionListPaginationProps
+  transactions: TransactionListItem[]
+  accounts: AccountOption[]
   selection: TransactionListSelectionProps
   actions: TransactionListActionProps
 }) {
-  const { transactions, accounts, timezone, isLoading, errorMessage, onRetry } =
-    data
-  const { page, pageSize, totalCount, onPageChange } = pagination
   const {
-    onSelectTransaction,
     onMarkAsTransfer: onMarkAsTransferWithSelection,
-    onMarkReviewed,
-    isMarkingReviewed,
-    reviewErrorMessage,
-    onDeleteSelected,
     isDeleting,
-    deleteErrorMessage,
     onResetDeleteError,
   } = actions
-
   const {
     selectedTransactions,
-    deleteDialogOpen,
     onDeleteDialogOpenChange: setDeleteDialogOpen,
     onToggleRow: toggleRow,
     onToggleSelectAll: toggleSelectAll,
@@ -286,8 +304,6 @@ export function TransactionList({
   const someOnPageSelected =
     selectedTransactions.length > 0 && !allOnPageSelected
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
-
   const categoryIconMap = useMemo(
     () => buildCategoryIconMap(catListQuery.data),
     [catListQuery.data]
@@ -309,38 +325,77 @@ export function TransactionList({
     [transactions, onToggleRow]
   )
 
-  const errorBanner = reviewErrorMessage ?? deleteErrorMessage
+  return {
+    selectedSet,
+    accountTypesById,
+    allOnPageSelected,
+    someOnPageSelected,
+    categoryIconMap,
+    handleRowToggle,
+    onToggleSelectAllPage,
+    onOpenDuplicateMerge,
+    onOpenCombine,
+    onMarkAsTransfer,
+    onDeleteDialogOpenChange,
+  }
+}
+
+export function TransactionList({
+  data,
+  filters,
+  toolbarEnd,
+  emptyActions,
+  pagination,
+  selection,
+  actions,
+}: {
+  data: TransactionListData
+  filters?: ReactNode
+  toolbarEnd?: ReactNode
+  emptyActions?: ReactNode
+  pagination: TransactionListPaginationProps
+  selection: TransactionListSelectionProps
+  actions: TransactionListActionProps
+}) {
+  const controller = useTransactionListController({
+    transactions: data.transactions,
+    accounts: data.accounts,
+    selection,
+    actions,
+  })
+  const errorBanner = actions.reviewErrorMessage ?? actions.deleteErrorMessage
+  const hasSelection = selection.selectedTransactions.length > 0
 
   return (
     <Card>
       <CardHeader className="-mb-3 gap-2">
-        {selectedTransactions.length > 0 ? (
+        {hasSelection ? (
           <TransactionListBulkBar
-            selectedTransactions={selectedTransactions}
-            hasTransactions={transactions.length > 0}
-            isLoading={isLoading}
-            allOnPageSelected={allOnPageSelected}
-            someOnPageSelected={someOnPageSelected}
-            isMarkingReviewed={isMarkingReviewed}
-            isDeleting={isDeleting}
-            deleteDialogOpen={deleteDialogOpen}
-            onDeleteDialogOpenChange={onDeleteDialogOpenChange}
-            onToggleSelectAllPage={onToggleSelectAllPage}
-            onMarkReviewed={onMarkReviewed}
-            onMarkAsTransfer={onMarkAsTransfer}
-            onOpenDuplicateMerge={onOpenDuplicateMerge}
-            onOpenCombine={onOpenCombine}
-            onDeleteSelected={onDeleteSelected}
+            selectedTransactions={selection.selectedTransactions}
+            hasTransactions={data.transactions.length > 0}
+            isLoading={data.isLoading}
+            allOnPageSelected={controller.allOnPageSelected}
+            someOnPageSelected={controller.someOnPageSelected}
+            isMarkingReviewed={actions.isMarkingReviewed}
+            isDeleting={actions.isDeleting}
+            deleteDialogOpen={selection.deleteDialogOpen}
+            onDeleteDialogOpenChange={controller.onDeleteDialogOpenChange}
+            onToggleSelectAllPage={controller.onToggleSelectAllPage}
+            onMarkReviewed={actions.onMarkReviewed}
+            onMarkAsTransfer={controller.onMarkAsTransfer}
+            onOpenDuplicateMerge={controller.onOpenDuplicateMerge}
+            onOpenCombine={controller.onOpenCombine}
+            onDeleteSelected={actions.onDeleteSelected}
           />
         ) : (
           <TransactionListDefaultToolbar
-            hasTransactions={transactions.length > 0}
-            isLoading={isLoading}
-            allOnPageSelected={allOnPageSelected}
-            someOnPageSelected={someOnPageSelected}
+            hasTransactions={data.transactions.length > 0}
+            isLoading={data.isLoading}
+            allOnPageSelected={controller.allOnPageSelected}
+            someOnPageSelected={controller.someOnPageSelected}
             filters={filters}
             toolbarEnd={toolbarEnd}
-            onToggleSelectAllPage={onToggleSelectAllPage}
+            onToggleSelectAllPage={controller.onToggleSelectAllPage}
           />
         )}
 
@@ -353,39 +408,29 @@ export function TransactionList({
 
       <CardContent>
         <TransactionListBody
-          transactions={transactions}
-          accountTypesById={accountTypesById}
-          categoryIconMap={categoryIconMap}
-          timezone={timezone}
-          selectedSet={selectedSet}
-          isLoading={isLoading}
-          errorMessage={errorMessage}
-          actionsDisabled={isMarkingReviewed || isDeleting}
+          transactions={data.transactions}
+          accountTypesById={controller.accountTypesById}
+          categoryIconMap={controller.categoryIconMap}
+          timezone={data.timezone}
+          selectedSet={controller.selectedSet}
+          isLoading={data.isLoading}
+          errorMessage={data.errorMessage}
+          actionsDisabled={actions.isMarkingReviewed || actions.isDeleting}
           emptyActions={emptyActions}
-          onRetry={onRetry}
-          onToggleRow={handleRowToggle}
-          onSelectTransaction={onSelectTransaction}
-          onMarkReviewed={onMarkReviewed}
+          onRetry={data.onRetry}
+          onToggleRow={controller.handleRowToggle}
+          onSelectTransaction={actions.onSelectTransaction}
+          onMarkReviewed={actions.onMarkReviewed}
         />
       </CardContent>
 
-      {totalCount > 0 && (
-        <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
-          <span>
-            Showing {(page - 1) * pageSize + 1}–
-            {Math.min(page * pageSize, totalCount)} of {totalCount}{" "}
-            {totalCount === 1 ? "transaction" : "transactions"}
-          </span>
-          <div className="flex items-center gap-2">
-            <PaginationControls
-              page={page}
-              totalPages={totalPages}
-              isLoading={isLoading}
-              onPageChange={onPageChange}
-            />
-          </div>
-        </CardFooter>
-      )}
+      <TransactionListFooter
+        page={pagination.page}
+        pageSize={pagination.pageSize}
+        totalCount={pagination.totalCount}
+        isLoading={data.isLoading}
+        onPageChange={pagination.onPageChange}
+      />
     </Card>
   )
 }

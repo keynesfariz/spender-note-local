@@ -64,12 +64,44 @@ const settingsSearchParsers = {
   error: parseAsString,
 }
 
+function resolveActiveTab(
+  tab: "general" | "gmail" | "triage" | "llm" | null,
+  gmail: string | null,
+  error: string | null
+) {
+  if (tab) return tab
+  return gmail || error ? "gmail" : "general"
+}
+
+function GmailCallbackAlerts({
+  gmail,
+  error,
+}: {
+  gmail: string | null
+  error: string | null
+}) {
+  return (
+    <>
+      {gmail === "connected" && (
+        <Alert>
+          <AlertDescription>Gmail connected successfully.</AlertDescription>
+        </Alert>
+      )}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>Gmail connection error: {error}</AlertDescription>
+        </Alert>
+      )}
+    </>
+  )
+}
+
 export function SettingsView() {
   const [{ tab, gmail, error }, setSearch] = useQueryStates(
     settingsSearchParsers
   )
   const settings = useQuery(settingsQuery())
-  const activeTab = tab ?? (gmail || error ? "gmail" : "general")
+  const activeTab = resolveActiveTab(tab, gmail, error)
 
   function handleTabChange(nextValue: unknown) {
     const nextTab =
@@ -85,16 +117,7 @@ export function SettingsView() {
       subtitle="Configure your locale, Gmail connection, trusted senders, triage
           rules, and local LLM server."
     >
-      {gmail === "connected" && (
-        <Alert>
-          <AlertDescription>Gmail connected successfully.</AlertDescription>
-        </Alert>
-      )}
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>Gmail connection error: {error}</AlertDescription>
-        </Alert>
-      )}
+      <GmailCallbackAlerts gmail={gmail} error={error} />
 
       <Tabs className="gap-4" value={activeTab} onValueChange={handleTabChange}>
         <TabsList

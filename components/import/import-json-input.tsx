@@ -195,31 +195,75 @@ function JsonInputStatusAlerts({
   )
 }
 
-export function ImportJsonInput({
-  selectedAccount,
-  validationContext,
-  hasReceipt = false,
-  onResetImport,
+function JsonPasteSection({
+  rawJson,
+  hasContent,
+  pasteError,
+  invalidRows,
+  onPasteFromClipboard,
+  onClear,
+  onRawJsonChange,
 }: {
-  selectedAccount?: { name: string; type: string; currency: string }
-  validationContext: ManualImportParseContext | null
-  hasReceipt?: boolean
-  onResetImport: () => void
+  rawJson: string
+  hasContent: boolean
+  pasteError: string
+  invalidRows: ReadonlyArray<ParsedManualImportRow>
+  onPasteFromClipboard: () => void
+  onClear: () => void
+  onRawJsonChange: (nextJson: string) => void
 }) {
-  const {
-    rawJson,
-    uploadedFileName,
-    isReadingFile,
-    fileError,
-    validation,
-    updateRawJson,
-    clearJson,
-    setStep,
-    validateAndPreview,
-    startFileRead,
-    failFileRead,
-    finishFileRead,
-  } = useManualImportStore(
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Label htmlFor="json-paste-input">Or paste output directly</Label>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={onPasteFromClipboard}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <ClipboardPasteIcon
+              className="mr-1 size-3.5"
+              aria-hidden="true"
+            />
+            Paste from clipboard
+          </Button>
+          {hasContent && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={onClear}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <XIcon className="mr-1 size-3.5" aria-hidden="true" />
+              Clear
+            </Button>
+          )}
+        </div>
+      </div>
+      {pasteError && (
+        <p role="alert" className="text-xs text-destructive">
+          {pasteError}
+        </p>
+      )}
+      <InvalidRowsBanner invalidRows={invalidRows} />
+      <Textarea
+        id="json-paste-input"
+        rows={10}
+        className="font-mono text-xs"
+        placeholder='{"transactions": [...]}'
+        value={rawJson}
+        onChange={(e) => onRawJsonChange(e.target.value)}
+      />
+    </div>
+  )
+}
+
+function useImportJsonStore() {
+  return useManualImportStore(
     useShallow((s) => ({
       rawJson: s.rawJson,
       uploadedFileName: s.uploadedFileName,
@@ -235,7 +279,49 @@ export function ImportJsonInput({
       finishFileRead: s.finishFileRead,
     }))
   )
+}
 
+function ImportJsonHeader({
+  selectedAccount,
+}: {
+  selectedAccount?: { name: string; type: string; currency: string }
+}) {
+  return (
+    <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+      <div>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <FileUpIcon className="size-4 text-muted-foreground" />
+          Upload or paste extracted transactions
+        </CardTitle>
+        <CardDescription>
+          Drop or browse for the <code>.json</code> file from your AI chat
+          (auto-advances to preview), or paste the output below.
+        </CardDescription>
+      </div>
+      {selectedAccount && (
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span>Importing to</span>
+          <Badge className={getAccountTypeBadgeClass(selectedAccount.type)}>
+            {selectedAccount.name} ({selectedAccount.currency})
+          </Badge>
+        </div>
+      )}
+    </CardHeader>
+  )
+}
+
+export function ImportJsonInput({
+  selectedAccount,
+  validationContext,
+  hasReceipt = false,
+  onResetImport,
+}: {
+  selectedAccount?: { name: string; type: string; currency: string }
+  validationContext: ManualImportParseContext | null
+  hasReceipt?: boolean
+  onResetImport: () => void
+}) {
+  const store = useImportJsonStore()
   const currentContext = useRef(validationContext)
   useLayoutEffect(() => {
     currentContext.current = validationContext
@@ -244,53 +330,35 @@ export function ImportJsonInput({
   const [pasteError, setPasteError] = useState("")
 
   const { currentResult, canPreview, canValidate } = deriveValidationState({
-    validation,
+    validation: store.validation,
     validationContext,
-    isReadingFile,
-    rawJson,
+    isReadingFile: store.isReadingFile,
+    rawJson: store.rawJson,
   })
   const invalidRows = useMemo(
     () => (currentResult?.rows ?? []).filter((r) => !r.valid),
     [currentResult]
   )
-  const parseError = currentResult?.error
   const previewCount = canPreview ? currentResult?.rows.length : undefined
 
   function handleRawJsonChange(nextJson: string) {
-    updateRawJson(nextJson)
+    store.updateRawJson(nextJson)
     onResetImport()
-  }
-
-  function handleClear() {
-    clearJson()
-    onResetImport()
-  }
-
-  function handleOpenPreview() {
-    openOrValidatePreview({
-      hasReceipt,
-      canPreview,
-      currentResult,
-      rawJson,
-      validationContext,
-      setStep,
-      validateAndPreview,
-    })
   }
 
   async function readJsonFile(file: File) {
-    const revision = startFileRead(file.name)
+    const revision = store.startFileRead(file.name)
     let content: string
     try {
       content = await file.text()
     } catch {
-      failFileRead(
+      store.failFileRead(
         revision,
         "Could not read the JSON file. Select it again to retry."
       )
       return
     }
-    if (finishFileRead(revision, content, currentContext.current)) {
+    if (store.finishFileRead(revision, content, currentContext.current)) {
       onResetImport()
     }
   }
@@ -311,100 +379,59 @@ export function ImportJsonInput({
     }
   }
 
-  const hasContent = Boolean(rawJson.trim() || uploadedFileName)
-
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-        <div>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <FileUpIcon className="size-4 text-muted-foreground" />
-            Upload or paste extracted transactions
-          </CardTitle>
-          <CardDescription>
-            Drop or browse for the <code>.json</code> file from your AI chat
-            (auto-advances to preview), or paste the output below.
-          </CardDescription>
-        </div>
-        {selectedAccount && (
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span>Importing to</span>
-            <Badge className={getAccountTypeBadgeClass(selectedAccount.type)}>
-              {selectedAccount.name} ({selectedAccount.currency})
-            </Badge>
-          </div>
-        )}
-      </CardHeader>
+      <ImportJsonHeader selectedAccount={selectedAccount} />
       <CardContent className="space-y-4">
         <JsonFileDropzone
-          uploadedFileName={uploadedFileName}
+          uploadedFileName={store.uploadedFileName}
           onSelectFile={(file) => {
             void readJsonFile(file)
           }}
         />
 
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Label htmlFor="json-paste-input">Or paste output directly</Label>
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={handlePasteFromClipboard}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <ClipboardPasteIcon
-                  className="mr-1 size-3.5"
-                  aria-hidden="true"
-                />
-                Paste from clipboard
-              </Button>
-              {hasContent && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={handleClear}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  <XIcon className="mr-1 size-3.5" aria-hidden="true" />
-                  Clear
-                </Button>
-              )}
-            </div>
-          </div>
-          {pasteError && (
-            <p role="alert" className="text-xs text-destructive">
-              {pasteError}
-            </p>
-          )}
-          <InvalidRowsBanner invalidRows={invalidRows} />
-          <Textarea
-            id="json-paste-input"
-            rows={10}
-            className="font-mono text-xs"
-            placeholder='{"transactions": [...]}'
-            value={rawJson}
-            onChange={(e) => handleRawJsonChange(e.target.value)}
-          />
-        </div>
+        <JsonPasteSection
+          rawJson={store.rawJson}
+          hasContent={Boolean(store.rawJson.trim() || store.uploadedFileName)}
+          pasteError={pasteError}
+          invalidRows={invalidRows}
+          onPasteFromClipboard={handlePasteFromClipboard}
+          onClear={() => {
+            store.clearJson()
+            onResetImport()
+          }}
+          onRawJsonChange={handleRawJsonChange}
+        />
 
         <JsonInputStatusAlerts
-          isReadingFile={isReadingFile}
-          fileError={fileError}
-          parseError={parseError}
+          isReadingFile={store.isReadingFile}
+          fileError={store.fileError}
+          parseError={currentResult?.error}
         />
       </CardContent>
       <CardFooter className="flex items-center justify-between border-t pt-4">
-        <Button type="button" variant="outline" onClick={() => setStep(1)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => store.setStep(1)}
+        >
           <ArrowLeftIcon className="mr-1.5 size-4" />
           Back
         </Button>
         <Button
           type="button"
           disabled={!canValidate}
-          onClick={handleOpenPreview}
+          onClick={() =>
+            openOrValidatePreview({
+              hasReceipt,
+              canPreview,
+              currentResult,
+              rawJson: store.rawJson,
+              validationContext,
+              setStep: store.setStep,
+              validateAndPreview: store.validateAndPreview,
+            })
+          }
         >
           Next: Preview {previewCount === undefined ? "" : `(${previewCount})`}
           <ArrowRightIcon className="ml-1.5 size-4" />

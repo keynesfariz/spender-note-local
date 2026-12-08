@@ -141,6 +141,30 @@ function getDateTriggerAriaLabel(
   return hasTime && ariaLabel ? `${ariaLabel}, ${displayValue}` : ariaLabel
 }
 
+function applyDateSelection(
+  day: Date | undefined,
+  options: {
+    clearable: boolean
+    hasTime: boolean
+    onChange: (next: string) => void
+    onClose: () => void
+  }
+) {
+  if (!day) {
+    if (options.clearable) {
+      options.onChange("")
+      options.onClose()
+    }
+    return
+  }
+  options.onChange(dateToIsoDateString(day))
+  if (!options.hasTime) options.onClose()
+}
+
+function canClearDate(clearable: boolean, value: string, disabled: boolean) {
+  return clearable && Boolean(value) && !disabled
+}
+
 export function DatePicker({
   value,
   onChange,
@@ -164,27 +188,22 @@ export function DatePicker({
 }) {
   const [open, setOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
-  const selected = value ? isoDateStringToDate(value) : undefined
+  const selected = isoDateStringToDate(value)
   const displayValue = formatDateDisplayValue(value, placeholder, time?.value)
 
-  if (disabled && open) setOpen(false)
-
   function handleSelectDay(day: Date | undefined) {
-    if (!day) {
-      if (clearable) {
-        onChange("")
-        setOpen(false)
-      }
-      return
-    }
-    onChange(dateToIsoDateString(day))
-    if (!time) setOpen(false)
+    applyDateSelection(day, {
+      clearable,
+      hasTime: Boolean(time),
+      onChange,
+      onClose: () => setOpen(false),
+    })
   }
 
   return (
     <div className={cn("flex items-center gap-1", className)}>
       <Popover
-        open={open}
+        open={!disabled && open}
         onOpenChange={(nextOpen, { event }) => {
           if (nextOpen) setKeyboardOpen(isKeyboardActivation(event))
           setOpen(nextOpen)
@@ -224,7 +243,7 @@ export function DatePicker({
       </Popover>
 
       <ClearDateButton
-        visible={clearable && Boolean(value) && !disabled}
+        visible={canClearDate(clearable, value, disabled)}
         onClear={() => onChange("")}
       />
     </div>

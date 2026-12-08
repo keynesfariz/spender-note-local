@@ -74,6 +74,26 @@ function IgnoredEmailAmountBadge({ item }: { item: IgnoredEmailItem }) {
   )
 }
 
+function formatIgnoredEmailMeta(
+  item: IgnoredEmailItem,
+  timezone: string | null | undefined
+): string {
+  const timestamp = formatUtcInTimezone(
+    item.occurred_at_utc ?? item.received_at_utc,
+    timezone
+  )
+  return [item.sender_email, timestamp, item.merchant_raw]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+function formatIgnoredEmailPattern(item: IgnoredEmailItem): string {
+  const subjectPart = `Pattern: ${item.triage_subject_pattern || "(any)"}`
+  return item.triage_body_cue
+    ? `${subjectPart} · Cue: ${item.triage_body_cue}`
+    : subjectPart
+}
+
 function IgnoredEmailRow({
   item,
   timezone,
@@ -89,19 +109,8 @@ function IgnoredEmailRow({
   isPromotingThis: boolean
   onPromote: () => void
 }) {
-  const timestamp = formatUtcInTimezone(
-    item.occurred_at_utc ?? item.received_at_utc,
-    timezone
-  )
-  const metaLine = [item.sender_email, timestamp, item.merchant_raw]
-    .filter(Boolean)
-    .join(" · ")
-  const patternLine = [
-    `Pattern: ${item.triage_subject_pattern || "(any)"}`,
-    item.triage_body_cue ? `Cue: ${item.triage_body_cue}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ")
+  const metaLine = formatIgnoredEmailMeta(item, timezone)
+  const patternLine = formatIgnoredEmailPattern(item)
 
   return (
     <div>
@@ -189,6 +198,20 @@ function IgnoredEmailsPagination({
   )
 }
 
+function IgnoredEmailsEmptyState({
+  hasActiveFilters,
+}: {
+  hasActiveFilters: boolean
+}) {
+  return (
+    <p className="py-4 text-sm text-muted-foreground">
+      {hasActiveFilters
+        ? "No ignored emails match the current filters."
+        : "No ignored emails stored right now."}
+    </p>
+  )
+}
+
 function IgnoredEmailsList({
   isPending,
   isError,
@@ -237,17 +260,9 @@ function IgnoredEmailsList({
     )
   }
 
-  const items = data ? data.items : []
-  const totalCount = data ? data.totalCount : 0
-
+  const { items = [], totalCount = 0 } = data ?? {}
   if (items.length === 0) {
-    return (
-      <p className="py-4 text-sm text-muted-foreground">
-        {hasActiveFilters
-          ? "No ignored emails match the current filters."
-          : "No ignored emails stored right now."}
-      </p>
-    )
+    return <IgnoredEmailsEmptyState hasActiveFilters={hasActiveFilters} />
   }
 
   const totalPages = Math.max(1, Math.ceil(totalCount / IGNORED_PAGE_SIZE))
@@ -262,7 +277,7 @@ function IgnoredEmailsList({
           timezone={timezone}
           showSeparator={idx > 0}
           isPromotePending={isPromotePending}
-          isPromotingThis={isPromotePending && promotingEmailId === item.email_id}
+          isPromotingThis={promotingEmailId === item.email_id}
           onPromote={() => onPromote(item.email_id)}
         />
       ))}
@@ -281,6 +296,75 @@ function IgnoredEmailsList({
   )
 }
 
+function IgnoredEmailsFilters({
+  search,
+  senderFilter,
+  senderSelectItems,
+  onSearchChange,
+  onSenderChange,
+}: {
+  search: string
+  senderFilter: string
+  senderSelectItems: readonly { value: string; label: string }[]
+  onSearchChange: (value: string) => void
+  onSenderChange: (value: string | null) => void
+}) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_16rem]">
+      <DebouncedSearchInput
+        label="Search ignored emails"
+        placeholder="Search sender, subject, merchant, or cue..."
+        value={search}
+        onSearch={onSearchChange}
+      />
+
+      <Select
+        items={senderSelectItems}
+        value={senderFilter}
+        onValueChange={onSenderChange}
+      >
+        <SelectTrigger
+          className="w-full"
+          aria-label="Filter ignored emails by sender"
+        >
+          <SelectValue placeholder="All senders" />
+        </SelectTrigger>
+        <SelectContent>
+          {senderSelectItems.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
+function resolvePromoteError(mutation: { isError: boolean; error: unknown }) {
+  if (!mutation.isError) return null
+  return getErrorMessage(mutation.error, "Failed to promote ignored email.")
+}
+
+function buildIgnoredQueryInput(filters: {
+  sender: string
+  search: string
+  page: number
+}) {
+  const trimmedSearch = filters.search.trim()
+  const activeSender =
+    filters.sender === ALL_SENDERS ? undefined : filters.sender
+  return {
+    queryInput: {
+      senderEmail: activeSender,
+      search: trimmedSearch || undefined,
+      page: filters.page,
+      pageSize: IGNORED_PAGE_SIZE,
+    },
+    hasActiveFilters: Boolean(activeSender || trimmedSearch),
+  }
+}
+
 export function IgnoredEmailsSection({
   settings,
 }: {
@@ -293,42 +377,30 @@ export function IgnoredEmailsSection({
     page: 1,
   })
 
-  const { sender: senderFilter, search, page } = filters
-  const trimmedSearch = search.trim()
-  const activeSender = senderFilter === ALL_SENDERS ? undefined : senderFilter
-
-  const ignoredQuery = useQuery(
-    triageIgnoredEmailsQuery({
-      senderEmail: activeSender,
-      search: trimmedSearch || undefined,
-      page,
-      pageSize: IGNORED_PAGE_SIZE,
-    })
-  )
+  const { queryInput, hasActiveFilters } = buildIgnoredQueryInput(filters)
+  const ignoredQuery = useQuery(triageIgnoredEmailsQuery(queryInput))
 
   const data = ignoredQuery.data
   const availableSenders = data?.availableSenders
   const senderSelectItems = useMemo(
-    () => buildSenderSelectItems(availableSenders, senderFilter),
-    [availableSenders, senderFilter]
+    () => buildSenderSelectItems(availableSenders, filters.sender),
+    [availableSenders, filters.sender]
   )
 
   const promoteIgnoredMutation = useMutation({
     mutationFn: promoteIgnoredEmailApi,
     onSuccess: () => {
-      if ((data?.items.length ?? 0) <= 1 && page > 1) {
+      if ((data?.items.length ?? 0) <= 1 && filters.page > 1) {
         setFilters((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }))
       }
       invalidateTriageRelatedQueries(queryClient)
     },
   })
 
-  const promoteError = promoteIgnoredMutation.isError
-    ? getErrorMessage(
-        promoteIgnoredMutation.error,
-        "Failed to promote ignored email."
-      )
-    : null
+  const promoteError = resolvePromoteError(promoteIgnoredMutation)
+  const promotingEmailId = promoteIgnoredMutation.isPending
+    ? promoteIgnoredMutation.variables
+    : undefined
 
   return (
     <Card>
@@ -340,42 +412,21 @@ export function IgnoredEmailsSection({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_16rem]">
-          <DebouncedSearchInput
-            label="Search ignored emails"
-            placeholder="Search sender, subject, merchant, or cue..."
-            value={search}
-            onSearch={(value) => {
-              setFilters((prev) => ({ ...prev, search: value, page: 1 }))
-            }}
-          />
-
-          <Select
-            items={senderSelectItems}
-            value={senderFilter}
-            onValueChange={(value) => {
-              setFilters((prev) => ({
-                ...prev,
-                sender: value ?? ALL_SENDERS,
-                page: 1,
-              }))
-            }}
-          >
-            <SelectTrigger
-              className="w-full"
-              aria-label="Filter ignored emails by sender"
-            >
-              <SelectValue placeholder="All senders" />
-            </SelectTrigger>
-            <SelectContent>
-              {senderSelectItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <IgnoredEmailsFilters
+          search={filters.search}
+          senderFilter={filters.sender}
+          senderSelectItems={senderSelectItems}
+          onSearchChange={(value) => {
+            setFilters((prev) => ({ ...prev, search: value, page: 1 }))
+          }}
+          onSenderChange={(value) => {
+            setFilters((prev) => ({
+              ...prev,
+              sender: value ?? ALL_SENDERS,
+              page: 1,
+            }))
+          }}
+        />
 
         {promoteError && (
           <Alert variant="destructive">
@@ -388,11 +439,11 @@ export function IgnoredEmailsSection({
           isError={ignoredQuery.isError}
           error={ignoredQuery.error}
           data={data}
-          page={page}
+          page={filters.page}
           isFetching={ignoredQuery.isFetching}
-          hasActiveFilters={Boolean(activeSender || trimmedSearch)}
+          hasActiveFilters={hasActiveFilters}
           timezone={settings?.timezone}
-          promotingEmailId={promoteIgnoredMutation.variables}
+          promotingEmailId={promotingEmailId}
           isPromotePending={promoteIgnoredMutation.isPending}
           onPromote={(emailId) => promoteIgnoredMutation.mutate(emailId)}
           onPreviousPage={() =>

@@ -24,6 +24,96 @@ import {
 } from "./transaction-inspector-form"
 import { type ReviewDirection } from "@/hooks/use-transaction-review"
 
+function InspectorNavigationFooter({
+  navigationRef,
+  review,
+  onNavigate,
+}: {
+  navigationRef: React.RefObject<HTMLElement | null>
+  review: Review
+  onNavigate: (direction: ReviewDirection) => void
+}) {
+  return (
+    <DrawerFooter className="border-t px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+      <nav
+        ref={navigationRef}
+        tabIndex={-1}
+        aria-label="Transaction navigation"
+        className="grid w-full grid-cols-2 gap-2"
+      >
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-full aria-disabled:opacity-50"
+          disabled={!review.previous || review.pending}
+          focusableWhenDisabled
+          onClick={() => onNavigate("previous")}
+        >
+          <ChevronLeftIcon aria-hidden="true" data-icon="inline-start" />
+          Previous
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-full aria-disabled:opacity-50"
+          disabled={!review.next || review.pending}
+          focusableWhenDisabled
+          onClick={() => onNavigate("next")}
+        >
+          Next
+          <ChevronRightIcon aria-hidden="true" data-icon="inline-end" />
+        </Button>
+      </nav>
+      {review.error ? (
+        <p role="alert" className="text-center text-sm text-destructive">
+          {review.error}
+        </p>
+      ) : null}
+    </DrawerFooter>
+  )
+}
+
+function DiscardChangesDialog({
+  discardDirection,
+  onCancel,
+  onConfirm,
+}: {
+  discardDirection: ReviewDirection | null
+  onCancel: () => void
+  onConfirm: (direction: ReviewDirection) => void
+}) {
+  return (
+    <AlertDialog
+      open={discardDirection !== null}
+      onOpenChange={(open) => {
+        if (!open) onCancel()
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Your changes to this transaction will be lost if you move on.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onClick={() => {
+              if (discardDirection) onConfirm(discardDirection)
+            }}
+          >
+            Discard and move
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 export function TransactionInspectorDrawer({
   review,
   accounts,
@@ -85,44 +175,11 @@ export function TransactionInspectorDrawer({
         title="Transaction details"
         scrollResetKey={transactionId}
         footer={
-          <DrawerFooter className="border-t px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-            <nav
-              ref={navigation}
-              tabIndex={-1}
-              aria-label="Transaction navigation"
-              className="grid w-full grid-cols-2 gap-2"
-            >
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full aria-disabled:opacity-50"
-                disabled={!review.previous || review.pending}
-                focusableWhenDisabled
-                onClick={() => navigate("previous")}
-              >
-                <ChevronLeftIcon aria-hidden="true" data-icon="inline-start" />
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full aria-disabled:opacity-50"
-                disabled={!review.next || review.pending}
-                focusableWhenDisabled
-                onClick={() => navigate("next")}
-              >
-                Next
-                <ChevronRightIcon aria-hidden="true" data-icon="inline-end" />
-              </Button>
-            </nav>
-            {review.error ? (
-              <p role="alert" className="text-center text-sm text-destructive">
-                {review.error}
-              </p>
-            ) : null}
-          </DrawerFooter>
+          <InspectorNavigationFooter
+            navigationRef={navigation}
+            review={review}
+            onNavigate={navigate}
+          />
         }
       >
         {transactionId && (
@@ -137,33 +194,14 @@ export function TransactionInspectorDrawer({
             navigationGuard={navigationGuard}
           />
         )}
-        <AlertDialog
-          open={discardDirection !== null}
-          onOpenChange={(open) => {
-            if (!open) setDiscard(null)
+        <DiscardChangesDialog
+          discardDirection={discardDirection}
+          onCancel={() => setDiscard(null)}
+          onConfirm={(direction) => {
+            setDiscard(null)
+            void review.navigate(direction)
           }}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Your changes to this transaction will be lost if you move on.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Keep editing</AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                onClick={() => {
-                  setDiscard(null)
-                  if (discardDirection) void review.navigate(discardDirection)
-                }}
-              >
-                Discard and move
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        />
       </DetailDrawerContent>
     </Drawer>
   )

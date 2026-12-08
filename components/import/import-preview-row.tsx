@@ -90,6 +90,18 @@ function PreviewRowRemarkCell({ row }: { row: ParsedManualImportRow }) {
   )
 }
 
+function getCheckboxLabel(row: ParsedManualImportRow): string {
+  return row.remark
+    ? `Select ${row.remark} (row ${row.index + 1})`
+    : `Select row ${row.index + 1}`
+}
+
+function formatRowAmount(row: ParsedManualImportRow): string {
+  return row.valid
+    ? formatMinorCurrency(row.amountMinor, row.currency)
+    : `${row.amountDisplay} ${row.currency}`
+}
+
 export const ImportPreviewRow = memo(function ImportPreviewRow({
   row,
   isChecked,
@@ -104,18 +116,12 @@ export const ImportPreviewRow = memo(function ImportPreviewRow({
   const hasCategoryFallback = !row.categoryMatched && Boolean(row.rawCategory)
   const hasDroppedTags = row.droppedTags.length > 0
   const hasWarning = row.valid && (hasCategoryFallback || hasDroppedTags)
-  const checkboxLabel = row.remark
-    ? `Select ${row.remark} (row ${row.index + 1})`
-    : `Select row ${row.index + 1}`
-  const formattedAmount = row.valid
-    ? formatMinorCurrency(row.amountMinor, row.currency)
-    : `${row.amountDisplay} ${row.currency}`
 
   return (
     <tr className={getRowClassName(row.valid, hasWarning)}>
       <td className="px-3 py-2.5 align-top">
         <Checkbox
-          aria-label={checkboxLabel}
+          aria-label={getCheckboxLabel(row)}
           checked={isChecked}
           disabled={disabled || !row.valid}
           onCheckedChange={(checked) => onToggle(row.index, Boolean(checked))}
@@ -136,7 +142,7 @@ export const ImportPreviewRow = memo(function ImportPreviewRow({
         hasDroppedTags={hasDroppedTags}
       />
       <td className="px-3 py-2.5 text-right align-top font-medium whitespace-nowrap tabular-nums">
-        {formattedAmount}
+        {formatRowAmount(row)}
       </td>
     </tr>
   )

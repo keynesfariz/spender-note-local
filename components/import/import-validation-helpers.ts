@@ -7,6 +7,10 @@ interface ValidationState {
   canValidate: boolean
 }
 
+function hasPreviewableRows(result: ParseManualImportResult | null): boolean {
+  return Boolean(result && !result.error && result.rows.length > 0)
+}
+
 export function deriveValidationState(params: {
   validation: {
     context: ManualImportParseContext
@@ -19,12 +23,7 @@ export function deriveValidationState(params: {
   const { validation, validationContext, isReadingFile, rawJson } = params
   const currentResult =
     validation?.context === validationContext ? validation.result : null
-  const canPreview = Boolean(
-    !isReadingFile &&
-    currentResult &&
-    !currentResult.error &&
-    currentResult.rows.length > 0
-  )
+  const canPreview = !isReadingFile && hasPreviewableRows(currentResult)
   const canValidate = Boolean(
     !isReadingFile && validationContext && rawJson.trim()
   )

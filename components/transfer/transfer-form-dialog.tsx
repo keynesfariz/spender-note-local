@@ -27,12 +27,30 @@ import {
 } from "./transfer-draft"
 import { TransferFields } from "./transfer-fields"
 
+function getSingleTransferTitle(target: TransferTarget): string {
+  if (target.cardPayment) return "Mark as card payment"
+  if (target.transaction?.kind === "transfer") return "Edit transfer"
+  return target.transaction ? "Mark as transfer" : "Transfer"
+}
+
 function getTransferDialogTitle(targets: TransferTarget[]): string {
-  const single = targets.length === 1 ? targets[0] : null
-  if (!single) return "Mark as transfer"
-  if (single.cardPayment) return "Mark as card payment"
-  if (single.transaction?.kind === "transfer") return "Edit transfer"
-  return single.transaction ? "Mark as transfer" : "Transfer"
+  if (targets.length !== 1) return "Mark as transfer"
+  return getSingleTransferTitle(targets[0])
+}
+
+function getTransferErrorMessage(
+  mutationError: Error | null,
+  accountsError: Error | null
+): string | undefined {
+  return mutationError?.message ?? accountsError?.message
+}
+
+function createInitialDrafts(
+  targets: TransferTarget[],
+  timezone?: string | null,
+  defer?: boolean
+): Draft[] {
+  return defer ? [] : targets.map((target) => initialDraft(target, timezone))
 }
 
 async function resolveTransferEmailIds(
@@ -121,7 +139,7 @@ export function TransferFormDialog({
   const [open, setOpen] = useState(!trigger)
   const accounts = useQuery({ ...accountsQuery(), enabled: open })
   const [drafts, setDrafts] = useState(() =>
-    trigger ? [] : targets.map((target) => initialDraft(target, timezone))
+    createInitialDrafts(targets, timezone, Boolean(trigger))
   )
   const updateDraft = useCallback((index: number, patch: Partial<Draft>) => {
     setDrafts((current) =>
@@ -175,6 +193,10 @@ export function TransferFormDialog({
     setOpen(nextOpen)
   }
 
+  const submitDisabled = mutation.isPending || !accounts.data
+  const submitLabel = mutation.isPending ? "Saving…" : "Confirm"
+  const errorMessage = getTransferErrorMessage(mutation.error, accounts.error)
+
   return (
     <CreateFormDrawer
       open={open}
@@ -189,13 +211,13 @@ export function TransferFormDialog({
       title={getTransferDialogTitle(targets)}
       description={`Account balances reflect each transfer. Transfers stay out of net spending. Times use ${timezone || "UTC"}.`}
       onSubmit={submit}
-      submitLabel={mutation.isPending ? "Saving…" : "Confirm"}
-      submitDisabled={mutation.isPending || !accounts.data}
+      submitLabel={submitLabel}
+      submitDisabled={submitDisabled}
     >
       <TransferFormBody
         accountsPending={accounts.isPending}
         accountsData={accounts.data}
-        errorMessage={mutation.error?.message ?? accounts.error?.message}
+        errorMessage={errorMessage}
         drafts={drafts}
         targets={targets}
         timezone={timezone}

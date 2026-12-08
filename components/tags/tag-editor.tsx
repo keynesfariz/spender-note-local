@@ -22,17 +22,28 @@ import {
   useTaxonomyInvalidation,
 } from "../categories/taxonomy-ui"
 
-export function TagEditor({
-  tag: editingTag,
-  trigger,
-  fallback,
-}: EditorFocus & { tag: TagSummary | null }) {
-  const tagFormId = useId()
-  const tagNameInput = useRef<HTMLInputElement>(null)
-  const [open, setOpen] = useState(true)
-  const [tagName, setTagName] = useState(editingTag?.name ?? "")
+const TAG_EDITOR_COPY = {
+  edit: {
+    title: "Rename tag",
+    description:
+      "Renaming updates this tag across all transactions using it.",
+    submit: "Save changes",
+  },
+  create: {
+    title: "New tag",
+    description:
+      "Create a manual tag to group transactions across categories.",
+    submit: "Create tag",
+  },
+} as const
+
+function useSaveTagMutation(
+  editingTag: TagSummary | null,
+  tagName: string,
+  onSaved: () => void
+) {
   const invalidate = useTaxonomyInvalidation("tags")
-  const saveTagMutation = useMutation({
+  return useMutation({
     mutationFn: async () => {
       const name = tagName.trim()
       if (!name) throw new Error("Tag name is required.")
@@ -42,17 +53,31 @@ export function TagEditor({
     },
     onSuccess: async () => {
       await invalidate()
-      setOpen(false)
+      onSaved()
     },
   })
+}
+
+export function TagEditor({
+  tag: editingTag,
+  trigger,
+  fallback,
+}: EditorFocus & { tag: TagSummary | null }) {
+  const tagFormId = useId()
+  const tagNameInput = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(true)
+  const [tagName, setTagName] = useState(editingTag?.name ?? "")
+  const saveTagMutation = useSaveTagMutation(editingTag, tagName, () =>
+    setOpen(false)
+  )
+  const copy = editingTag ? TAG_EDITOR_COPY.edit : TAG_EDITOR_COPY.create
   const tagFormError = saveTagMutation.error
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
         initialFocus={tagNameInput}
-        finalFocus={() => {
-          return trigger.isConnected ? trigger : fallback.current
-        }}
+        finalFocus={() => (trigger.isConnected ? trigger : fallback.current)}
       >
         <form
           onSubmit={(event) => {
@@ -62,12 +87,8 @@ export function TagEditor({
           className="space-y-4"
         >
           <DialogHeader>
-            <DialogTitle>{editingTag ? "Rename tag" : "New tag"}</DialogTitle>
-            <DialogDescription>
-              {editingTag
-                ? "Renaming updates this tag across all transactions using it."
-                : "Create a manual tag to group transactions across categories."}
-            </DialogDescription>
+            <DialogTitle>{copy.title}</DialogTitle>
+            <DialogDescription>{copy.description}</DialogDescription>
           </DialogHeader>
 
           {tagFormError ? (
@@ -94,11 +115,7 @@ export function TagEditor({
               Cancel
             </DialogClose>
             <Button type="submit" disabled={saveTagMutation.isPending}>
-              {saveTagMutation.isPending
-                ? "Saving…"
-                : editingTag
-                  ? "Save changes"
-                  : "Create tag"}
+              {saveTagMutation.isPending ? "Saving…" : copy.submit}
             </Button>
           </DialogFooter>
         </form>

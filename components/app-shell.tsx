@@ -5,6 +5,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query"
 import { MoonIcon, SunIcon, WalletIcon } from "lucide-react"
 import { useTheme } from "next-themes"
@@ -42,49 +43,135 @@ const NAV_ITEMS = [
 
 const selectSyncRunning = (status: SyncStatusView) => status.isRunning
 
-export function AppShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname()
+const ROUTE_PREFETCHERS: Record<string, (queryClient: QueryClient) => void> = {
+  "/": (queryClient) => {
+    void queryClient.query(monthlySummaryQuery()).catch(noop)
+  },
+  "/transactions": (queryClient) => {
+    void queryClient.query(localeQuery()).catch(noop)
+    void queryClient
+      .query(transactionsQuery(DEFAULT_LEDGER_PARAMS))
+      .catch(noop)
+  },
+  "/import": (queryClient) => {
+    void queryClient.query(localeQuery()).catch(noop)
+    void queryClient.query(accountOptionsQuery()).catch(noop)
+    void queryClient.query(categoriesQuery()).catch(noop)
+    void queryClient.query(tagsQuery()).catch(noop)
+  },
+  "/accounts": (queryClient) => {
+    void queryClient.query(localeQuery()).catch(noop)
+    void queryClient.query(accountsQuery()).catch(noop)
+  },
+  "/categories": (queryClient) => {
+    void queryClient.query(categoriesQuery()).catch(noop)
+    void queryClient.query(tagsQuery()).catch(noop)
+  },
+  "/settings": (queryClient) => {
+    void queryClient.query(settingsQuery()).catch(noop)
+  },
+}
+
+function getSyncButtonLabel(isRunning: boolean | undefined, isPending: boolean) {
+  if (isRunning) return "Syncing..."
+  if (isPending) return "Starting..."
+  return "Sync now"
+}
+
+function ThemeToggleButton() {
   const { resolvedTheme, setTheme } = useTheme()
+  return (
+    <IconTooltip label="Toggle light and dark mode">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        className="size-8 rounded-full"
+        onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+      >
+        <MoonIcon className="dark:hidden" aria-hidden="true" />
+        <SunIcon className="hidden dark:block" aria-hidden="true" />
+        <span className="sr-only dark:hidden">Switch to dark mode</span>
+        <span className="sr-only hidden dark:block">Switch to light mode</span>
+      </Button>
+    </IconTooltip>
+  )
+}
+
+function AppHeaderNav({
+  pathname,
+  onPrefetch,
+}: {
+  pathname: string
+  onPrefetch: (path: string) => void
+}) {
+  return (
+    <div className="contents sm:flex sm:min-w-0 sm:items-center sm:gap-6">
+      <Link
+        href="/"
+        onPointerEnter={() => onPrefetch("/")}
+        onFocus={() => onPrefetch("/")}
+        className="flex w-fit items-center gap-2 py-3 font-semibold tracking-tight text-primary"
+        aria-current={pathname === "/" ? "page" : undefined}
+      >
+        <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
+          <WalletIcon className="size-4" />
+        </span>
+        Spender
+      </Link>
+      <nav
+        aria-label="Primary"
+        className="col-span-2 row-start-2 flex min-w-0 items-center gap-1 overflow-x-auto pb-2 sm:pb-0"
+      >
+        {NAV_ITEMS.map((item) => {
+          const active = pathname.startsWith(item.href)
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              onPointerEnter={() => onPrefetch(item.href)}
+              onFocus={() => onPrefetch(item.href)}
+              aria-current={active ? "page" : undefined}
+              className={buttonVariants({
+                variant: active ? "secondary" : "ghost",
+                size: "sm",
+              })}
+            >
+              {item.label}
+            </Link>
+          )
+        })}
+      </nav>
+    </div>
+  )
+}
+
+function GmailExpiredBanner({ isExpired }: { isExpired: boolean }) {
+  return (
+    <div className="mx-auto max-w-6xl space-y-4 px-4 pt-4 sm:px-6">
+      {isExpired && (
+        <Alert>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Gmail authorization has expired. Reconnect your account to
+              continue syncing.
+            </span>
+            <a
+              href="/api/gmail/auth"
+              className={buttonVariants({ size: "sm" })}
+            >
+              Reconnect Gmail
+            </a>
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
+  )
+}
+
+function useTriggerSyncMutation() {
   const queryClient = useQueryClient()
-
-  const gmailQuery = useQuery(gmailStatusQuery())
-  const { data: isSyncRunning } = useQuery({
-    ...syncStatusQuery(),
-    select: selectSyncRunning,
-  })
-
-  function prefetchRoute(path: string) {
-    switch (path) {
-      case "/":
-        void queryClient.query(monthlySummaryQuery()).catch(noop)
-        break
-      case "/transactions":
-        void queryClient.query(localeQuery()).catch(noop)
-        void queryClient
-          .query(transactionsQuery(DEFAULT_LEDGER_PARAMS))
-          .catch(noop)
-        break
-      case "/import":
-        void queryClient.query(localeQuery()).catch(noop)
-        void queryClient.query(accountOptionsQuery()).catch(noop)
-        void queryClient.query(categoriesQuery()).catch(noop)
-        void queryClient.query(tagsQuery()).catch(noop)
-        break
-      case "/accounts":
-        void queryClient.query(localeQuery()).catch(noop)
-        void queryClient.query(accountsQuery()).catch(noop)
-        break
-      case "/categories":
-        void queryClient.query(categoriesQuery()).catch(noop)
-        void queryClient.query(tagsQuery()).catch(noop)
-        break
-      case "/settings":
-        void queryClient.query(settingsQuery()).catch(noop)
-        break
-    }
-  }
-
-  const syncMutation = useMutation({
+  return useMutation({
     mutationFn: () => triggerSyncApi(),
     onMutate: () => toast.close("sync-start-error"),
     onSuccess: () => {
@@ -108,105 +195,43 @@ export function AppShell({ children }: { children: ReactNode }) {
       })
     },
   })
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname()
+  const queryClient = useQueryClient()
+
+  const gmailQuery = useQuery(gmailStatusQuery())
+  const { data: isSyncRunning } = useQuery({
+    ...syncStatusQuery(),
+    select: selectSyncRunning,
+  })
+  const syncMutation = useTriggerSyncMutation()
+
+  const prefetchRoute = (path: string) => {
+    ROUTE_PREFETCHERS[path]?.(queryClient)
+  }
 
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur">
         <div className="mx-auto grid max-w-6xl grid-cols-[1fr_auto] items-center gap-x-4 px-4 sm:flex sm:h-16 sm:justify-between sm:px-6">
-          <div className="contents sm:flex sm:min-w-0 sm:items-center sm:gap-6">
-            <Link
-              href="/"
-              onPointerEnter={() => prefetchRoute("/")}
-              onFocus={() => prefetchRoute("/")}
-              className="flex w-fit items-center gap-2 py-3 font-semibold tracking-tight text-primary"
-              aria-current={pathname === "/" ? "page" : undefined}
-            >
-              <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
-                <WalletIcon className="size-4" />
-              </span>
-              Spender
-            </Link>
-            <nav
-              aria-label="Primary"
-              className="col-span-2 row-start-2 flex min-w-0 items-center gap-1 overflow-x-auto pb-2 sm:pb-0"
-            >
-              {NAV_ITEMS.map((item) => {
-                const active =
-                  item.href === "/"
-                    ? pathname === "/"
-                    : pathname.startsWith(item.href)
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onPointerEnter={() => prefetchRoute(item.href)}
-                    onFocus={() => prefetchRoute(item.href)}
-                    aria-current={active ? "page" : undefined}
-                    className={buttonVariants({
-                      variant: active ? "secondary" : "ghost",
-                      size: "sm",
-                    })}
-                  >
-                    {item.label}
-                  </Link>
-                )
-              })}
-            </nav>
-          </div>
+          <AppHeaderNav pathname={pathname} onPrefetch={prefetchRoute} />
 
           <div className="flex shrink-0 items-center gap-2">
-            <IconTooltip label="Toggle light and dark mode">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-8 rounded-full"
-                onClick={() =>
-                  setTheme(resolvedTheme === "dark" ? "light" : "dark")
-                }
-              >
-                <MoonIcon className="dark:hidden" aria-hidden="true" />
-                <SunIcon className="hidden dark:block" aria-hidden="true" />
-                <span className="sr-only dark:hidden">Switch to dark mode</span>
-                <span className="sr-only hidden dark:block">
-                  Switch to light mode
-                </span>
-              </Button>
-            </IconTooltip>
-
+            <ThemeToggleButton />
             <Button
               size="sm"
               disabled={isSyncRunning || syncMutation.isPending}
               onClick={() => syncMutation.mutate()}
             >
-              {isSyncRunning
-                ? "Syncing..."
-                : syncMutation.isPending
-                  ? "Starting..."
-                  : "Sync now"}
+              {getSyncButtonLabel(isSyncRunning, syncMutation.isPending)}
             </Button>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto max-w-6xl space-y-4 px-4 pt-4 sm:px-6">
-        {gmailQuery.data?.status === "expired" && (
-          <Alert>
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-              <span>
-                Gmail authorization has expired. Reconnect your account to
-                continue syncing.
-              </span>
-              <a
-                href="/api/gmail/auth"
-                className={buttonVariants({ size: "sm" })}
-              >
-                Reconnect Gmail
-              </a>
-            </AlertDescription>
-          </Alert>
-        )}
-      </div>
+      <GmailExpiredBanner isExpired={gmailQuery.data?.status === "expired"} />
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
       <SyncToast />

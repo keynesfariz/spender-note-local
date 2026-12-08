@@ -71,6 +71,56 @@ function formatGhostAccountLabel(ghost: GhostRowItem): string {
   return "Unassigned"
 }
 
+function getPendingRowAction(
+  pendingTriageVerdict: Pick<
+    ApplyTriageVerdictInput,
+    "emailId" | "action"
+  > | null,
+  emailId: string
+): ApplyTriageVerdictInput["action"] | null {
+  return pendingTriageVerdict?.emailId === emailId
+    ? pendingTriageVerdict.action
+    : null
+}
+
+function SkippedTriageVerdictButtons({
+  emailId,
+  isTriageBusy,
+  pendingAction,
+  onTriageVerdict,
+}: {
+  emailId: string
+  isTriageBusy: boolean
+  pendingAction: ApplyTriageVerdictInput["action"] | null
+  onTriageVerdict: (
+    emailId: string,
+    action: ApplyTriageVerdictInput["action"]
+  ) => void
+}) {
+  return (
+    <>
+      <Button
+        type="button"
+        size="xs"
+        variant="default"
+        disabled={isTriageBusy}
+        onClick={() => onTriageVerdict(emailId, "promote")}
+      >
+        {pendingAction === "promote" ? "Adding..." : "Add to ledger"}
+      </Button>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        disabled={isTriageBusy}
+        onClick={() => onTriageVerdict(emailId, "ignore")}
+      >
+        {pendingAction === "ignore" ? "Ignoring..." : "Always ignore"}
+      </Button>
+    </>
+  )
+}
+
 function SkippedRowActions({
   ghost,
   withoutDraft,
@@ -92,9 +142,10 @@ function SkippedRowActions({
     action: ApplyTriageVerdictInput["action"]
   ) => void
 }) {
-  const isCurrentRow = pendingTriageVerdict?.emailId === ghost.email_id
-  const isPromoting = isCurrentRow && pendingTriageVerdict?.action === "promote"
-  const isIgnoring = isCurrentRow && pendingTriageVerdict?.action === "ignore"
+  const pendingAction = getPendingRowAction(
+    pendingTriageVerdict,
+    ghost.email_id
+  )
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
@@ -108,26 +159,12 @@ function SkippedRowActions({
         Mark as card payment
       </Button>
       {!withoutDraft && (
-        <>
-          <Button
-            type="button"
-            size="xs"
-            variant="default"
-            disabled={isTriageBusy}
-            onClick={() => onTriageVerdict(ghost.email_id, "promote")}
-          >
-            {isPromoting ? "Adding..." : "Add to ledger"}
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={isTriageBusy}
-            onClick={() => onTriageVerdict(ghost.email_id, "ignore")}
-          >
-            {isIgnoring ? "Ignoring..." : "Always ignore"}
-          </Button>
-        </>
+        <SkippedTriageVerdictButtons
+          emailId={ghost.email_id}
+          isTriageBusy={isTriageBusy}
+          pendingAction={pendingAction}
+          onTriageVerdict={onTriageVerdict}
+        />
       )}
     </div>
   )

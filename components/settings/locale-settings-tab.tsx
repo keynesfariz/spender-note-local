@@ -111,6 +111,16 @@ function normalizeLocaleSettings(settings: SavedSettingsView | undefined) {
   }
 }
 
+function canRepairLockedCountrySelection(
+  catalog: readonly CountryCatalogItem[],
+  currency: string | null,
+  currencyLocked: boolean,
+  hasSelectedCountry: boolean
+) {
+  if (!currencyLocked || hasSelectedCountry) return false
+  return catalog.some((c) => c.currency === currency)
+}
+
 function resolveLocaleSelection(
   catalog: readonly CountryCatalogItem[],
   countryCode: string,
@@ -120,17 +130,19 @@ function resolveLocaleSelection(
 ) {
   const selectedCountry = catalog.find((c) => c.code === countryCode)
   const hasSelectedCountry = Boolean(selectedCountry)
-  const canRepairLockedCountry =
-    currencyLocked &&
-    !hasSelectedCountry &&
-    catalog.some((c) => c.currency === currency)
+  const canRepairLockedCountry = canRepairLockedCountrySelection(
+    catalog,
+    currency,
+    currencyLocked,
+    hasSelectedCountry
+  )
   return {
     selectedCountry,
     hasSelectedCountry,
     canRepairLockedCountry,
     countryDisabled: currencyLocked && !canRepairLockedCountry,
     countryValue: hasSelectedCountry ? countryCode : null,
-    timezoneValue: hasSelectedCountry && timezone ? timezone : null,
+    timezoneValue: hasSelectedCountry ? timezone || null : null,
   }
 }
 

@@ -170,6 +170,59 @@ function computeTotalPages(totalCount?: number, pageSize?: number): number {
   return Math.max(1, Math.ceil((totalCount ?? 0) / size))
 }
 
+function buildTransferMatchQuery(
+  cardPayment: boolean | undefined,
+  page: number
+) {
+  return transactionsQuery({
+    kind: "transfer",
+    ledgerRange: "all",
+    destinationAccountType: cardPayment ? "credit_card" : undefined,
+    page,
+  })
+}
+
+function ActiveTransferMatchPicker({
+  cardPayment,
+  matchId,
+  name,
+  onMatchChange,
+  timezone,
+}: {
+  cardPayment?: boolean
+  matchId: string
+  name: string
+  onMatchChange: (id: string) => void
+  timezone?: string | null
+}) {
+  const [matchPage, setMatchPage] = useState(1)
+  const matches = useQuery(buildTransferMatchQuery(cardPayment, matchPage))
+  const data = matches.data
+  const candidates = data?.items ?? []
+
+  return (
+    <div className="space-y-3">
+      <TransferMatchList
+        isPending={matches.isPending}
+        errorMessage={matches.error?.message}
+        candidates={candidates}
+        name={name}
+        matchId={matchId}
+        timezone={timezone}
+        onMatchChange={onMatchChange}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <PaginationControls
+          page={matchPage}
+          totalPages={computeTotalPages(data?.totalCount, data?.pageSize)}
+          isLoading={matches.isFetching}
+          onPageChange={setMatchPage}
+        />
+      </div>
+    </div>
+  )
+}
+
 export function TransferMatchPicker({
   active,
   cardPayment,
@@ -185,40 +238,15 @@ export function TransferMatchPicker({
   onMatchChange: (id: string) => void
   timezone?: string | null
 }) {
-  const [matchPage, setMatchPage] = useState(1)
-  const matches = useQuery({
-    ...transactionsQuery({
-      kind: "transfer",
-      ledgerRange: "all",
-      destinationAccountType: cardPayment ? "credit_card" : undefined,
-      page: matchPage,
-    }),
-    enabled: active,
-  })
-
   if (!active) return null
 
-  const data = matches.data
-
   return (
-    <div className="space-y-3">
-      <TransferMatchList
-        isPending={matches.isPending}
-        errorMessage={matches.error?.message}
-        candidates={data?.items ?? []}
-        name={name}
-        matchId={matchId}
-        timezone={timezone}
-        onMatchChange={onMatchChange}
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <PaginationControls
-          page={matchPage}
-          totalPages={computeTotalPages(data?.totalCount, data?.pageSize)}
-          isLoading={matches.isFetching}
-          onPageChange={setMatchPage}
-        />
-      </div>
-    </div>
+    <ActiveTransferMatchPicker
+      cardPayment={cardPayment}
+      matchId={matchId}
+      name={name}
+      onMatchChange={onMatchChange}
+      timezone={timezone}
+    />
   )
 }

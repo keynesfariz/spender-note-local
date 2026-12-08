@@ -164,18 +164,14 @@ const CATEGORY_EDITOR_COPY = {
   },
 } as const
 
-export function CategoryEditor({
-  category: editingCategory,
-  trigger,
-  fallback,
-}: EditorFocus & { category: CategorySummary | null }) {
-  const categoryFormId = useId()
-  const categoryNameInput = useRef<HTMLInputElement>(null)
-  const [open, setOpen] = useState(true)
-  const [catName, setCatName] = useState(editingCategory?.name ?? "")
-  const [catIcon, setCatIcon] = useState(editingCategory?.icon || "Tag")
+function useSaveCategoryMutation(
+  editingCategory: CategorySummary | null,
+  catName: string,
+  catIcon: string,
+  onSaved: () => void
+) {
   const invalidate = useTaxonomyInvalidation("categories")
-  const saveCategoryMutation = useMutation({
+  return useMutation({
     mutationFn: async () => {
       const name = catName.trim()
       if (!name) throw new Error("Category name is required.")
@@ -190,39 +186,67 @@ export function CategoryEditor({
     },
     onSuccess: async () => {
       await invalidate()
-      setOpen(false)
+      onSaved()
     },
   })
-  const copy = editingCategory
-    ? CATEGORY_EDITOR_COPY.edit
-    : CATEGORY_EDITOR_COPY.create
+}
+
+function getCategoryEditorDefaults(category: CategorySummary | null) {
+  return {
+    name: category?.name ?? "",
+    icon: category?.icon || "Tag",
+    copy: category ? CATEGORY_EDITOR_COPY.edit : CATEGORY_EDITOR_COPY.create,
+  }
+}
+
+function CategoryFormErrorAlert({ error }: { error: unknown }) {
+  if (!error) return null
+  return (
+    <Alert variant="destructive">
+      <AlertDescription>
+        {getErrorMessage(error, "Failed to save category.")}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+export function CategoryEditor({
+  category: editingCategory,
+  trigger,
+  fallback,
+}: EditorFocus & { category: CategorySummary | null }) {
+  const categoryFormId = useId()
+  const categoryNameInput = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(true)
+  const defaults = getCategoryEditorDefaults(editingCategory)
+  const [catName, setCatName] = useState(defaults.name)
+  const [catIcon, setCatIcon] = useState(defaults.icon)
+  const saveCategoryMutation = useSaveCategoryMutation(
+    editingCategory,
+    catName,
+    catIcon,
+    () => setOpen(false)
+  )
 
   return (
     <CreateFormDrawer
       open={open}
       onOpenChange={setOpen}
-      title={copy.title}
-      description={copy.description}
+      title={defaults.copy.title}
+      description={defaults.copy.description}
       formId={categoryFormId}
       onSubmit={(event) => {
         event.preventDefault()
         if (!saveCategoryMutation.isPending) saveCategoryMutation.mutate()
       }}
-      submitLabel={saveCategoryMutation.isPending ? "Saving…" : copy.submit}
+      submitLabel={
+        saveCategoryMutation.isPending ? "Saving…" : defaults.copy.submit
+      }
       submitDisabled={saveCategoryMutation.isPending}
       initialFocus={categoryNameInput}
       finalFocus={() => (trigger.isConnected ? trigger : fallback.current)}
     >
-      {saveCategoryMutation.error && (
-        <Alert variant="destructive">
-          <AlertDescription>
-            {getErrorMessage(
-              saveCategoryMutation.error,
-              "Failed to save category."
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
+      <CategoryFormErrorAlert error={saveCategoryMutation.error} />
 
       <Field>
         <FieldLabel htmlFor={`${categoryFormId}-name`}>Name</FieldLabel>

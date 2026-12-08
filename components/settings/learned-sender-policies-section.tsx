@@ -34,22 +34,37 @@ import {
 import { type SenderTriagePolicyView } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
 
+const POLICY_ACTION_META = {
+  ignore: {
+    badgeLabel: "Always ignore",
+    badgeVariant: "outline" as const,
+    nextAction: "admit" as const,
+    switchLabel: "Switch to Always import",
+  },
+  admit: {
+    badgeLabel: "Always import",
+    badgeVariant: "secondary" as const,
+    nextAction: "ignore" as const,
+    switchLabel: "Switch to Always ignore",
+  },
+}
+
+function formatPolicyPatternLine(policy: SenderTriagePolicyView): string {
+  const subjectPart = `Subject pattern: ${policy.subject_pattern || "(any)"}`
+  return policy.body_cue
+    ? `${subjectPart} · Body cue: ${policy.body_cue}`
+    : subjectPart
+}
+
 function getPolicyMetadata(policy: SenderTriagePolicyView) {
-  const isIgnore = policy.action === "ignore"
+  const actionMeta =
+    policy.action === "ignore"
+      ? POLICY_ACTION_META.ignore
+      : POLICY_ACTION_META.admit
   return {
-    badgeLabel: isIgnore ? "Always ignore" : "Always import",
-    badgeVariant: isIgnore ? ("outline" as const) : ("secondary" as const),
-    nextAction: isIgnore ? ("admit" as const) : ("ignore" as const),
-    switchLabel: isIgnore
-      ? "Switch to Always import"
-      : "Switch to Always ignore",
-    showIgnoredCount: isIgnore || policy.ignored_count > 0,
-    patternLine: [
-      `Subject pattern: ${policy.subject_pattern || "(any)"}`,
-      policy.body_cue ? `Body cue: ${policy.body_cue}` : null,
-    ]
-      .filter(Boolean)
-      .join(" · "),
+    ...actionMeta,
+    showIgnoredCount: policy.action === "ignore" || policy.ignored_count > 0,
+    patternLine: formatPolicyPatternLine(policy),
   }
 }
 
@@ -167,6 +182,99 @@ function SenderPolicyRow({
   )
 }
 
+function resolvePolicyError(
+  updateMutation: { isError: boolean; error: unknown },
+  deleteMutation: { isError: boolean; error: unknown }
+): string | null {
+  if (updateMutation.isError) {
+    return getErrorMessage(
+      updateMutation.error,
+      "Failed to update triage rule."
+    )
+  }
+  if (deleteMutation.isError) {
+    return getErrorMessage(
+      deleteMutation.error,
+      "Failed to delete triage rule."
+    )
+  }
+  return null
+}
+
+function LearnedSenderPoliciesContent({
+  isPending,
+  isError,
+  error,
+  policies,
+  isPolicyBusy,
+  updatingPolicyId,
+  deletingPolicyId,
+  onToggleAction,
+  onDelete,
+}: {
+  isPending: boolean
+  isError: boolean
+  error: unknown
+  policies: readonly SenderTriagePolicyView[]
+  isPolicyBusy: boolean
+  updatingPolicyId: string | undefined
+  deletingPolicyId: string | undefined
+  onToggleAction: (id: string, action: "admit" | "ignore") => void
+  onDelete: (id: string) => void
+}) {
+  if (isPending) {
+    return (
+      <div className="space-y-3">
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>
+          {getErrorMessage(error, "Failed to load learned triage policies.")}
+        </AlertDescription>
+      </Alert>
+    )
+  }
+
+  if (policies.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No learned sender rules yet. Promoting or always ignoring a skipped row
+        on Transactions saves its pattern here.
+      </p>
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      {policies.map((policy, idx) => (
+        <SenderPolicyRow
+          key={policy.id}
+          policy={policy}
+          showSeparator={idx > 0}
+          isBusy={isPolicyBusy}
+          isUpdating={updatingPolicyId === policy.id}
+          isDeleting={deletingPolicyId === policy.id}
+          onToggleAction={(action) => onToggleAction(policy.id, action)}
+          onDelete={() => onDelete(policy.id)}
+        />
+      ))}
+    </div>
+  )
+}
+
+function getPendingId<T>(
+  isPending: boolean,
+  getId: () => T | undefined
+): T | undefined {
+  return isPending ? getId() : undefined
+}
+
 export function LearnedSenderPoliciesSection({
   onRecoveryMessage,
 }: {
@@ -212,17 +320,10 @@ export function LearnedSenderPoliciesSection({
   const policies = policiesQuery.data ?? []
   const isPolicyBusy =
     updatePolicyMutation.isPending || deletePolicyMutation.isPending
-  const policyError = updatePolicyMutation.isError
-    ? getErrorMessage(
-        updatePolicyMutation.error,
-        "Failed to update triage rule."
-      )
-    : deletePolicyMutation.isError
-      ? getErrorMessage(
-          deletePolicyMutation.error,
-          "Failed to delete triage rule."
-        )
-      : null
+  const policyError = resolvePolicyError(
+    updatePolicyMutation,
+    deletePolicyMutation
+  )
 
   return (
     <Card>
@@ -241,49 +342,25 @@ export function LearnedSenderPoliciesSection({
           </Alert>
         )}
 
-        {policiesQuery.isPending ? (
-          <div className="space-y-3">
-            <Skeleton className="h-16 w-full" />
-            <Skeleton className="h-16 w-full" />
-          </div>
-        ) : policiesQuery.isError ? (
-          <Alert variant="destructive">
-            <AlertDescription>
-              {getErrorMessage(
-                policiesQuery.error,
-                "Failed to load learned triage policies."
-              )}
-            </AlertDescription>
-          </Alert>
-        ) : policies.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No learned sender rules yet. Promoting or always ignoring a skipped
-            row on Transactions saves its pattern here.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {policies.map((policy, idx) => (
-              <SenderPolicyRow
-                key={policy.id}
-                policy={policy}
-                showSeparator={idx > 0}
-                isBusy={isPolicyBusy}
-                isUpdating={
-                  updatePolicyMutation.isPending &&
-                  updatePolicyMutation.variables?.id === policy.id
-                }
-                isDeleting={
-                  deletePolicyMutation.isPending &&
-                  deletePolicyMutation.variables === policy.id
-                }
-                onToggleAction={(action) =>
-                  updatePolicyMutation.mutate({ id: policy.id, action })
-                }
-                onDelete={() => deletePolicyMutation.mutate(policy.id)}
-              />
-            ))}
-          </div>
-        )}
+        <LearnedSenderPoliciesContent
+          isPending={policiesQuery.isPending}
+          isError={policiesQuery.isError}
+          error={policiesQuery.error}
+          policies={policies}
+          isPolicyBusy={isPolicyBusy}
+          updatingPolicyId={getPendingId(
+            updatePolicyMutation.isPending,
+            () => updatePolicyMutation.variables?.id
+          )}
+          deletingPolicyId={getPendingId(
+            deletePolicyMutation.isPending,
+            () => deletePolicyMutation.variables
+          )}
+          onToggleAction={(id, action) =>
+            updatePolicyMutation.mutate({ id, action })
+          }
+          onDelete={(id) => deletePolicyMutation.mutate(id)}
+        />
       </CardContent>
     </Card>
   )

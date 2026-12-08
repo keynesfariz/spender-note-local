@@ -34,27 +34,50 @@ test("buildDailyAverageSeries computes cumulative averages, deltas, and null-pad
   const result = buildDailyAverageSeries(daily, 3)
 
   assert.equal(result.length, 4)
-  assert.equal(result[0]?.cumAvgExpenseMinor, 1000)
-  assert.equal(result[0]?.deltaExpenseMinor, null)
-  assert.equal(result[0]?.deltaIncomeMinor, null)
-  assert.equal(result[0]?.deltaNetMinor, null)
-  assert.equal(result[1]?.cumAvgExpenseMinor, 1500)
-  assert.equal(result[1]?.deltaExpenseMinor, 500)
-  assert.equal(result[1]?.deltaIncomeMinor, 250)
-  assert.equal(result[1]?.deltaNetMinor, 250)
-  assert.equal(result[2]?.cumAvgExpenseMinor, 2000)
-  assert.equal(result[2]?.deltaExpenseMinor, 500)
-  assert.equal(result[2]?.cumAvgIncomeMinor, 500)
-  assert.equal(result[2]?.deltaIncomeMinor, 250)
-  assert.equal(result[2]?.cumAvgNetMinor, 1500)
-  assert.equal(result[2]?.deltaNetMinor, 250)
-
-  assert.equal(result[3]?.cumAvgExpenseMinor, null)
-  assert.equal(result[3]?.cumAvgIncomeMinor, null)
-  assert.equal(result[3]?.cumAvgNetMinor, null)
-  assert.equal(result[3]?.deltaExpenseMinor, null)
-  assert.equal(result[3]?.deltaIncomeMinor, null)
-  assert.equal(result[3]?.deltaNetMinor, null)
+  assert.deepEqual(
+    result.map((point) => ({
+      cumAvgExpenseMinor: point.cumAvgExpenseMinor,
+      cumAvgIncomeMinor: point.cumAvgIncomeMinor,
+      cumAvgNetMinor: point.cumAvgNetMinor,
+      deltaExpenseMinor: point.deltaExpenseMinor,
+      deltaIncomeMinor: point.deltaIncomeMinor,
+      deltaNetMinor: point.deltaNetMinor,
+    })),
+    [
+      {
+        cumAvgExpenseMinor: 1000,
+        cumAvgIncomeMinor: 0,
+        cumAvgNetMinor: 1000,
+        deltaExpenseMinor: null,
+        deltaIncomeMinor: null,
+        deltaNetMinor: null,
+      },
+      {
+        cumAvgExpenseMinor: 1500,
+        cumAvgIncomeMinor: 250,
+        cumAvgNetMinor: 1250,
+        deltaExpenseMinor: 500,
+        deltaIncomeMinor: 250,
+        deltaNetMinor: 250,
+      },
+      {
+        cumAvgExpenseMinor: 2000,
+        cumAvgIncomeMinor: 500,
+        cumAvgNetMinor: 1500,
+        deltaExpenseMinor: 500,
+        deltaIncomeMinor: 250,
+        deltaNetMinor: 250,
+      },
+      {
+        cumAvgExpenseMinor: null,
+        cumAvgIncomeMinor: null,
+        cumAvgNetMinor: null,
+        deltaExpenseMinor: null,
+        deltaIncomeMinor: null,
+        deltaNetMinor: null,
+      },
+    ]
+  )
 
   assert.equal(getLatestDailyAvgIncomeMinor(result, 3), 500)
 })

@@ -68,6 +68,52 @@ type TransactionLedgerDialogsProps = {
   onClearActiveUndo: () => void
 }
 
+function TransferAndMergeDialogs({
+  accounts,
+  timezone,
+  transferTargets,
+  onCloseTransfer,
+  mergeMode,
+  onCloseMerge,
+  selectedTransactions,
+  onSuccess,
+}: {
+  accounts: AccountOption[]
+  timezone: string | null | undefined
+  transferTargets: TransferTarget[]
+  onCloseTransfer: () => void
+  mergeMode: ManualMergeMode | null
+  onCloseMerge: () => void
+  selectedTransactions: TransactionListItem[]
+  onSuccess: () => void
+}) {
+  const hasOpenedMergeDialog = useHasOpened(mergeMode !== null)
+
+  return (
+    <>
+      {transferTargets.length > 0 && (
+        <TransferFormDialog
+          targets={transferTargets}
+          timezone={timezone}
+          onClose={onCloseTransfer}
+          onSuccess={onSuccess}
+        />
+      )}
+
+      {hasOpenedMergeDialog && (
+        <ManualMergeDialog
+          mode={mergeMode}
+          transactions={mergeMode ? selectedTransactions : EMPTY_TRANSACTIONS}
+          accounts={accounts}
+          timezone={timezone}
+          onClose={onCloseMerge}
+          onSuccess={onSuccess}
+        />
+      )}
+    </>
+  )
+}
+
 export function TransactionLedgerDialogs({
   accounts,
   currency,
@@ -89,36 +135,25 @@ export function TransactionLedgerDialogs({
   onClearActiveUndo,
 }: TransactionLedgerDialogsProps) {
   const hasOpenedAddDialog = useHasOpened(addDialogOpen)
-  const hasOpenedMergeDialog = useHasOpened(mergeMode !== null)
   const hasOpenedInspector = useHasOpened(review.transactionId !== null)
+
+  function handleSelectionMutationSuccess() {
+    onClearSelection()
+    onClearActiveUndo()
+  }
 
   return (
     <>
-      {transferTargets.length > 0 && (
-        <TransferFormDialog
-          targets={transferTargets}
-          timezone={timezone}
-          onClose={onCloseTransfer}
-          onSuccess={() => {
-            onClearSelection()
-            onClearActiveUndo()
-          }}
-        />
-      )}
-
-      {hasOpenedMergeDialog && (
-        <ManualMergeDialog
-          mode={mergeMode}
-          transactions={mergeMode ? selectedTransactions : EMPTY_TRANSACTIONS}
-          accounts={accounts}
-          timezone={timezone}
-          onClose={onCloseMerge}
-          onSuccess={() => {
-            onClearSelection()
-            onClearActiveUndo()
-          }}
-        />
-      )}
+      <TransferAndMergeDialogs
+        accounts={accounts}
+        timezone={timezone}
+        transferTargets={transferTargets}
+        onCloseTransfer={onCloseTransfer}
+        mergeMode={mergeMode}
+        onCloseMerge={onCloseMerge}
+        selectedTransactions={selectedTransactions}
+        onSuccess={handleSelectionMutationSuccess}
+      />
 
       {hasOpenedInspector && (
         <TransactionInspectorDrawer

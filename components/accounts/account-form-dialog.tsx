@@ -33,6 +33,142 @@ import {
 import { type AccountSummary } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
 
+function useAccountSaveMutation({
+  onSaved,
+  onClose,
+  onError,
+}: {
+  onSaved?: (message: string) => void
+  onClose: () => void
+  onError: (message: string) => void
+}) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (payload: AccountFormPayload) => {
+      if (payload.id) {
+        return updateAccountApi({ ...payload, id: payload.id })
+      }
+      return createAccountApi({
+        ...payload,
+        initial_balance_minor: payload.initial_balance_minor ?? 0,
+      })
+    },
+    onSuccess: (_data, variables) => {
+      invalidateAccountRelatedQueries(queryClient)
+      onSaved?.(
+        variables.id
+          ? `Updated ${variables.name}.`
+          : `Created ${variables.name}.`
+      )
+      onClose()
+    },
+    onError: (err) => {
+      onError(getErrorMessage(err, "Could not save account."))
+    },
+  })
+}
+
+function AccountFormTabs({
+  formId,
+  account,
+  currency,
+  fieldIds,
+  nameInput,
+  form,
+  onPatchForm,
+  onAddIdentifier,
+  onUpdateIdentifier,
+  onRemoveIdentifier,
+}: {
+  formId: string
+  account?: AccountSummary | null
+  currency: string
+  fieldIds: AccountFormFieldIds
+  nameInput: RefObject<HTMLInputElement | null>
+  form: AccountFormState
+  onPatchForm: (patch: Partial<AccountFormState>) => void
+  onAddIdentifier: () => void
+  onUpdateIdentifier: (key: string, value: string) => void
+  onRemoveIdentifier: (key: string) => void
+}) {
+  return (
+    <Tabs
+      value={form.activeTab}
+      onValueChange={(value) => {
+        if (value === "details" || value === "identifiers") {
+          onPatchForm({ activeTab: value })
+        }
+      }}
+      className="gap-4"
+    >
+      <TabsList aria-label="Account form sections" variant="line">
+        <TabsTrigger value="details">Details</TabsTrigger>
+        <TabsTrigger value="identifiers">
+          <span>Identifiers</span>
+          <Badge variant="secondary" className="tabular-nums">
+            {form.identifiers.length}
+          </Badge>
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="details" keepMounted>
+        <AccountDetailsTab
+          account={account}
+          currency={currency}
+          fieldIds={fieldIds}
+          nameInput={nameInput}
+          name={form.name}
+          type={form.type}
+          initialBalance={form.initialBalance}
+          initialBalanceAsOf={form.initialBalanceAsOf}
+          statementDay={form.statementDay}
+          formError={form.formError}
+          onPatchForm={onPatchForm}
+        />
+      </TabsContent>
+      <TabsContent value="identifiers" keepMounted>
+        <AccountIdentifiersTab
+          formId={formId}
+          identifiers={form.identifiers}
+          formError={form.formError}
+          onAddIdentifier={onAddIdentifier}
+          onUpdateIdentifier={onUpdateIdentifier}
+          onRemoveIdentifier={onRemoveIdentifier}
+        />
+      </TabsContent>
+    </Tabs>
+  )
+}
+
+function getAccountDialogCopy(
+  account: AccountSummary | null | undefined,
+  currency: string
+) {
+  return account
+    ? {
+        title: "Edit account",
+        description: "Update account details and starting balance.",
+        actionLabel: "Save changes",
+      }
+    : {
+        title: "Add account",
+        description: `Track balances in ${currency}.`,
+        actionLabel: "Create account",
+      }
+}
+
+function AccountFormErrorAlert({
+  formError,
+}: {
+  formError: AccountFormState["formError"]
+}) {
+  if (!formError || formError.fieldId) return null
+  return (
+    <Alert variant="destructive" className="sticky top-0 z-10">
+      <AlertDescription>{formError.message}</AlertDescription>
+    </Alert>
+  )
+}
+
 export function AccountFormDialog({
   open,
   onOpenChange,
@@ -50,7 +186,6 @@ export function AccountFormDialog({
   formTrigger: RefObject<HTMLButtonElement | null>
   onSaved?: (message: string) => void
 }) {
-  const queryClient = useQueryClient()
   const formId = useId()
   const nameInput = useRef<HTMLInputElement>(null)
   const fieldIds: AccountFormFieldIds = {
@@ -63,61 +198,29 @@ export function AccountFormDialog({
   const [form, setForm] = useState<AccountFormState>(() =>
     buildAccountFormState(account, currency, timezone)
   )
-  const {
-    activeTab,
-    name,
-    type,
-    initialBalance,
-    initialBalanceAsOf,
-    statementDay,
-    identifiers,
-    formError,
-  } = form
 
   function patchForm(patch: Partial<AccountFormState>) {
     setForm((prev) => ({ ...prev, ...patch }))
   }
 
-  const saveMutation = useMutation({
-    mutationFn: async (payload: AccountFormPayload) => {
-      if (payload.id) {
-        return updateAccountApi({ ...payload, id: payload.id })
-      }
-      return createAccountApi({
-        ...payload,
-        initial_balance_minor: payload.initial_balance_minor ?? 0,
-      })
-    },
-    onSuccess: (_data, variables) => {
-      invalidateAccountRelatedQueries(queryClient)
-      onSaved?.(
-        variables.id
-          ? `Updated ${variables.name}.`
-          : `Created ${variables.name}.`
-      )
-      onOpenChange(false)
-    },
-    onError: (err) => {
-      patchForm({
-        formError: {
-          message: getErrorMessage(err, "Could not save account."),
-        },
-      })
-    },
+  const saveMutation = useAccountSaveMutation({
+    onSaved,
+    onClose: () => onOpenChange(false),
+    onError: (message) => patchForm({ formError: { message } }),
   })
 
   useLayoutEffect(() => {
-    if (open && formError?.fieldId) {
-      document.getElementById(formError.fieldId)?.focus()
+    if (open && form.formError?.fieldId) {
+      document.getElementById(form.formError.fieldId)?.focus()
     }
-  }, [formError, open])
+  }, [form.formError, open])
 
   function showFieldError(tab: AccountTab, fieldId: string, message: string) {
     patchForm({ activeTab: tab, formError: { message, fieldId } })
   }
 
   function handleDetailsInvalid(event: InvalidEvent<HTMLFormElement>) {
-    const detailsTabIsHidden = activeTab !== "details"
+    const detailsTabIsHidden = form.activeTab !== "details"
     if (detailsTabIsHidden) event.preventDefault()
     const field = event.target
     if (
@@ -131,35 +234,6 @@ export function AccountFormDialog({
     } else {
       patchForm({ formError: null })
     }
-  }
-
-  function addIdentifier() {
-    setForm((prev) => ({
-      ...prev,
-      identifiers: [
-        ...prev.identifiers,
-        {
-          key: crypto.randomUUID(),
-          value: "",
-        },
-      ],
-    }))
-  }
-
-  function updateIdentifier(key: string, value: string) {
-    setForm((prev) => ({
-      ...prev,
-      identifiers: prev.identifiers.map((row) =>
-        row.key === key ? { ...row, value } : row
-      ),
-    }))
-  }
-
-  function removeIdentifier(key: string) {
-    setForm((prev) => ({
-      ...prev,
-      identifiers: prev.identifiers.filter((r) => r.key !== key),
-    }))
   }
 
   function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
@@ -181,78 +255,55 @@ export function AccountFormDialog({
     saveMutation.mutate(parsed.payload)
   }
 
-  const errorAlert =
-    formError && !formError.fieldId ? (
-      <Alert variant="destructive" className="sticky top-0 z-10">
-        <AlertDescription>{formError.message}</AlertDescription>
-      </Alert>
-    ) : null
-
-  const actionLabel = account ? "Save changes" : "Create account"
+  const copy = getAccountDialogCopy(account, currency)
 
   return (
     <CreateFormDrawer
       open={open}
       onOpenChange={onOpenChange}
-      title={account ? "Edit account" : "Add account"}
-      description={
-        account
-          ? "Update account details and starting balance."
-          : `Track balances in ${currency}.`
-      }
+      title={copy.title}
+      description={copy.description}
       formId={formId}
       onSubmit={handleSubmit}
       onInvalid={handleDetailsInvalid}
-      submitLabel={saveMutation.isPending ? "Saving..." : actionLabel}
+      submitLabel={saveMutation.isPending ? "Saving..." : copy.actionLabel}
       submitDisabled={saveMutation.isPending}
       initialFocus={nameInput}
       finalFocus={formTrigger}
     >
-      {errorAlert}
-      <Tabs
-        value={activeTab}
-        onValueChange={(value) => {
-          if (value === "details" || value === "identifiers") {
-            patchForm({ activeTab: value })
-          }
-        }}
-        className="gap-4"
-      >
-        <TabsList aria-label="Account form sections" variant="line">
-          <TabsTrigger value="details">Details</TabsTrigger>
-          <TabsTrigger value="identifiers">
-            <span>Identifiers</span>
-            <Badge variant="secondary" className="tabular-nums">
-              {identifiers.length}
-            </Badge>
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="details" keepMounted>
-          <AccountDetailsTab
-            account={account}
-            currency={currency}
-            fieldIds={fieldIds}
-            nameInput={nameInput}
-            name={name}
-            type={type}
-            initialBalance={initialBalance}
-            initialBalanceAsOf={initialBalanceAsOf}
-            statementDay={statementDay}
-            formError={formError}
-            onPatchForm={patchForm}
-          />
-        </TabsContent>
-        <TabsContent value="identifiers" keepMounted>
-          <AccountIdentifiersTab
-            formId={formId}
-            identifiers={identifiers}
-            formError={formError}
-            onAddIdentifier={addIdentifier}
-            onUpdateIdentifier={updateIdentifier}
-            onRemoveIdentifier={removeIdentifier}
-          />
-        </TabsContent>
-      </Tabs>
+      <AccountFormErrorAlert formError={form.formError} />
+      <AccountFormTabs
+        formId={formId}
+        account={account}
+        currency={currency}
+        fieldIds={fieldIds}
+        nameInput={nameInput}
+        form={form}
+        onPatchForm={patchForm}
+        onAddIdentifier={() =>
+          setForm((prev) => ({
+            ...prev,
+            identifiers: [
+              ...prev.identifiers,
+              { key: crypto.randomUUID(), value: "" },
+            ],
+          }))
+        }
+        onUpdateIdentifier={(key, value) =>
+          setForm((prev) => ({
+            ...prev,
+            identifiers: prev.identifiers.map((row) =>
+              row.key === key ? { ...row, value } : row
+            ),
+          }))
+        }
+        onRemoveIdentifier={(key) =>
+          setForm((prev) => ({
+            ...prev,
+            identifiers: prev.identifiers.filter((r) => r.key !== key),
+          }))
+        }
+      />
     </CreateFormDrawer>
   )
 }

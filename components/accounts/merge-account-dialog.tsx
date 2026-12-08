@@ -95,6 +95,28 @@ function MergeSourceSummary({
   )
 }
 
+function MergeWarningAlert({
+  sourceAccount,
+  selectedTarget,
+}: {
+  sourceAccount: AccountSummary
+  selectedTarget: AccountSummary | null
+}) {
+  const identifierCount = sourceAccount.identifiers?.length ?? 0
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>This action cannot be undone.</AlertTitle>
+      <AlertDescription>
+        All transactions, {formatIdentifierCount(identifierCount)}, and sender
+        defaults on {sourceAccount.name} will move to{" "}
+        {selectedTarget?.name ?? "the destination account"}.{" "}
+        {sourceAccount.name} and its reconciliation history will be permanently
+        deleted.
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 function MergeDestinationSection({
   sourceAccount,
   targetItems,
@@ -121,8 +143,6 @@ function MergeDestinationSection({
       </Alert>
     )
   }
-
-  const identifierCount = sourceAccount.identifiers?.length ?? 0
 
   return (
     <>
@@ -152,16 +172,10 @@ function MergeDestinationSection({
         )}
       </Field>
 
-      <Alert variant="destructive">
-        <AlertTitle>This action cannot be undone.</AlertTitle>
-        <AlertDescription>
-          All transactions, {formatIdentifierCount(identifierCount)}, and sender
-          defaults on {sourceAccount.name} will move to{" "}
-          {selectedTarget?.name ?? "the destination account"}.{" "}
-          {sourceAccount.name} and its reconciliation history will be
-          permanently deleted.
-        </AlertDescription>
-      </Alert>
+      <MergeWarningAlert
+        sourceAccount={sourceAccount}
+        selectedTarget={selectedTarget}
+      />
     </>
   )
 }

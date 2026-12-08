@@ -4,7 +4,6 @@ import { IconTooltip } from "@/components/icon-tooltip"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { PlusIcon, TagIcon, XIcon } from "lucide-react"
 import {
-  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -22,29 +21,13 @@ import {
 } from "@/components/ui/popover"
 import { createTagApi, tagsQuery } from "@/lib/api/tags"
 import { type TagSummary } from "@/lib/api/types.generated"
+import { useTagSelectionState } from "./use-tag-selection-state"
 
 const EMPTY_DRAFT_TAG_NAMES: string[] = []
 const tagsQueryKey = tagsQuery().queryKey
 
 function normalizeTagName(name: string) {
   return name.trim().toLowerCase()
-}
-
-function dedupeDraftTagNames(
-  names: readonly string[],
-  tagByName: ReadonlyMap<string, TagSummary>
-): string[] {
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const raw of names) {
-    const trimmed = raw.trim()
-    if (!trimmed) continue
-    const lower = trimmed.toLowerCase()
-    if (tagByName.has(lower) || seen.has(lower)) continue
-    seen.add(lower)
-    out.push(trimmed)
-  }
-  return out
 }
 
 function TagOptionList({
@@ -172,6 +155,118 @@ function SelectedTagBadges({
   )
 }
 
+function useCreateTagMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => createTagApi({ name }),
+    onSuccess: (created) => {
+      queryClient.setQueryData(tagsQueryKey, (prev) => {
+        if (!prev) return [created]
+        if (prev.some((t) => t.id === created.id)) return prev
+        return [...prev, created].sort((a, b) => a.name.localeCompare(b.name))
+      })
+      void queryClient.invalidateQueries({ queryKey: tagsQueryKey })
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: tagsQueryKey })
+    },
+  })
+}
+
+
+
+function TagPopoverBody({
+  searchInputRef,
+  search,
+  trimmedSearch,
+  createError,
+  isCreating,
+  disabled,
+  canCreateNewTag,
+  filteredTags,
+  filteredDraftNames,
+  selectedSet,
+  activeDraftSet,
+  onSearchChange,
+  onAddTypedTag,
+  onToggleTag,
+  onToggleDraftTag,
+}: {
+  searchInputRef: React.RefObject<HTMLInputElement | null>
+  search: string
+  trimmedSearch: string
+  createError: string | null
+  isCreating: boolean
+  disabled: boolean
+  canCreateNewTag: boolean
+  filteredTags: TagSummary[]
+  filteredDraftNames: string[]
+  selectedSet: ReadonlySet<string>
+  activeDraftSet: ReadonlySet<string>
+  onSearchChange: (value: string) => void
+  onAddTypedTag: () => void
+  onToggleTag: (tag: TagSummary) => void
+  onToggleDraftTag: (name: string) => void
+}) {
+  return (
+    <div className="space-y-2.5">
+      <Input
+        ref={searchInputRef}
+        type="text"
+        value={search}
+        readOnly={isCreating}
+        onChange={(e) => onSearchChange(e.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return
+          event.preventDefault()
+          if (
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229
+          ) {
+            return
+          }
+          onAddTypedTag()
+        }}
+        placeholder="Search or create tag..."
+        aria-label="Search or create tag"
+      />
+
+      {createError && (
+        <p role="alert" className="text-xs text-destructive">
+          {createError}
+        </p>
+      )}
+
+      <TagOptionList
+        filteredTags={filteredTags}
+        filteredDraftNames={filteredDraftNames}
+        trimmedSearch={trimmedSearch}
+        selectedSet={selectedSet}
+        activeDraftSet={activeDraftSet}
+        onToggleTag={onToggleTag}
+        onToggleDraftTag={onToggleDraftTag}
+      />
+
+      {canCreateNewTag && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="w-full justify-start"
+          disabled={disabled || isCreating}
+          onClick={() => {
+            searchInputRef.current?.focus()
+            onAddTypedTag()
+          }}
+        >
+          <PlusIcon className="mr-1.5 size-3.5" />
+          {isCreating ? "Creating..." : `+ Create "${trimmedSearch}"`}
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export function TagMultiSelect({
   tags,
   selectedTagIds,
@@ -189,7 +284,6 @@ export function TagMultiSelect({
   onCreatePendingChange: (pending: boolean) => void
   disabled?: boolean
 }) {
-  const queryClient = useQueryClient()
   const searchInputRef = useRef<HTMLInputElement>(null)
   const creatingTagRef = useRef(false)
   const [open, setOpen] = useState(false)
@@ -199,78 +293,14 @@ export function TagMultiSelect({
 
   const trimmedSearch = search.trim()
   const searchName = trimmedSearch.toLowerCase()
-  const selectedSet = useMemo(() => new Set(selectedTagIds), [selectedTagIds])
-
-  const tagById = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags])
-
-  const selectedTags = useMemo(
-    () =>
-      selectedTagIds.flatMap((id) => {
-        const tag = tagById.get(id)
-        return tag ? [tag] : []
-      }),
-    [selectedTagIds, tagById]
+  const selection = useTagSelectionState(
+    tags,
+    selectedTagIds,
+    draftTagNames,
+    sessionDraftNames,
+    searchName
   )
-
-  const tagByName = useMemo(() => {
-    const byName = new Map<string, TagSummary>()
-    for (const tag of tags) {
-      const name = normalizeTagName(tag.name)
-      if (!byName.has(name)) byName.set(name, tag)
-    }
-    return byName
-  }, [tags])
-
-  const activeDraftNames = useMemo(
-    () => dedupeDraftTagNames(draftTagNames, tagByName),
-    [draftTagNames, tagByName]
-  )
-
-  const activeDraftSet = useMemo(
-    () => new Set(activeDraftNames.map((n) => n.toLowerCase())),
-    [activeDraftNames]
-  )
-
-  const popoverDraftNames = useMemo(
-    () =>
-      dedupeDraftTagNames(
-        [...sessionDraftNames, ...activeDraftNames],
-        tagByName
-      ),
-    [sessionDraftNames, activeDraftNames, tagByName]
-  )
-
-  const filteredTags = useMemo(() => {
-    if (!searchName) return tags
-    return tags.filter((tag) => tag.name.toLowerCase().includes(searchName))
-  }, [tags, searchName])
-
-  const filteredDraftNames = useMemo(() => {
-    if (!searchName) return popoverDraftNames
-    return popoverDraftNames.filter((name) =>
-      name.toLowerCase().includes(searchName)
-    )
-  }, [popoverDraftNames, searchName])
-
-  const matchingTag = tagByName.get(searchName)
-  const matchingDraft = searchName
-    ? popoverDraftNames.find((name) => normalizeTagName(name) === searchName)
-    : undefined
-
-  const createTagMutation = useMutation({
-    mutationFn: (name: string) => createTagApi({ name }),
-    onSuccess: (created) => {
-      queryClient.setQueryData(tagsQueryKey, (prev) => {
-        if (!prev) return [created]
-        if (prev.some((t) => t.id === created.id)) return prev
-        return [...prev, created].sort((a, b) => a.name.localeCompare(b.name))
-      })
-      void queryClient.invalidateQueries({ queryKey: tagsQueryKey })
-    },
-    onError: () => {
-      void queryClient.invalidateQueries({ queryKey: tagsQueryKey })
-    },
-  })
+  const createTagMutation = useCreateTagMutation()
 
   function selectTag(tag: TagSummary) {
     onChange((ids) => (ids.includes(tag.id) ? ids : [...ids, tag.id]))
@@ -285,7 +315,7 @@ export function TagMultiSelect({
   }
 
   function toggleTag(tag: TagSummary) {
-    if (selectedSet.has(tag.id)) {
+    if (selection.selectedSet.has(tag.id)) {
       onChange((ids) => ids.filter((id) => id !== tag.id))
     } else {
       selectTag(tag)
@@ -303,7 +333,7 @@ export function TagMultiSelect({
 
   function toggleDraftTag(name: string) {
     const needle = normalizeTagName(name)
-    if (activeDraftSet.has(needle)) {
+    if (selection.activeDraftSet.has(needle)) {
       onDraftTagNamesChange?.((drafts) =>
         drafts.filter((draft) => normalizeTagName(draft) !== needle)
       )
@@ -315,13 +345,13 @@ export function TagMultiSelect({
   function addTypedTag() {
     if (disabled || !trimmedSearch || creatingTagRef.current) return
     setCreateError(null)
-    if (matchingTag) {
-      selectTag(matchingTag)
+    if (selection.matchingTag) {
+      selectTag(selection.matchingTag)
       setSearch("")
       return
     }
-    if (matchingDraft) {
-      selectDraftTag(matchingDraft)
+    if (selection.matchingDraft) {
+      selectDraftTag(selection.matchingDraft)
       setSearch("")
       return
     }
@@ -344,8 +374,11 @@ export function TagMultiSelect({
     })
   }
 
-  const totalSelectedCount = selectedTags.length + activeDraftNames.length
-  const canCreateNewTag = Boolean(trimmedSearch && !matchingTag && !matchingDraft)
+  const totalSelectedCount =
+    selection.selectedTags.length + selection.activeDraftNames.length
+  const canCreateNewTag = Boolean(
+    trimmedSearch && !selection.matchingTag && !selection.matchingDraft
+  )
 
   return (
     <div className="space-y-2">
@@ -354,7 +387,7 @@ export function TagMultiSelect({
         onOpenChange={(next) => {
           setOpen(next)
           if (next) {
-            setSessionDraftNames(activeDraftNames)
+            setSessionDraftNames(selection.activeDraftNames)
             return
           }
           setSessionDraftNames([])
@@ -382,72 +415,32 @@ export function TagMultiSelect({
           initialFocus={searchInputRef}
           className="w-72 max-w-(--available-width) p-3"
         >
-          <div className="space-y-2.5">
-            <Input
-              ref={searchInputRef}
-              type="text"
-              value={search}
-              readOnly={createTagMutation.isPending}
-              onChange={(e) => {
-                setSearch(e.target.value)
-                if (createError) setCreateError(null)
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return
-                event.preventDefault()
-                if (
-                  event.nativeEvent.isComposing ||
-                  event.nativeEvent.keyCode === 229
-                ) {
-                  return
-                }
-                addTypedTag()
-              }}
-              placeholder="Search or create tag..."
-              aria-label="Search or create tag"
-            />
-
-            {createError && (
-              <p role="alert" className="text-xs text-destructive">
-                {createError}
-              </p>
-            )}
-
-            <TagOptionList
-              filteredTags={filteredTags}
-              filteredDraftNames={filteredDraftNames}
-              trimmedSearch={trimmedSearch}
-              selectedSet={selectedSet}
-              activeDraftSet={activeDraftSet}
-              onToggleTag={toggleTag}
-              onToggleDraftTag={toggleDraftTag}
-            />
-
-            {canCreateNewTag && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="w-full justify-start"
-                disabled={disabled || createTagMutation.isPending}
-                onClick={() => {
-                  searchInputRef.current?.focus()
-                  addTypedTag()
-                }}
-              >
-                <PlusIcon className="mr-1.5 size-3.5" />
-                {createTagMutation.isPending
-                  ? "Creating..."
-                  : `+ Create "${trimmedSearch}"`}
-              </Button>
-            )}
-          </div>
+          <TagPopoverBody
+            searchInputRef={searchInputRef}
+            search={search}
+            trimmedSearch={trimmedSearch}
+            createError={createError}
+            isCreating={createTagMutation.isPending}
+            disabled={disabled}
+            canCreateNewTag={canCreateNewTag}
+            filteredTags={selection.filteredTags}
+            filteredDraftNames={selection.filteredDraftNames}
+            selectedSet={selection.selectedSet}
+            activeDraftSet={selection.activeDraftSet}
+            onSearchChange={(value) => {
+              setSearch(value)
+              if (createError) setCreateError(null)
+            }}
+            onAddTypedTag={addTypedTag}
+            onToggleTag={toggleTag}
+            onToggleDraftTag={toggleDraftTag}
+          />
         </PopoverContent>
       </Popover>
 
       <SelectedTagBadges
-        selectedTags={selectedTags}
-        activeDraftNames={activeDraftNames}
+        selectedTags={selection.selectedTags}
+        activeDraftNames={selection.activeDraftNames}
         disabled={disabled}
         onToggleTag={toggleTag}
         onToggleDraftTag={toggleDraftTag}

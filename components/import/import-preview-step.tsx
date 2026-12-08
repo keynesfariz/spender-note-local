@@ -299,6 +299,45 @@ function usePreviewRows(
   }
 }
 
+function usePreviewStepStore() {
+  return useManualImportStore(
+    useShallow((s) => ({
+      setStep: s.setStep,
+      setSelectedAccountId: s.setSelectedAccountId,
+      previewFilter: s.previewFilter,
+      setPreviewFilter: s.setPreviewFilter,
+      confirmCurrencyMismatch: s.confirmCurrencyMismatch,
+      setConfirmCurrencyMismatch: s.setConfirmCurrencyMismatch,
+      deselectedIndices: s.deselectedIndices,
+      toggleRowSelection: s.toggleRowSelection,
+      toggleAllVisibleValid: s.toggleAllVisibleValid,
+    }))
+  )
+}
+
+function isPreviewSubmitDisabled(params: {
+  selectedValidCount: number
+  hasAccount: boolean
+  importPending: boolean
+  mismatchedCount: number
+  confirmCurrencyMismatch: boolean
+}): boolean {
+  const hasUnconfirmedMismatch =
+    params.mismatchedCount > 0 && !params.confirmCurrencyMismatch
+  return (
+    params.selectedValidCount === 0 ||
+    !params.hasAccount ||
+    params.importPending ||
+    hasUnconfirmedMismatch
+  )
+}
+
+function formatInvalidSummary(invalidRowsCount: number): string {
+  return invalidRowsCount > 0
+    ? ` · ${invalidRowsCount} invalid ${pluralize(invalidRowsCount, "row", "rows")} excluded`
+    : ""
+}
+
 export function ImportPreviewStep({
   parsedResult,
   accounts,
@@ -322,73 +361,35 @@ export function ImportPreviewStep({
   importError: unknown
   onSubmitImport: (selectedValidRows: ParsedManualImportRow[]) => void
 }) {
-  const {
-    setStep,
-    setSelectedAccountId,
-    previewFilter,
-    setPreviewFilter,
-    confirmCurrencyMismatch,
-    setConfirmCurrencyMismatch,
-    deselectedIndices,
-    toggleRowSelection,
-    toggleAllVisibleValid: toggleAllVisibleValidInStore,
-  } = useManualImportStore(
-    useShallow((s) => ({
-      setStep: s.setStep,
-      setSelectedAccountId: s.setSelectedAccountId,
-      previewFilter: s.previewFilter,
-      setPreviewFilter: s.setPreviewFilter,
-      confirmCurrencyMismatch: s.confirmCurrencyMismatch,
-      setConfirmCurrencyMismatch: s.setConfirmCurrencyMismatch,
-      deselectedIndices: s.deselectedIndices,
-      toggleRowSelection: s.toggleRowSelection,
-      toggleAllVisibleValid: s.toggleAllVisibleValid,
-    }))
+  const store = usePreviewStepStore()
+  const rows = usePreviewRows(
+    parsedResult,
+    store.previewFilter,
+    store.deselectedIndices
   )
-
-  const {
-    validRows,
-    invalidRowsCount,
-    selectedValidRows,
-    attentionRows,
-    displayedRows,
-    visibleValidRows,
-    allVisibleValidSelected,
-    someVisibleValidSelected,
-  } = usePreviewRows(parsedResult, previewFilter, deselectedIndices)
 
   const summaryStats = useMemo(
     () =>
       computePreviewSummaryStats(
-        selectedValidRows,
+        rows.selectedValidRows,
         selectedAccount?.currency || defaultCurrency || "USD"
       ),
-    [selectedValidRows, selectedAccount, defaultCurrency]
+    [rows.selectedValidRows, selectedAccount, defaultCurrency]
   )
 
   const mismatchedCurrencies = useMemo(
-    () => getMismatchedCurrencies(selectedValidRows, selectedAccount?.currency),
-    [selectedValidRows, selectedAccount]
+    () =>
+      getMismatchedCurrencies(rows.selectedValidRows, selectedAccount?.currency),
+    [rows.selectedValidRows, selectedAccount]
   )
 
-  function toggleAllVisibleValid(checked: boolean) {
-    toggleAllVisibleValidInStore(
-      visibleValidRows.map((row) => row.index),
-      checked
-    )
-  }
-
-  const invalidSummary =
-    invalidRowsCount > 0
-      ? ` · ${invalidRowsCount} invalid ${pluralize(invalidRowsCount, "row", "rows")} excluded`
-      : ""
-  const hasUnconfirmedMismatch =
-    mismatchedCurrencies.length > 0 && !confirmCurrencyMismatch
-  const submitDisabled =
-    selectedValidRows.length === 0 ||
-    !selectedAccount ||
-    importPending ||
-    hasUnconfirmedMismatch
+  const submitDisabled = isPreviewSubmitDisabled({
+    selectedValidCount: rows.selectedValidRows.length,
+    hasAccount: Boolean(selectedAccount),
+    importPending,
+    mismatchedCount: mismatchedCurrencies.length,
+    confirmCurrencyMismatch: store.confirmCurrencyMismatch,
+  })
 
   return (
     <Card>
@@ -399,10 +400,10 @@ export function ImportPreviewStep({
             Preview &amp; select rows to import
           </CardTitle>
           <CardDescription>
-            {selectedValidRows.length} of {validRows.length} valid{" "}
-            {pluralize(validRows.length, "row", "rows")} selected
-            {invalidSummary}. Unmatched categories default to Other and
-            unmatched tags are dropped.
+            {rows.selectedValidRows.length} of {rows.validRows.length} valid{" "}
+            {pluralize(rows.validRows.length, "row", "rows")} selected
+            {formatInvalidSummary(rows.invalidRowsCount)}. Unmatched categories
+            default to Other and unmatched tags are dropped.
           </CardDescription>
         </div>
         <PreviewAccountSelector
@@ -411,31 +412,31 @@ export function ImportPreviewStep({
           accountSelectItems={accountSelectItems}
           effectiveAccountId={effectiveAccountId}
           disabled={importPending}
-          onSelectAccount={setSelectedAccountId}
+          onSelectAccount={store.setSelectedAccountId}
         />
       </CardHeader>
       <CardContent className="space-y-4">
         <PreviewSummaryBar
           summaryStats={summaryStats}
           totalRowsCount={parsedResult.rows.length}
-          attentionCount={attentionRows.length}
-          previewFilter={previewFilter}
-          onFilterChange={setPreviewFilter}
+          attentionCount={rows.attentionRows.length}
+          previewFilter={store.previewFilter}
+          onFilterChange={store.setPreviewFilter}
         />
 
         <CurrencyMismatchAlert
           mismatchedCurrencies={mismatchedCurrencies}
           selectedAccount={selectedAccount}
-          confirmed={confirmCurrencyMismatch}
+          confirmed={store.confirmCurrencyMismatch}
           disabled={importPending}
-          onConfirmChange={setConfirmCurrencyMismatch}
+          onConfirmChange={store.setConfirmCurrencyMismatch}
         />
 
         <SkippedInvalidRowsBanner
-          invalidRowsCount={invalidRowsCount}
-          selectedValidCount={selectedValidRows.length}
+          invalidRowsCount={rows.invalidRowsCount}
+          selectedValidCount={rows.selectedValidRows.length}
           disabled={importPending}
-          onEditOutput={() => setStep(2)}
+          onEditOutput={() => store.setStep(2)}
         />
 
         {importIsError && (
@@ -449,14 +450,19 @@ export function ImportPreviewStep({
         )}
 
         <ImportPreviewTable
-          allVisibleValidSelected={allVisibleValidSelected}
-          someVisibleValidSelected={someVisibleValidSelected}
+          allVisibleValidSelected={rows.allVisibleValidSelected}
+          someVisibleValidSelected={rows.someVisibleValidSelected}
           importPending={importPending}
-          visibleValidCount={visibleValidRows.length}
-          toggleAllVisibleValid={toggleAllVisibleValid}
-          rows={displayedRows}
-          deselectedIndices={deselectedIndices}
-          toggleRowSelection={toggleRowSelection}
+          visibleValidCount={rows.visibleValidRows.length}
+          toggleAllVisibleValid={(checked) =>
+            store.toggleAllVisibleValid(
+              rows.visibleValidRows.map((row) => row.index),
+              checked
+            )
+          }
+          rows={rows.displayedRows}
+          deselectedIndices={store.deselectedIndices}
+          toggleRowSelection={store.toggleRowSelection}
         />
       </CardContent>
       <CardFooter className="flex items-center justify-between border-t pt-4">
@@ -464,7 +470,7 @@ export function ImportPreviewStep({
           type="button"
           variant="outline"
           disabled={importPending}
-          onClick={() => setStep(2)}
+          onClick={() => store.setStep(2)}
         >
           <ArrowLeftIcon className="mr-1.5 size-4" />
           Back
@@ -472,11 +478,11 @@ export function ImportPreviewStep({
         <Button
           type="button"
           disabled={submitDisabled}
-          onClick={() => onSubmitImport(selectedValidRows)}
+          onClick={() => onSubmitImport(rows.selectedValidRows)}
         >
           {formatSubmitLabel(
             importPending,
-            selectedValidRows.length,
+            rows.selectedValidRows.length,
             selectedAccount?.name
           )}
         </Button>

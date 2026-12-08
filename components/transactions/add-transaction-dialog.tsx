@@ -147,6 +147,11 @@ function resolveNextSelectedTags(
   return typeof next === "function" ? next(prev) : next
 }
 
+function getAccountLoadError(isError: boolean, error: Error | null) {
+  if (!isError) return null
+  return error?.message ?? "Failed to load accounts."
+}
+
 function deriveIncomeEntryState({
   isIncome,
   accountId,
@@ -173,7 +178,7 @@ function deriveIncomeEntryState({
   return {
     entryCurrency: receivingAccount?.currency ?? defaultCurrency,
     missingReceivingAccount: !receivingAccount,
-    accountError: isError ? (error?.message ?? "Failed to load accounts.") : null,
+    accountError: getAccountLoadError(isError, error),
   }
 }
 

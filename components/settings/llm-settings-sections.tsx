@@ -88,7 +88,7 @@ function LlmModelField({
           </button>
         )}
       </div>
-      {showAssistantServerSelect ? (
+      {showServerSelect ? (
         <LlmModelSelect
           llmModel={llmModel}
           modelItems={modelItems}
@@ -190,7 +190,7 @@ export function LlmServerForm({
 
       <Field className="sm:col-span-2">
         <FieldLabel>Assistant model (optional)</FieldLabel>
-        {showServerSelect ? (
+        {showAssistantServerSelect ? (
           <LlmModelSelect
             llmModel={assistantModel}
             modelItems={modelItems}

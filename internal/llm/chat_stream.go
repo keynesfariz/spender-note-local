@@ -40,6 +40,17 @@ type ToolCall struct {
 	Arguments string `json:"arguments"`
 }
 
+func (c ToolCall) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]any{
+		"id":   c.ID,
+		"type": "function",
+		"function": map[string]string{
+			"name":      c.Name,
+			"arguments": c.Arguments,
+		},
+	})
+}
+
 type StreamChatRequest struct {
 	Model       string           `json:"model"`
 	Messages    []ChatMessage    `json:"messages"`

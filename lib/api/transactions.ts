@@ -57,7 +57,10 @@ export type TransactionFilterParams = {
 }
 
 const STRING_FILTER_KEYS: readonly [
-  keyof Omit<TransactionFilterParams, "unreviewedOnly">,
+  keyof Omit<
+    TransactionFilterParams,
+    "unreviewedOnly" | "untaggedOnly" | "uncategorizedOnly" | "minAmountMinor" | "maxAmountMinor"
+  >,
   string,
 ][] = [
   ["month", "month"],

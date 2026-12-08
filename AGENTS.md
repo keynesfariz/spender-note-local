@@ -22,6 +22,12 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 `CONCEPTS.md` — shared domain vocabulary for accounts, balances, transactions, and email ingestion/triage.
 
+## Quality & Verification (`ce-work`)
+
+- Invoke Fallow via `bunx fallow` (installed as a local `devDependency`).
+- `bun run lint` runs `eslint && bunx fallow audit` (`bun run audit` runs `bunx fallow audit` standalone).
+- During `ce-work`, run `bunx fallow audit --format json --quiet --explain --gate-marker agent` before incremental commits and before shipping; fix any newly introduced `fail` findings before proceeding.
+
 ---
 
 <!-- fallow:setup-hooks:start -->

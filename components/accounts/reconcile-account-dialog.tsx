@@ -1,9 +1,8 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useId, useMemo, useState, type SubmitEvent } from "react"
+import { useId, useState, type SubmitEvent } from "react"
 
-import { DatePicker } from "@/components/date-picker"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -15,303 +14,60 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { reconcileAccountApi } from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
+import { getTodayDateString } from "@/lib/format"
 import {
-  dateTimeInputToUtcIso,
-  formatDateString,
-  formatMinorCurrency,
-  formatSignedMinor,
-  formatUtcInTimezone,
-  getTodayDateString,
-  minorToDecimalInput,
-  parseDecimalToMinorClient,
-} from "@/lib/format"
+  ReconcileActualBalanceField,
+  ReconcileAsOfDateField,
+  ReconcileBackdatedAlert,
+  ReconcileBalanceFeedback,
+  ReconcileCurrentBalanceCard,
+} from "./reconcile-account-fields"
+import {
+  buildReconcilePayload,
+  computeAdjustmentPreviewMinor,
+  getLastStatementDate,
+  getReconcileDialogTitle,
+  getReconcileSubmitLabel,
+  isBackdatedBeforeLatest,
+  validateReconcileInput,
+} from "./reconcile-account-helpers"
 
-function isBackdatedBeforeLatest(
-  isToday: boolean,
-  isFutureDate: boolean,
-  account: AccountSummary,
-  effectiveAsOfDate: string,
-  timezone?: string | null
-): boolean {
-  if (isToday || isFutureDate || !account.latest_reconciliation) {
-    return false
-  }
-  try {
-    const targetUtc = dateTimeInputToUtcIso(
-      effectiveAsOfDate,
-      "23:59:59",
-      timezone
-    )
-    return targetUtc < account.latest_reconciliation.recorded_at_utc
-  } catch {
-    return false
-  }
-}
-
-function computeAdjustmentPreviewMinor(
-  isToday: boolean,
-  account: AccountSummary,
-  actualBalance: string
-): number | null {
-  if (
-    !isToday ||
-    !actualBalance.trim() ||
-    account.computed_balance_minor === null
-  ) {
-    return null
-  }
-  try {
-    const actualMinor = parseDecimalToMinorClient(
-      actualBalance,
-      account.currency
-    )
-    return actualMinor - account.computed_balance_minor
-  } catch {
-    return null
-  }
-}
-
-type ReconcileValidationResult =
-  | { ok: true; actualMinor: number; recordedAtUtc?: string }
-  | { ok: false; field: "balance" | "date"; message: string }
-
-function validateReconcileInput({
-  account,
-  actualBalance,
-  isToday,
-  isFutureDate,
-  effectiveAsOfDate,
-  timezone,
+function useReconcileMutation({
+  accountName,
+  onClose,
+  onReconciled,
+  onError,
 }: {
-  account: AccountSummary
-  actualBalance: string
-  isToday: boolean
-  isFutureDate: boolean
-  effectiveAsOfDate: string
-  timezone?: string | null
-}): ReconcileValidationResult {
-  let actualMinor: number
-  try {
-    actualMinor = parseDecimalToMinorClient(actualBalance, account.currency)
-  } catch (err) {
-    return {
-      ok: false,
-      field: "balance",
-      message: getErrorMessage(err, "Enter a valid actual balance."),
-    }
-  }
-  if (isFutureDate) {
-    return {
-      ok: false,
-      field: "date",
-      message: "Reconciliation date cannot be in the future.",
-    }
-  }
-  if (isToday) {
-    return { ok: true, actualMinor }
-  }
-  try {
-    const recordedAtUtc = dateTimeInputToUtcIso(
-      effectiveAsOfDate,
-      "23:59:59",
-      timezone
-    )
-    return { ok: true, actualMinor, recordedAtUtc }
-  } catch (err) {
-    return {
-      ok: false,
-      field: "date",
-      message: getErrorMessage(err, "Enter a valid as-of date."),
-    }
-  }
-}
-
-function ReconcileAsOfDateField({
-  asOfDateId,
-  effectiveAsOfDate,
-  todayStr,
-  isToday,
-  isFutureDate,
-  lastStatementDate,
-  dateError,
-  onChangeDate,
-}: {
-  asOfDateId: string
-  effectiveAsOfDate: string
-  todayStr: string
-  isToday: boolean
-  isFutureDate: boolean
-  lastStatementDate: string | null
-  dateError: string | null
-  onChangeDate: (next: string) => void
+  accountName: string
+  onClose: () => void
+  onReconciled?: (message: string) => void
+  onError: (message: string) => void
 }) {
-  const displayDateError =
-    dateError ??
-    (isFutureDate ? "Reconciliation date cannot be in the future." : null)
+  const queryClient = useQueryClient()
 
-  return (
-    <Field>
-      <FieldLabel htmlFor={asOfDateId}>As of date</FieldLabel>
-      <DatePicker
-        id={asOfDateId}
-        value={effectiveAsOfDate}
-        onChange={onChangeDate}
-        ariaLabel="As of date"
-      />
-      {displayDateError && (
-        <FieldError id={`${asOfDateId}-error`}>{displayDateError}</FieldError>
-      )}
-      {lastStatementDate && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          <Button
-            type="button"
-            size="sm"
-            variant={isToday ? "secondary" : "outline"}
-            onClick={() => onChangeDate(todayStr)}
-          >
-            Today
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={
-              effectiveAsOfDate === lastStatementDate ? "secondary" : "outline"
-            }
-            onClick={() => onChangeDate(lastStatementDate)}
-          >
-            Last statement ({formatDateString(lastStatementDate)})
-          </Button>
-        </div>
-      )}
-    </Field>
-  )
+  return useMutation({
+    mutationFn: reconcileAccountApi,
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] })
+      void queryClient.invalidateQueries({
+        queryKey: ["accounts", "reconciliations", variables.account_id],
+      })
+      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
+      onReconciled?.(`Reconciled ${accountName}.`)
+      onClose()
+    },
+    onError: (err) => {
+      onError(getErrorMessage(err, "Could not reconcile account."))
+    },
+  })
 }
 
-function ReconcileActualBalanceField({
-  account,
-  actualBalanceId,
-  actualBalance,
-  balanceError,
-  onChangeBalance,
-}: {
-  account: AccountSummary
-  actualBalanceId: string
-  actualBalance: string
-  balanceError: string | null
-  onChangeBalance: (next: string) => void
-}) {
-  const isCreditCard = account.type === "credit_card"
-  const errorId = `${actualBalanceId}-error`
-  const invalidProps = balanceError
-    ? { "aria-invalid": true as const, "aria-describedby": errorId }
-    : undefined
-
-  return (
-    <Field>
-      <FieldLabel htmlFor={actualBalanceId}>
-        {isCreditCard
-          ? `Balance owed (${account.currency})`
-          : `Actual balance (${account.currency})`}
-      </FieldLabel>
-      <Input
-        id={actualBalanceId}
-        type="text"
-        inputMode="decimal"
-        autoFocus
-        required
-        value={actualBalance}
-        onChange={(e) => onChangeBalance(e.target.value)}
-        placeholder={minorToDecimalInput(
-          account.computed_balance_minor ?? 0,
-          account.currency
-        )}
-        {...invalidProps}
-      />
-      {balanceError && <FieldError id={errorId}>{balanceError}</FieldError>}
-      {isCreditCard && (
-        <FieldDescription>
-          Enter a positive amount for what you currently owe.
-        </FieldDescription>
-      )}
-    </Field>
-  )
-}
-
-function ReconcileBalanceFeedback({
-  currency,
-  adjustmentPreviewMinor,
-  isToday,
-  isFutureDate,
-  effectiveAsOfDate,
-}: {
-  currency: string
-  adjustmentPreviewMinor: number | null
-  isToday: boolean
-  isFutureDate: boolean
-  effectiveAsOfDate: string
-}) {
-  return (
-    <>
-      {adjustmentPreviewMinor !== null && (
-        <p className="text-sm">
-          <span className="text-muted-foreground">Ledger adjustment: </span>
-          <span className="font-medium tabular-nums">
-            {formatSignedMinor(adjustmentPreviewMinor, currency)}
-          </span>
-        </p>
-      )}
-
-      {!isToday && !isFutureDate && (
-        <p className="text-xs text-muted-foreground">
-          Anchors at end of day ({formatDateString(effectiveAsOfDate)}).
-          Subsequent transactions add to this balance, and the adjustment is
-          calculated as of that date.
-        </p>
-      )}
-    </>
-  )
-}
-
-function ReconcileCurrentBalanceCard({
-  account,
-}: {
-  account: AccountSummary
-}) {
-  const isSettingInitial = account.computed_balance_minor === null
-
-  return (
-    <div className="rounded-xl border bg-muted/40 px-4 py-3">
-      <p className="text-xs text-muted-foreground">
-        {isSettingInitial ? "Starting balance" : "Current ledger balance"}
-      </p>
-      <p className="font-heading font-semibold tabular-nums">
-        {isSettingInitial
-          ? "Unknown — enter actual balance to set it"
-          : formatMinorCurrency(
-              account.computed_balance_minor!,
-              account.currency
-            )}
-      </p>
-    </div>
-  )
-}
-
-function getReconcileSubmitLabel(isPending: boolean, isSettingInitial: boolean) {
-  if (isPending) return "Saving..."
-  return isSettingInitial ? "Save balance" : "Save reconciliation"
-}
-
-function ReconcileAccountForm({
+function useReconcileAccountForm({
   account,
   timezone,
   onClose,
@@ -322,12 +78,7 @@ function ReconcileAccountForm({
   onClose: () => void
   onReconciled?: (message: string) => void
 }) {
-  const queryClient = useQueryClient()
-  const asOfDateId = useId()
-  const actualBalanceId = useId()
-  const noteId = useId()
   const todayStr = getTodayDateString(timezone)
-
   const [actualBalance, setActualBalance] = useState("")
   const [asOfDate, setAsOfDate] = useState(todayStr)
   const [note, setNote] = useState("")
@@ -335,46 +86,14 @@ function ReconcileAccountForm({
   const [dateError, setDateError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
-  const lastStatementDate =
-    account.type === "credit_card"
-      ? (account.billing_cycle?.last_statement_date ?? null)
-      : null
   const effectiveAsOfDate = asOfDate || todayStr
   const isToday = effectiveAsOfDate === todayStr
   const isFutureDate = effectiveAsOfDate > todayStr
-  const isSettingInitial = account.computed_balance_minor === null
-
-  const backdatedBeforeLatest = useMemo(
-    () =>
-      isBackdatedBeforeLatest(
-        isToday,
-        isFutureDate,
-        account,
-        effectiveAsOfDate,
-        timezone
-      ),
-    [isToday, isFutureDate, account, effectiveAsOfDate, timezone]
-  )
-
-  const adjustmentPreviewMinor = useMemo(
-    () => computeAdjustmentPreviewMinor(isToday, account, actualBalance),
-    [isToday, account, actualBalance]
-  )
-
-  const reconcileMutation = useMutation({
-    mutationFn: reconcileAccountApi,
-    onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: ["accounts"] })
-      void queryClient.invalidateQueries({
-        queryKey: ["accounts", "reconciliations", variables.account_id],
-      })
-      void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
-      onReconciled?.(`Reconciled ${account.name}.`)
-      onClose()
-    },
-    onError: (err) => {
-      setFormError(getErrorMessage(err, "Could not reconcile account."))
-    },
+  const reconcileMutation = useReconcileMutation({
+    accountName: account.name,
+    onClose,
+    onReconciled,
+    onError: setFormError,
   })
 
   function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
@@ -399,68 +118,115 @@ function ReconcileAccountForm({
       return
     }
 
-    reconcileMutation.mutate({
-      account_id: account.id,
-      actual_balance_minor: result.actualMinor,
-      note: note.trim() || null,
-      ...(result.recordedAtUtc
-        ? { recorded_at_utc: result.recordedAtUtc }
-        : {}),
-    })
+    reconcileMutation.mutate(
+      buildReconcilePayload(
+        account.id,
+        result.actualMinor,
+        note,
+        result.recordedAtUtc
+      )
+    )
   }
+
+  return {
+    todayStr,
+    actualBalance,
+    note,
+    setNote,
+    balanceError,
+    dateError,
+    formError,
+    effectiveAsOfDate,
+    isToday,
+    isFutureDate,
+    isPending: reconcileMutation.isPending,
+    onChangeDate: (next: string) => {
+      setAsOfDate(next)
+      setDateError(null)
+    },
+    onChangeBalance: (next: string) => {
+      setActualBalance(next)
+      setBalanceError(null)
+    },
+    handleSubmit,
+  }
+}
+
+function ReconcileAccountForm({
+  account,
+  timezone,
+  onClose,
+  onReconciled,
+}: {
+  account: AccountSummary
+  timezone?: string | null
+  onClose: () => void
+  onReconciled?: (message: string) => void
+}) {
+  const asOfDateId = useId()
+  const actualBalanceId = useId()
+  const noteId = useId()
+  const form = useReconcileAccountForm({
+    account,
+    timezone,
+    onClose,
+    onReconciled,
+  })
+
+  const lastStatementDate = getLastStatementDate(account)
+  const isSettingInitial = account.computed_balance_minor === null
+  const backdatedBeforeLatest = isBackdatedBeforeLatest(
+    form.isToday,
+    form.isFutureDate,
+    account,
+    form.effectiveAsOfDate,
+    timezone
+  )
+  const adjustmentPreviewMinor = computeAdjustmentPreviewMinor(
+    form.isToday,
+    account,
+    form.actualBalance
+  )
 
   return (
     <form
-      onSubmit={handleSubmit}
+      onSubmit={form.handleSubmit}
       className="space-y-4 overflow-y-auto px-4 pb-4"
     >
       <ReconcileCurrentBalanceCard account={account} />
 
       <ReconcileAsOfDateField
         asOfDateId={asOfDateId}
-        effectiveAsOfDate={effectiveAsOfDate}
-        todayStr={todayStr}
-        isToday={isToday}
-        isFutureDate={isFutureDate}
+        effectiveAsOfDate={form.effectiveAsOfDate}
+        todayStr={form.todayStr}
+        isToday={form.isToday}
+        isFutureDate={form.isFutureDate}
         lastStatementDate={lastStatementDate}
-        dateError={dateError}
-        onChangeDate={(next) => {
-          setAsOfDate(next)
-          setDateError(null)
-        }}
+        dateError={form.dateError}
+        onChangeDate={form.onChangeDate}
       />
 
       {backdatedBeforeLatest && account.latest_reconciliation && (
-        <Alert>
-          <AlertDescription>
-            This date is earlier than your latest reconciliation (
-            {formatUtcInTimezone(
-              account.latest_reconciliation.recorded_at_utc,
-              timezone
-            )}
-            ). Saving records this historical entry, but the newer
-            reconciliation will remain your active balance anchor.
-          </AlertDescription>
-        </Alert>
+        <ReconcileBackdatedAlert
+          recordedAtUtc={account.latest_reconciliation.recorded_at_utc}
+          timezone={timezone}
+        />
       )}
 
       <ReconcileActualBalanceField
         account={account}
         actualBalanceId={actualBalanceId}
-        actualBalance={actualBalance}
-        balanceError={balanceError}
-        onChangeBalance={(next) => {
-          setActualBalance(next)
-          setBalanceError(null)
-        }}
+        actualBalance={form.actualBalance}
+        balanceError={form.balanceError}
+        onChangeBalance={form.onChangeBalance}
       />
 
       <ReconcileBalanceFeedback
         currency={account.currency}
         adjustmentPreviewMinor={adjustmentPreviewMinor}
-        isToday={isToday}
-        isFutureDate={isFutureDate}
-        effectiveAsOfDate={effectiveAsOfDate}
+        isToday={form.isToday}
+        isFutureDate={form.isFutureDate}
+        effectiveAsOfDate={form.effectiveAsOfDate}
       />
 
       <Field>
@@ -468,15 +234,15 @@ function ReconcileAccountForm({
         <Input
           id={noteId}
           type="text"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
+          value={form.note}
+          onChange={(e) => form.setNote(e.target.value)}
           placeholder="e.g. Monthly statement check"
         />
       </Field>
 
-      {formError && (
+      {form.formError && (
         <Alert variant="destructive">
-          <AlertDescription>{formError}</AlertDescription>
+          <AlertDescription>{form.formError}</AlertDescription>
         </Alert>
       )}
 
@@ -484,14 +250,8 @@ function ReconcileAccountForm({
         <DrawerClose render={<Button type="button" variant="outline" />}>
           Cancel
         </DrawerClose>
-        <Button
-          type="submit"
-          disabled={reconcileMutation.isPending || isFutureDate}
-        >
-          {getReconcileSubmitLabel(
-            reconcileMutation.isPending,
-            isSettingInitial
-          )}
+        <Button type="submit" disabled={form.isPending || form.isFutureDate}>
+          {getReconcileSubmitLabel(form.isPending, isSettingInitial)}
         </Button>
       </DrawerFooter>
     </form>
@@ -511,18 +271,11 @@ export function ReconcileAccountDialog({
   timezone?: string | null
   onReconciled?: (message: string) => void
 }) {
-  const isSettingInitial = account?.computed_balance_minor === null
-  const accountLabel = account?.name ?? "account"
-
   return (
     <Drawer open={open} onOpenChange={onOpenChange} swipeDirection="right">
       <DrawerContent>
         <DrawerHeader>
-          <DrawerTitle>
-            {isSettingInitial
-              ? `Set balance for ${accountLabel}`
-              : `Reconcile ${accountLabel}`}
-          </DrawerTitle>
+          <DrawerTitle>{getReconcileDialogTitle(account)}</DrawerTitle>
           <DrawerDescription>
             Record the actual balance from your bank or statement to anchor
             future calculations.

@@ -1,7 +1,7 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useMemo, useState, type SubmitEvent } from "react"
+import { useState, type SubmitEvent } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -175,18 +175,15 @@ function LocaleSettingsForm({
     currencyLocked
   )
 
-  const countryItems = useMemo(
-    () => buildCountryItems(catalog, currency, canRepairLockedCountry),
-    [catalog, currency, canRepairLockedCountry]
+  const countryItems = buildCountryItems(
+    catalog,
+    currency,
+    canRepairLockedCountry
   )
 
-  const timezoneItems = useMemo(
-    () =>
-      selectedCountry
-        ? buildTimezoneItems(selectedCountry.timezones, timezone)
-        : [],
-    [selectedCountry, timezone]
-  )
+  const timezoneItems = selectedCountry
+    ? buildTimezoneItems(selectedCountry.timezones, timezone)
+    : []
 
   function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()

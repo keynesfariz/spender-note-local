@@ -14,9 +14,7 @@
     "unused-file:components/ui/collapsible.tsx"
   ],
   "unused_exports": [],
-  "unused_types": [
-    "unused-type:components/import/import-validation-helpers.ts:ValidationState"
-  ],
+  "unused_types": [],
   "private_type_leaks": [],
   "deprecated_exports_in_use": [],
   "unused_dependencies": [

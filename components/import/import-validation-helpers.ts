@@ -1,7 +1,7 @@
 import type { ParseManualImportResult } from "@/lib/manual-import"
 import type { ManualImportParseContext } from "@/stores/manual-import-store"
 
-export interface ValidationState {
+interface ValidationState {
   currentResult: ParseManualImportResult | null
   canPreview: boolean
   canValidate: boolean

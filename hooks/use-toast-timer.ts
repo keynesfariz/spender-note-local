@@ -43,4 +43,3 @@ export function useTemporaryMessage<T = string>(defaultDurationMs = 3500) {
   return { message, show, clear }
 }
 
-const useToastTimer = useTemporaryMessage

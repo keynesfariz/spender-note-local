@@ -36,6 +36,140 @@ export function SkippedPaymentEvidence({ emailId }: { emailId: string }) {
   )
 }
 
+interface TransferCandidateItem {
+  id: string
+  account_name: string | null
+  destination_account_name: string | null
+  amount_minor: number
+  currency: string
+  destination_amount_minor: number | null
+  destination_currency: string | null
+  occurred_at_utc: string
+  source_posted_at_utc: string | null
+  destination_posted_at_utc: string | null
+}
+
+function TransferMatchCandidate({
+  item,
+  name,
+  checked,
+  timezone,
+  onSelect,
+}: {
+  item: TransferCandidateItem
+  name: string
+  checked: boolean
+  timezone?: string | null
+  onSelect: () => void
+}) {
+  const hasDestinationAmount =
+    item.destination_amount_minor != null && item.destination_currency
+  const sourceTime = formatUtcInTimezone(
+    item.source_posted_at_utc ?? item.occurred_at_utc,
+    timezone
+  )
+  const destinationTime = formatUtcInTimezone(
+    item.destination_posted_at_utc ?? item.occurred_at_utc,
+    timezone
+  )
+
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm">
+      <input
+        type="radio"
+        name={name}
+        value={item.id}
+        checked={checked}
+        onChange={onSelect}
+        className="mt-1"
+      />
+      <span>
+        <span className="block font-medium">
+          {item.account_name} → {item.destination_account_name}
+        </span>
+        {formatMinorCurrency(item.amount_minor, item.currency)}
+        {hasDestinationAmount && (
+          <>
+            {" "}
+            →{" "}
+            {formatMinorCurrency(
+              item.destination_amount_minor!,
+              item.destination_currency!
+            )}
+          </>
+        )}
+        <span className="block text-xs text-muted-foreground">
+          {sourceTime}
+          {" → "}
+          {destinationTime}
+        </span>
+      </span>
+    </label>
+  )
+}
+
+function TransferMatchList({
+  isPending,
+  errorMessage,
+  candidates,
+  name,
+  matchId,
+  timezone,
+  onMatchChange,
+}: {
+  isPending: boolean
+  errorMessage: string | undefined
+  candidates: TransferCandidateItem[]
+  name: string
+  matchId: string
+  timezone?: string | null
+  onMatchChange: (id: string) => void
+}) {
+  if (isPending) {
+    return (
+      <p role="status" className="text-sm">
+        Loading transfers…
+      </p>
+    )
+  }
+
+  if (errorMessage) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {errorMessage}
+      </p>
+    )
+  }
+
+  if (candidates.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No eligible transfers on this page.
+      </p>
+    )
+  }
+
+  return (
+    <>
+      {candidates.map((item) => (
+        <TransferMatchCandidate
+          key={item.id}
+          item={item}
+          name={name}
+          checked={matchId === item.id}
+          timezone={timezone}
+          onSelect={() => onMatchChange(item.id)}
+        />
+      ))}
+    </>
+  )
+}
+
+function computeTotalPages(totalCount?: number, pageSize?: number): number {
+  const size = pageSize || TRANSACTIONS_PAGE_SIZE
+  return Math.max(1, Math.ceil((totalCount ?? 0) / size))
+}
+
 export function TransferMatchPicker({
   active,
   cardPayment,
@@ -64,78 +198,23 @@ export function TransferMatchPicker({
 
   if (!active) return null
 
-  const candidates = matches.data?.items ?? []
+  const data = matches.data
 
   return (
     <div className="space-y-3">
-      {matches.isPending && (
-        <p role="status" className="text-sm">
-          Loading transfers…
-        </p>
-      )}
-      {matches.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {matches.error.message}
-        </p>
-      )}
-      {!matches.isPending && candidates.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          No eligible transfers on this page.
-        </p>
-      )}
-      {candidates.map((item) => (
-        <label
-          key={item.id}
-          className="flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm"
-        >
-          <input
-            type="radio"
-            name={name}
-            value={item.id}
-            checked={matchId === item.id}
-            onChange={() => onMatchChange(item.id)}
-            className="mt-1"
-          />
-          <span>
-            <span className="block font-medium">
-              {item.account_name} → {item.destination_account_name}
-            </span>
-            {formatMinorCurrency(item.amount_minor, item.currency)}
-            {item.destination_amount_minor != null &&
-              item.destination_currency && (
-                <>
-                  {" "}
-                  →{" "}
-                  {formatMinorCurrency(
-                    item.destination_amount_minor,
-                    item.destination_currency
-                  )}
-                </>
-              )}
-            <span className="block text-xs text-muted-foreground">
-              {formatUtcInTimezone(
-                item.source_posted_at_utc ?? item.occurred_at_utc,
-                timezone
-              )}
-              {" → "}
-              {formatUtcInTimezone(
-                item.destination_posted_at_utc ?? item.occurred_at_utc,
-                timezone
-              )}
-            </span>
-          </span>
-        </label>
-      ))}
+      <TransferMatchList
+        isPending={matches.isPending}
+        errorMessage={matches.error?.message}
+        candidates={data?.items ?? []}
+        name={name}
+        matchId={matchId}
+        timezone={timezone}
+        onMatchChange={onMatchChange}
+      />
       <div className="flex flex-wrap items-center gap-2">
         <PaginationControls
           page={matchPage}
-          totalPages={Math.max(
-            1,
-            Math.ceil(
-              (matches.data?.totalCount ?? 0) /
-                (matches.data?.pageSize || TRANSACTIONS_PAGE_SIZE)
-            )
-          )}
+          totalPages={computeTotalPages(data?.totalCount, data?.pageSize)}
           isLoading={matches.isFetching}
           onPageChange={setMatchPage}
         />

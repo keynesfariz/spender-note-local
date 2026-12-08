@@ -149,6 +149,21 @@ function CategoryIconPicker({
   )
 }
 
+const CATEGORY_EDITOR_COPY = {
+  edit: {
+    title: "Edit category",
+    description:
+      "Renaming updates existing transactions and email extractions using this category.",
+    submit: "Save changes",
+  },
+  create: {
+    title: "New category",
+    description:
+      "Create a category for organizing and auto-classifying expenses.",
+    submit: "Create category",
+  },
+} as const
+
 export function CategoryEditor({
   category: editingCategory,
   trigger,
@@ -164,55 +179,50 @@ export function CategoryEditor({
     mutationFn: async () => {
       const name = catName.trim()
       if (!name) throw new Error("Category name is required.")
-      return editingCategory
-        ? updateCategoryApi({
-            id: editingCategory.id,
-            name,
-            icon: catIcon === editingCategory.icon ? undefined : catIcon,
-          })
-        : createCategoryApi({ name, icon: catIcon })
+      if (editingCategory) {
+        return updateCategoryApi({
+          id: editingCategory.id,
+          name,
+          icon: catIcon === editingCategory.icon ? undefined : catIcon,
+        })
+      }
+      return createCategoryApi({ name, icon: catIcon })
     },
     onSuccess: async () => {
       await invalidate()
       setOpen(false)
     },
   })
-  const catFormError = saveCategoryMutation.error
+  const copy = editingCategory
+    ? CATEGORY_EDITOR_COPY.edit
+    : CATEGORY_EDITOR_COPY.create
+
   return (
     <CreateFormDrawer
       open={open}
       onOpenChange={setOpen}
-      title={editingCategory ? "Edit category" : "New category"}
-      description={
-        editingCategory
-          ? "Renaming updates existing transactions and email extractions using this category."
-          : "Create a category for organizing and auto-classifying expenses."
-      }
+      title={copy.title}
+      description={copy.description}
       formId={categoryFormId}
       onSubmit={(event) => {
         event.preventDefault()
         if (!saveCategoryMutation.isPending) saveCategoryMutation.mutate()
       }}
-      submitLabel={
-        saveCategoryMutation.isPending
-          ? "Saving…"
-          : editingCategory
-            ? "Save changes"
-            : "Create category"
-      }
+      submitLabel={saveCategoryMutation.isPending ? "Saving…" : copy.submit}
       submitDisabled={saveCategoryMutation.isPending}
       initialFocus={categoryNameInput}
-      finalFocus={() => {
-        return trigger.isConnected ? trigger : fallback.current
-      }}
+      finalFocus={() => (trigger.isConnected ? trigger : fallback.current)}
     >
-      {catFormError ? (
+      {saveCategoryMutation.error && (
         <Alert variant="destructive">
           <AlertDescription>
-            {getErrorMessage(catFormError, "Failed to save category.")}
+            {getErrorMessage(
+              saveCategoryMutation.error,
+              "Failed to save category."
+            )}
           </AlertDescription>
         </Alert>
-      ) : null}
+      )}
 
       <Field>
         <FieldLabel htmlFor={`${categoryFormId}-name`}>Name</FieldLabel>

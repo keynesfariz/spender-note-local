@@ -47,6 +47,131 @@ function dedupeDraftTagNames(
   return out
 }
 
+function TagOptionList({
+  filteredTags,
+  filteredDraftNames,
+  trimmedSearch,
+  selectedSet,
+  activeDraftSet,
+  onToggleTag,
+  onToggleDraftTag,
+}: {
+  filteredTags: TagSummary[]
+  filteredDraftNames: string[]
+  trimmedSearch: string
+  selectedSet: ReadonlySet<string>
+  activeDraftSet: ReadonlySet<string>
+  onToggleTag: (tag: TagSummary) => void
+  onToggleDraftTag: (name: string) => void
+}) {
+  const isEmpty = filteredTags.length === 0 && filteredDraftNames.length === 0
+
+  if (isEmpty) {
+    return (
+      <div className="max-h-48 space-y-1 overflow-y-auto">
+        <p className="py-2 text-center text-xs text-muted-foreground">
+          {trimmedSearch
+            ? "No matching tags."
+            : "No tags yet. Type a name above to create one."}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="max-h-48 space-y-1 overflow-y-auto">
+      {filteredDraftNames.map((name) => {
+        const lower = name.toLowerCase()
+        return (
+          <label
+            key={`draft-opt:${lower}`}
+            className="flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-muted"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Checkbox
+                checked={activeDraftSet.has(lower)}
+                onCheckedChange={() => onToggleDraftTag(name)}
+              />
+              <span className="truncate">{name}</span>
+            </span>
+            <span className="shrink-0 text-[10px] text-muted-foreground">
+              New
+            </span>
+          </label>
+        )
+      })}
+      {filteredTags.map((tag) => (
+        <label
+          key={tag.id}
+          className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-muted"
+        >
+          <Checkbox
+            checked={selectedSet.has(tag.id)}
+            onCheckedChange={() => onToggleTag(tag)}
+          />
+          <span className="truncate">{tag.name}</span>
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function SelectedTagBadges({
+  selectedTags,
+  activeDraftNames,
+  disabled,
+  onToggleTag,
+  onToggleDraftTag,
+}: {
+  selectedTags: TagSummary[]
+  activeDraftNames: string[]
+  disabled: boolean
+  onToggleTag: (tag: TagSummary) => void
+  onToggleDraftTag: (name: string) => void
+}) {
+  if (selectedTags.length === 0 && activeDraftNames.length === 0) return null
+
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {selectedTags.map((tag) => (
+        <Badge key={tag.id} variant="secondary" className="gap-1 pr-1">
+          <span>{tag.name}</span>
+          <IconTooltip label="Remove tag">
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label={`Remove tag ${tag.name}`}
+              onClick={() => onToggleTag(tag)}
+              className="rounded-xs p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+            >
+              <XIcon className="size-3" />
+            </button>
+          </IconTooltip>
+        </Badge>
+      ))}
+      {activeDraftNames.map((name) => (
+        <Badge
+          key={`draft:${name.toLowerCase()}`}
+          variant="outline"
+          className="gap-1 border-dashed pr-1"
+        >
+          <span>{name}</span>
+          <span className="text-[10px] text-muted-foreground">New</span>
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={`Remove draft tag ${name}`}
+            onClick={() => onToggleDraftTag(name)}
+            className="rounded-xs p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+          >
+            <XIcon className="size-3" />
+          </button>
+        </Badge>
+      ))}
+    </div>
+  )
+}
+
 export function TagMultiSelect({
   tags,
   selectedTagIds,
@@ -220,6 +345,7 @@ export function TagMultiSelect({
   }
 
   const totalSelectedCount = selectedTags.length + activeDraftNames.length
+  const canCreateNewTag = Boolean(trimmedSearch && !matchingTag && !matchingDraft)
 
   return (
     <div className="space-y-2">
@@ -229,10 +355,10 @@ export function TagMultiSelect({
           setOpen(next)
           if (next) {
             setSessionDraftNames(activeDraftNames)
-          } else {
-            setSessionDraftNames([])
-            if (!creatingTagRef.current && !createError) setSearch("")
+            return
           }
+          setSessionDraftNames([])
+          if (!creatingTagRef.current && !createError) setSearch("")
         }}
       >
         <PopoverTrigger
@@ -272,75 +398,32 @@ export function TagMultiSelect({
                 if (
                   event.nativeEvent.isComposing ||
                   event.nativeEvent.keyCode === 229
-                )
+                ) {
                   return
+                }
                 addTypedTag()
               }}
               placeholder="Search or create tag..."
               aria-label="Search or create tag"
             />
 
-            {createError ? (
+            {createError && (
               <p role="alert" className="text-xs text-destructive">
                 {createError}
               </p>
-            ) : null}
+            )}
 
-            <div className="max-h-48 space-y-1 overflow-y-auto">
-              {filteredTags.length === 0 &&
-              filteredDraftNames.length === 0 &&
-              !trimmedSearch ? (
-                <p className="py-2 text-center text-xs text-muted-foreground">
-                  No tags yet. Type a name above to create one.
-                </p>
-              ) : filteredTags.length === 0 &&
-                filteredDraftNames.length === 0 ? (
-                <p className="py-1.5 text-center text-xs text-muted-foreground">
-                  No matching tags.
-                </p>
-              ) : (
-                <>
-                  {filteredDraftNames.map((name) => {
-                    const lower = name.toLowerCase()
-                    const checked = activeDraftSet.has(lower)
-                    return (
-                      <label
-                        key={`draft-opt:${lower}`}
-                        className="flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-muted"
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={() => toggleDraftTag(name)}
-                          />
-                          <span className="truncate">{name}</span>
-                        </span>
-                        <span className="shrink-0 text-[10px] text-muted-foreground">
-                          New
-                        </span>
-                      </label>
-                    )
-                  })}
-                  {filteredTags.map((tag) => {
-                    const checked = selectedSet.has(tag.id)
-                    return (
-                      <label
-                        key={tag.id}
-                        className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-muted"
-                      >
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={() => toggleTag(tag)}
-                        />
-                        <span className="truncate">{tag.name}</span>
-                      </label>
-                    )
-                  })}
-                </>
-              )}
-            </div>
+            <TagOptionList
+              filteredTags={filteredTags}
+              filteredDraftNames={filteredDraftNames}
+              trimmedSearch={trimmedSearch}
+              selectedSet={selectedSet}
+              activeDraftSet={activeDraftSet}
+              onToggleTag={toggleTag}
+              onToggleDraftTag={toggleDraftTag}
+            />
 
-            {trimmedSearch && !matchingTag && !matchingDraft ? (
+            {canCreateNewTag && (
               <Button
                 type="button"
                 variant="secondary"
@@ -357,49 +440,18 @@ export function TagMultiSelect({
                   ? "Creating..."
                   : `+ Create "${trimmedSearch}"`}
               </Button>
-            ) : null}
+            )}
           </div>
         </PopoverContent>
       </Popover>
-      {totalSelectedCount > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {selectedTags.map((tag) => (
-            <Badge key={tag.id} variant="secondary" className="gap-1 pr-1">
-              <span>{tag.name}</span>
-              <IconTooltip label="Remove tag">
-                <button
-                  type="button"
-                  disabled={disabled}
-                  aria-label={`Remove tag ${tag.name}`}
-                  onClick={() => toggleTag(tag)}
-                  className="rounded-xs p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-                >
-                  <XIcon className="size-3" />
-                </button>
-              </IconTooltip>
-            </Badge>
-          ))}
-          {activeDraftNames.map((name) => (
-            <Badge
-              key={`draft:${name.toLowerCase()}`}
-              variant="outline"
-              className="gap-1 border-dashed pr-1"
-            >
-              <span>{name}</span>
-              <span className="text-[10px] text-muted-foreground">New</span>
-              <button
-                type="button"
-                disabled={disabled}
-                aria-label={`Remove draft tag ${name}`}
-                onClick={() => toggleDraftTag(name)}
-                className="rounded-xs p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-              >
-                <XIcon className="size-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
-      ) : null}
+
+      <SelectedTagBadges
+        selectedTags={selectedTags}
+        activeDraftNames={activeDraftNames}
+        disabled={disabled}
+        onToggleTag={toggleTag}
+        onToggleDraftTag={toggleDraftTag}
+      />
     </div>
   )
 }

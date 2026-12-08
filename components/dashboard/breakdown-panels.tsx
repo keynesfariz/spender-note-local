@@ -67,6 +67,101 @@ function filterAndSortRows(
   })
 }
 
+function AccountTypeBadge({ accountType }: { accountType?: string }) {
+  if (!accountType) return null
+  if (accountType === "credit_card") {
+    return <Badge className="bg-credit text-credit-foreground">Credit</Badge>
+  }
+  return <Badge className="bg-wallet text-wallet-foreground">Wallet</Badge>
+}
+
+function BreakdownRowAmount({
+  amount,
+  currency,
+  isNetInflow,
+}: {
+  amount: number
+  currency: string
+  isNetInflow: boolean
+}) {
+  return (
+    <div className="shrink-0 text-right">
+      <span
+        className={`font-medium tabular-nums ${isNetInflow ? "text-primary" : ""}`}
+      >
+        {formatMinorCurrency(amount, currency)}
+      </span>
+      {isNetInflow && (
+        <span className="block text-xs text-muted-foreground">Net inflow</span>
+      )}
+    </div>
+  )
+}
+
+function BreakdownRow({
+  row,
+  showSeparator,
+  mode,
+  currency,
+  href,
+  accountType,
+}: {
+  row: SpendingGroupRow
+  showSeparator: boolean
+  mode: BreakdownMode
+  currency: string
+  href: string | null
+  accountType?: string
+}) {
+  const { getCount, getAmount } = MODE_CONFIG[mode]
+  const count = getCount(row)
+  const amount = getAmount(row)
+  const isNetInflow = mode === "combined" && amount < 0
+  const showSplit =
+    mode === "combined" && row.expense_minor > 0 && row.income_minor > 0
+
+  const rowContent = (
+    <div className="flex items-start justify-between gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-muted/60">
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5">
+          <p className="truncate font-medium">{row.label}</p>
+          <AccountTypeBadge accountType={accountType} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {count} {count === 1 ? "transaction" : "transactions"}
+          {showSplit && (
+            <>
+              {" · "}Expenses {formatMinorCurrency(row.expense_minor, currency)}
+              {" · "}Income {formatMinorCurrency(row.income_minor, currency)}
+            </>
+          )}
+        </p>
+      </div>
+      <BreakdownRowAmount
+        amount={amount}
+        currency={currency}
+        isNetInflow={isNetInflow}
+      />
+    </div>
+  )
+
+  return (
+    <li>
+      {showSeparator && <Separator className="my-1" />}
+      {href ? (
+        <Link
+          href={href}
+          className="block rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          {rowContent}
+        </Link>
+      ) : (
+        rowContent
+      )}
+    </li>
+  )
+}
+
 function BreakdownColumn({
   title,
   emptyText,
@@ -87,7 +182,6 @@ function BreakdownColumn({
   className?: string
 }) {
   const visibleRows = useMemo(() => filterAndSortRows(rows, mode), [rows, mode])
-  const { getCount, getAmount } = MODE_CONFIG[mode]
 
   return (
     <div className={className}>
@@ -98,77 +192,17 @@ function BreakdownColumn({
         <p className="text-sm text-muted-foreground">{emptyText}</p>
       ) : (
         <ul className="space-y-1">
-          {visibleRows.map((row, idx) => {
-            const count = getCount(row)
-            const amount = getAmount(row)
-            const isNetInflow = mode === "combined" && amount < 0
-            const showSplit =
-              mode === "combined" &&
-              row.expense_minor > 0 &&
-              row.income_minor > 0
-            const href = getRowHref(row)
-            const accountType = accountTypesById?.[row.key]
-
-            const rowContent = (
-              <div className="flex items-start justify-between gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-muted/60">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="truncate font-medium">{row.label}</p>
-                    {accountType === "credit_card" ? (
-                      <Badge className="bg-credit text-credit-foreground">
-                        Credit
-                      </Badge>
-                    ) : accountType ? (
-                      <Badge className="bg-wallet text-wallet-foreground">
-                        Wallet
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {count} {count === 1 ? "transaction" : "transactions"}
-                    {showSplit && (
-                      <>
-                        {" · "}Expenses{" "}
-                        {formatMinorCurrency(row.expense_minor, currency)}
-                        {" · "}Income{" "}
-                        {formatMinorCurrency(row.income_minor, currency)}
-                      </>
-                    )}
-                  </p>
-                </div>
-                <div className="shrink-0 text-right">
-                  <span
-                    className={`font-medium tabular-nums ${
-                      isNetInflow ? "text-primary" : ""
-                    }`}
-                  >
-                    {formatMinorCurrency(amount, currency)}
-                  </span>
-                  {isNetInflow && (
-                    <span className="block text-xs text-muted-foreground">
-                      Net inflow
-                    </span>
-                  )}
-                </div>
-              </div>
-            )
-
-            return (
-              <li key={row.key}>
-                {idx > 0 && <Separator className="my-1" />}
-                {href ? (
-                  <Link
-                    href={href}
-                    className="block rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  >
-                    {rowContent}
-                  </Link>
-                ) : (
-                  rowContent
-                )}
-              </li>
-            )
-          })}
+          {visibleRows.map((row, idx) => (
+            <BreakdownRow
+              key={row.key}
+              row={row}
+              showSeparator={idx > 0}
+              mode={mode}
+              currency={currency}
+              href={getRowHref(row)}
+              accountType={accountTypesById?.[row.key]}
+            />
+          ))}
         </ul>
       )}
     </div>

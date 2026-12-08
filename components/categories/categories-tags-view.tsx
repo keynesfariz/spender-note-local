@@ -45,6 +45,182 @@ type TaxonomyOperation =
   | { kind: "delete-category"; item: CategorySummary }
   | { kind: "delete-tag"; item: TagSummary }
 
+function TaxonomyListSkeleton({ count }: { count: number }) {
+  return (
+    <div className="space-y-2 p-6">
+      {Array.from({ length: count }).map((_, idx) => (
+        <Skeleton key={idx} className="h-12 w-full" />
+      ))}
+    </div>
+  )
+}
+
+function TaxonomyListError({
+  error,
+  fallback,
+}: {
+  error: unknown
+  fallback: string
+}) {
+  return (
+    <div className="p-6">
+      <Alert variant="destructive">
+        <AlertDescription>{getErrorMessage(error, fallback)}</AlertDescription>
+      </Alert>
+    </div>
+  )
+}
+
+function TaxonomyOperationDialog({
+  operation,
+  categories,
+  newCategoryButton,
+  newTagButton,
+}: {
+  operation: (TaxonomyOperation & { key: number }) | null
+  categories: CategorySummary[]
+  newCategoryButton: React.RefObject<HTMLButtonElement | null>
+  newTagButton: React.RefObject<HTMLButtonElement | null>
+}) {
+  if (!operation) return null
+
+  switch (operation.kind) {
+    case "edit-category":
+      return (
+        <CategoryEditor
+          key={operation.key}
+          category={operation.item}
+          trigger={operation.trigger}
+          fallback={newCategoryButton}
+        />
+      )
+    case "edit-tag":
+      return (
+        <TagEditor
+          key={operation.key}
+          tag={operation.item}
+          trigger={operation.trigger}
+          fallback={newTagButton}
+        />
+      )
+    case "delete-category":
+      return (
+        <DeleteCategoryDialog
+          key={operation.key}
+          category={operation.item}
+          categories={categories}
+        />
+      )
+    case "delete-tag":
+      return <DeleteTagDialog key={operation.key} tag={operation.item} />
+  }
+}
+
+function CategoriesTabCard({
+  isLoading,
+  isError,
+  error,
+  categories,
+  onEdit,
+  onDelete,
+}: {
+  isLoading: boolean
+  isError: boolean
+  error: unknown
+  categories: CategorySummary[]
+  onEdit: (item: CategorySummary | null, trigger: HTMLButtonElement) => void
+  onDelete: (item: CategorySummary) => void
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Categories</CardTitle>
+        <CardDescription>
+          Each transaction belongs to one category. Deleting a category
+          reassigns its transactions to a replacement category.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="p-0">
+        {isLoading ? (
+          <TaxonomyListSkeleton count={5} />
+        ) : isError ? (
+          <TaxonomyListError
+            error={error}
+            fallback="Unable to load categories."
+          />
+        ) : categories.length === 0 ? (
+          <div className="p-6 text-sm text-muted-foreground">
+            No categories found.
+          </div>
+        ) : (
+          <CategoryRows
+            items={categories}
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function TagsTabCard({
+  isLoading,
+  isError,
+  error,
+  tags,
+  onCreateTag,
+  onEdit,
+  onDelete,
+}: {
+  isLoading: boolean
+  isError: boolean
+  error: unknown
+  tags: TagSummary[]
+  onCreateTag: (event: MouseEvent<HTMLButtonElement>) => void
+  onEdit: (item: TagSummary | null, trigger: HTMLButtonElement) => void
+  onDelete: (item: TagSummary) => void
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Tags</CardTitle>
+        <CardDescription>
+          Tags are manual labels you can attach across multiple transactions for
+          flexible tracking.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="p-0">
+        {isLoading ? (
+          <TaxonomyListSkeleton count={4} />
+        ) : isError ? (
+          <TaxonomyListError error={error} fallback="Unable to load tags." />
+        ) : tags.length === 0 ? (
+          <div className="border-t border-border px-6 py-10 text-center">
+            <p className="text-sm font-medium text-foreground">No tags yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Create a tag here or add one inline while creating or editing a
+              transaction.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              className="mt-4"
+              aria-haspopup="dialog"
+              onClick={onCreateTag}
+            >
+              <PlusIcon className="mr-1.5 size-4" />
+              New tag
+            </Button>
+          </div>
+        ) : (
+          <TagRows items={tags} onEdit={onEdit} onDelete={onDelete} />
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function CategoriesTagsView() {
   const [tab, setTab] = useQueryState(
     "tab",
@@ -86,35 +262,28 @@ export function CategoriesTagsView() {
   const openCreateTag = (event: MouseEvent<HTMLButtonElement>) =>
     openTagForm(null, event.currentTarget)
 
+  const isCategoriesTab = tab === "categories"
+
   return (
     <PageLayout
       title="Categories & Tags"
       subtitle="Manage transaction categories used by AI classification and manual
             tags for custom filtering."
       actions={
-        tab === "categories" ? (
-          <Button
-            ref={newCategoryButton}
-            type="button"
-            size="sm"
-            aria-haspopup="dialog"
-            onClick={(event) => openCategoryForm(null, event.currentTarget)}
-          >
-            <PlusIcon className="mr-1.5 size-4" />
-            New category
-          </Button>
-        ) : (
-          <Button
-            ref={newTagButton}
-            type="button"
-            size="sm"
-            aria-haspopup="dialog"
-            onClick={openCreateTag}
-          >
-            <PlusIcon className="mr-1.5 size-4" />
-            New tag
-          </Button>
-        )
+        <Button
+          ref={isCategoriesTab ? newCategoryButton : newTagButton}
+          type="button"
+          size="sm"
+          aria-haspopup="dialog"
+          onClick={
+            isCategoriesTab
+              ? (event) => openCategoryForm(null, event.currentTarget)
+              : openCreateTag
+          }
+        >
+          <PlusIcon className="mr-1.5 size-4" />
+          {isCategoriesTab ? "New category" : "New tag"}
+        </Button>
       }
     >
       <Tabs
@@ -145,128 +314,34 @@ export function CategoriesTagsView() {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="categories">
-          <Card>
-            <CardHeader>
-              <CardTitle>Categories</CardTitle>
-              <CardDescription>
-                Each transaction belongs to one category. Deleting a category
-                reassigns its transactions to a replacement category.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-0">
-              {catQuery.isLoading ? (
-                <div className="space-y-2 p-6">
-                  {Array.from({ length: 5 }).map((_, idx) => (
-                    <Skeleton key={idx} className="h-12 w-full" />
-                  ))}
-                </div>
-              ) : catQuery.isError ? (
-                <div className="p-6">
-                  <Alert variant="destructive">
-                    <AlertDescription>
-                      {getErrorMessage(
-                        catQuery.error,
-                        "Unable to load categories."
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : categories.length === 0 ? (
-                <div className="p-6 text-sm text-muted-foreground">
-                  No categories found.
-                </div>
-              ) : (
-                <CategoryRows
-                  items={categories}
-                  onEdit={openCategoryForm}
-                  onDelete={openDeleteCategory}
-                />
-              )}
-            </CardContent>
-          </Card>
+          <CategoriesTabCard
+            isLoading={catQuery.isLoading}
+            isError={catQuery.isError}
+            error={catQuery.error}
+            categories={categories}
+            onEdit={openCategoryForm}
+            onDelete={openDeleteCategory}
+          />
         </TabsContent>
         <TabsContent value="tags">
-          <Card>
-            <CardHeader>
-              <CardTitle>Tags</CardTitle>
-              <CardDescription>
-                Tags are manual labels you can attach across multiple
-                transactions for flexible tracking.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-0">
-              {tagQuery.isLoading ? (
-                <div className="space-y-2 p-6">
-                  {Array.from({ length: 4 }).map((_, idx) => (
-                    <Skeleton key={idx} className="h-12 w-full" />
-                  ))}
-                </div>
-              ) : tagQuery.isError ? (
-                <div className="p-6">
-                  <Alert variant="destructive">
-                    <AlertDescription>
-                      {getErrorMessage(tagQuery.error, "Unable to load tags.")}
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : tags.length === 0 ? (
-                <div className="border-t border-border px-6 py-10 text-center">
-                  <p className="text-sm font-medium text-foreground">
-                    No tags yet
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Create a tag here or add one inline while creating or
-                    editing a transaction.
-                  </p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="mt-4"
-                    aria-haspopup="dialog"
-                    onClick={openCreateTag}
-                  >
-                    <PlusIcon className="mr-1.5 size-4" />
-                    New tag
-                  </Button>
-                </div>
-              ) : (
-                <TagRows
-                  items={tags}
-                  onEdit={openTagForm}
-                  onDelete={openDeleteTag}
-                />
-              )}
-            </CardContent>
-          </Card>
+          <TagsTabCard
+            isLoading={tagQuery.isLoading}
+            isError={tagQuery.isError}
+            error={tagQuery.error}
+            tags={tags}
+            onCreateTag={openCreateTag}
+            onEdit={openTagForm}
+            onDelete={openDeleteTag}
+          />
         </TabsContent>
       </Tabs>
 
-      {operation?.kind === "edit-category" && (
-        <CategoryEditor
-          key={operation.key}
-          category={operation.item}
-          trigger={operation.trigger}
-          fallback={newCategoryButton}
-        />
-      )}
-      {operation?.kind === "edit-tag" && (
-        <TagEditor
-          key={operation.key}
-          tag={operation.item}
-          trigger={operation.trigger}
-          fallback={newTagButton}
-        />
-      )}
-      {operation?.kind === "delete-category" && (
-        <DeleteCategoryDialog
-          key={operation.key}
-          category={operation.item}
-          categories={categories}
-        />
-      )}
-      {operation?.kind === "delete-tag" && (
-        <DeleteTagDialog key={operation.key} tag={operation.item} />
-      )}
+      <TaxonomyOperationDialog
+        operation={operation}
+        categories={categories}
+        newCategoryButton={newCategoryButton}
+        newTagButton={newTagButton}
+      />
     </PageLayout>
   )
 }

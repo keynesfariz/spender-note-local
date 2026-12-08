@@ -27,6 +27,82 @@ import {
 } from "./transfer-draft"
 import { TransferFields } from "./transfer-fields"
 
+function getTransferDialogTitle(targets: TransferTarget[]): string {
+  const single = targets.length === 1 ? targets[0] : null
+  if (!single) return "Mark as transfer"
+  if (single.cardPayment) return "Mark as card payment"
+  if (single.transaction?.kind === "transfer") return "Edit transfer"
+  return single.transaction ? "Mark as transfer" : "Transfer"
+}
+
+async function resolveTransferEmailIds(
+  target: TransferTarget,
+  queryClient: ReturnType<typeof useQueryClient>,
+  cache: Map<string, string[]>
+): Promise<string[] | undefined> {
+  if (target.skippedEmailId) return [target.skippedEmailId]
+  if (target.emailIds) return target.emailIds
+
+  const tx = target.transaction
+  if (!tx || tx.kind === "transfer") return undefined
+
+  const cached = cache.get(tx.id)
+  if (cached) return cached
+
+  const detail = await queryClient.fetchQuery(transactionInspectorQuery(tx.id))
+  const emailIds = detail.sources.map((source) => source.email_id)
+  cache.set(tx.id, emailIds)
+  return emailIds
+}
+
+function TransferFormBody({
+  accountsPending,
+  accountsData,
+  errorMessage,
+  drafts,
+  targets,
+  timezone,
+  isPending,
+  updateDraft,
+}: {
+  accountsPending: boolean
+  accountsData: ReturnType<typeof useQuery<Awaited<ReturnType<NonNullable<ReturnType<typeof accountsQuery>["queryFn"]>>>>>["data"]
+  errorMessage: string | undefined
+  drafts: Draft[]
+  targets: TransferTarget[]
+  timezone?: string | null
+  isPending: boolean
+  updateDraft: (index: number, patch: Partial<Draft>) => void
+}) {
+  return (
+    <>
+      {accountsPending && (
+        <p role="status" className="text-sm">
+          Loading accounts…
+        </p>
+      )}
+      {errorMessage && (
+        <Alert variant="destructive">
+          <AlertDescription>{errorMessage}</AlertDescription>
+        </Alert>
+      )}
+      {accountsData &&
+        drafts.map((draft, index) => (
+          <TransferFields
+            key={draft.requestId}
+            draft={draft}
+            target={targets[index]}
+            accounts={accountsData}
+            timezone={timezone}
+            disabled={isPending}
+            index={index}
+            updateDraft={updateDraft}
+          />
+        ))}
+    </>
+  )
+}
+
 export function TransferFormDialog({
   targets,
   timezone,
@@ -60,25 +136,14 @@ export function TransferFormDialog({
     mutationFn: async () => {
       const items = await Promise.all(
         targets.map(async (target, index): Promise<TransferMutationItem> => {
-          const draft = drafts[index]
-          const tx = target.transaction
-          const editing = tx?.kind === "transfer"
-          let emailIds = target.skippedEmailId
-            ? [target.skippedEmailId]
-            : target.emailIds
-          if (tx && !editing && !emailIds) {
-            emailIds = evidenceIds.current.get(tx.id)
-            if (!emailIds) {
-              const detail = await queryClient.fetchQuery(
-                transactionInspectorQuery(tx.id)
-              )
-              emailIds = detail.sources.map((source) => source.email_id)
-              evidenceIds.current.set(tx.id, emailIds)
-            }
-          }
+          const emailIds = await resolveTransferEmailIds(
+            target,
+            queryClient,
+            evidenceIds.current
+          )
           return buildTransferItem(
             target,
-            draft,
+            drafts[index],
             accounts.data,
             emailIds,
             timezone
@@ -99,66 +164,44 @@ export function TransferFormDialog({
     if (!mutation.isPending) mutation.mutate()
   }
 
-  const single = targets.length === 1 ? targets[0] : null
-  const title = single?.cardPayment
-    ? "Mark as card payment"
-    : single?.transaction?.kind === "transfer"
-      ? "Edit transfer"
-      : single && !single.transaction
-        ? "Transfer"
-        : "Mark as transfer"
+  function handleOpenChange(nextOpen: boolean) {
+    if (mutation.isPending) return
+    if (nextOpen && trigger) {
+      saved.current = false
+      evidenceIds.current.clear()
+      setDrafts(targets.map((target) => initialDraft(target, timezone)))
+      mutation.reset()
+    }
+    setOpen(nextOpen)
+  }
 
   return (
     <CreateFormDrawer
       open={open}
       trigger={trigger}
-      onOpenChange={(nextOpen) => {
-        if (mutation.isPending) return
-        if (nextOpen && trigger) {
-          saved.current = false
-          evidenceIds.current.clear()
-          setDrafts(targets.map((target) => initialDraft(target, timezone)))
-          mutation.reset()
-        }
-        setOpen(nextOpen)
-      }}
+      onOpenChange={handleOpenChange}
       onOpenChangeComplete={(nextOpen) => {
         if (nextOpen) return
         if (saved.current) onSuccess?.()
         onClose?.()
       }}
       formId={formId}
-      title={title}
+      title={getTransferDialogTitle(targets)}
       description={`Account balances reflect each transfer. Transfers stay out of net spending. Times use ${timezone || "UTC"}.`}
       onSubmit={submit}
       submitLabel={mutation.isPending ? "Saving…" : "Confirm"}
       submitDisabled={mutation.isPending || !accounts.data}
     >
-      {accounts.isPending && (
-        <p role="status" className="text-sm">
-          Loading accounts…
-        </p>
-      )}
-      {(mutation.isError || accounts.isError) && (
-        <Alert variant="destructive">
-          <AlertDescription>
-            {mutation.error?.message ?? accounts.error?.message}
-          </AlertDescription>
-        </Alert>
-      )}
-      {accounts.data &&
-        drafts.map((draft, index) => (
-          <TransferFields
-            key={draft.requestId}
-            draft={draft}
-            target={targets[index]}
-            accounts={accounts.data}
-            timezone={timezone}
-            disabled={mutation.isPending}
-            index={index}
-            updateDraft={updateDraft}
-          />
-        ))}
+      <TransferFormBody
+        accountsPending={accounts.isPending}
+        accountsData={accounts.data}
+        errorMessage={mutation.error?.message ?? accounts.error?.message}
+        drafts={drafts}
+        targets={targets}
+        timezone={timezone}
+        isPending={mutation.isPending}
+        updateDraft={updateDraft}
+      />
     </CreateFormDrawer>
   )
 }

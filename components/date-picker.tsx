@@ -43,6 +43,104 @@ const calendarLoading = (
   </div>
 )
 
+function formatDateDisplayValue(
+  value: string,
+  placeholder: string,
+  timeValue?: string
+): string {
+  if (!value) return placeholder
+  return [formatDateString(value), timeValue].filter(Boolean).join(" · ")
+}
+
+function DatePickerTimeField({
+  time,
+}: {
+  time: { value: string; onChange: (next: string) => void; step?: number }
+}) {
+  const timeId = useId()
+  return (
+    <Field className="border-t p-3">
+      <FieldLabel htmlFor={timeId}>Time</FieldLabel>
+      <Input
+        id={timeId}
+        type="time"
+        step={time.step}
+        required
+        value={time.value}
+        onChange={(event) => time.onChange(event.target.value)}
+      />
+    </Field>
+  )
+}
+
+function ClearDateButton({
+  visible,
+  onClear,
+}: {
+  visible: boolean
+  onClear: () => void
+}) {
+  if (!visible) return null
+  return (
+    <IconTooltip label="Clear date">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Clear date"
+        className="shrink-0"
+        onClick={onClear}
+      >
+        <XIcon className="size-3.5" />
+      </Button>
+    </IconTooltip>
+  )
+}
+
+function DatePickerPopoverContent({
+  keyboardOpen,
+  selected,
+  ariaLabel,
+  time,
+  onSelectDay,
+}: {
+  keyboardOpen: boolean
+  selected: Date | undefined
+  ariaLabel?: string
+  time?: { value: string; onChange: (next: string) => void; step?: number }
+  onSelectDay: (day: Date | undefined) => void
+}) {
+  return (
+    <PopoverContent
+      className={cn(
+        "w-auto p-0",
+        time && "max-h-(--available-height) gap-0 overflow-y-auto"
+      )}
+      align="start"
+      aria-label={time ? ariaLabel : undefined}
+    >
+      <Suspense fallback={calendarLoading}>
+        <Calendar
+          autoFocus={keyboardOpen}
+          mode="single"
+          selected={selected}
+          defaultMonth={selected}
+          onSelect={onSelectDay}
+        />
+      </Suspense>
+      {time && <DatePickerTimeField time={time} />}
+    </PopoverContent>
+  )
+}
+
+function getDateTriggerAriaLabel(
+  ariaLabel: string | undefined,
+  displayValue: string,
+  hasTime: boolean
+): string | undefined {
+  return hasTime && ariaLabel ? `${ariaLabel}, ${displayValue}` : ariaLabel
+}
+
 export function DatePicker({
   value,
   onChange,
@@ -66,13 +164,22 @@ export function DatePicker({
 }) {
   const [open, setOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
-  const timeId = useId()
   const selected = value ? isoDateStringToDate(value) : undefined
-  const displayValue = value
-    ? [formatDateString(value), time?.value].filter(Boolean).join(" · ")
-    : placeholder
+  const displayValue = formatDateDisplayValue(value, placeholder, time?.value)
 
   if (disabled && open) setOpen(false)
+
+  function handleSelectDay(day: Date | undefined) {
+    if (!day) {
+      if (clearable) {
+        onChange("")
+        setOpen(false)
+      }
+      return
+    }
+    onChange(dateToIsoDateString(day))
+    if (!time) setOpen(false)
+  }
 
   return (
     <div className={cn("flex items-center gap-1", className)}>
@@ -92,9 +199,11 @@ export function DatePicker({
               type="button"
               variant="outline"
               disabled={disabled}
-              aria-label={
-                time && ariaLabel ? `${ariaLabel}, ${displayValue}` : ariaLabel
-              }
+              aria-label={getDateTriggerAriaLabel(
+                ariaLabel,
+                displayValue,
+                Boolean(time)
+              )}
               className={cn(
                 "min-w-0 flex-1 justify-start text-left font-normal",
                 !value && "text-muted-foreground"
@@ -105,63 +214,19 @@ export function DatePicker({
           <CalendarIcon className="mr-2 size-4 shrink-0" />
           <span className="truncate">{displayValue}</span>
         </PopoverTrigger>
-        <PopoverContent
-          className={cn(
-            "w-auto p-0",
-            time && "max-h-(--available-height) gap-0 overflow-y-auto"
-          )}
-          align="start"
-          aria-label={time ? ariaLabel : undefined}
-        >
-          <Suspense fallback={calendarLoading}>
-            <Calendar
-              autoFocus={keyboardOpen}
-              mode="single"
-              selected={selected}
-              defaultMonth={selected}
-              onSelect={(day) => {
-                if (!day) {
-                  if (clearable) {
-                    onChange("")
-                    setOpen(false)
-                  }
-                  return
-                }
-                onChange(dateToIsoDateString(day))
-                if (!time) setOpen(false)
-              }}
-            />
-          </Suspense>
-          {time && (
-            <Field className="border-t p-3">
-              <FieldLabel htmlFor={timeId}>Time</FieldLabel>
-              <Input
-                id={timeId}
-                type="time"
-                step={time.step}
-                required
-                value={time.value}
-                onChange={(event) => time.onChange(event.target.value)}
-              />
-            </Field>
-          )}
-        </PopoverContent>
+        <DatePickerPopoverContent
+          keyboardOpen={keyboardOpen}
+          selected={selected}
+          ariaLabel={ariaLabel}
+          time={time}
+          onSelectDay={handleSelectDay}
+        />
       </Popover>
 
-      {clearable && value && !disabled && (
-        <IconTooltip label="Clear date">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Clear date"
-            className="shrink-0"
-            onClick={() => onChange("")}
-          >
-            <XIcon className="size-3.5" />
-          </Button>
-        </IconTooltip>
-      )}
+      <ClearDateButton
+        visible={clearable && Boolean(value) && !disabled}
+        onClear={() => onChange("")}
+      />
     </div>
   )
 }

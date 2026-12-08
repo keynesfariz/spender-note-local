@@ -13,6 +13,7 @@ import {
   syncStatusQuery,
 } from "@/lib/api/sync"
 import type { SyncStatusView } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 
 function formatPhase(phase: string): string {
   switch (phase) {
@@ -239,7 +240,7 @@ function useSyncActionMutation(
       void queryClient.invalidateQueries({ queryKey: ["sync-status"] })
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : fallbackError)
+      setActionError(getErrorMessage(err, fallbackError))
     },
   })
 }

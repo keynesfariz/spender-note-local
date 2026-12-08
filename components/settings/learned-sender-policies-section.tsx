@@ -32,10 +32,7 @@ import {
   updateTriagePolicyApi,
 } from "@/lib/api/triage"
 import { type SenderTriagePolicyView } from "@/lib/api/types.generated"
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback
-}
+import { getErrorMessage } from "@/lib/errors"
 
 function getPolicyMetadata(policy: SenderTriagePolicyView) {
   const isIgnore = policy.action === "ignore"

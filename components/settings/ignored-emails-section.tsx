@@ -32,6 +32,7 @@ import {
   type IgnoredEmailItem,
   type SavedSettingsView,
 } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 import { formatMinorCurrency, formatUtcInTimezone } from "@/lib/format"
 import { IgnoredEmailBodyPreview } from "./ignored-email-body"
 
@@ -230,9 +231,7 @@ function IgnoredEmailsList({
     return (
       <Alert variant="destructive">
         <AlertDescription>
-          {error instanceof Error
-            ? error.message
-            : "Failed to load ignored emails."}
+          {getErrorMessage(error, "Failed to load ignored emails.")}
         </AlertDescription>
       </Alert>
     )
@@ -282,13 +281,6 @@ function IgnoredEmailsList({
   )
 }
 
-function getPromoteErrorMessage(isError: boolean, error: unknown): string | null {
-  if (!isError) return null
-  return error instanceof Error
-    ? error.message
-    : "Failed to promote ignored email."
-}
-
 export function IgnoredEmailsSection({
   settings,
 }: {
@@ -331,10 +323,12 @@ export function IgnoredEmailsSection({
     },
   })
 
-  const promoteError = getPromoteErrorMessage(
-    promoteIgnoredMutation.isError,
-    promoteIgnoredMutation.error
-  )
+  const promoteError = promoteIgnoredMutation.isError
+    ? getErrorMessage(
+        promoteIgnoredMutation.error,
+        "Failed to promote ignored email."
+      )
+    : null
 
   return (
     <Card>

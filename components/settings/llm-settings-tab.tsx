@@ -140,44 +140,47 @@ export function LlmSettingsTab({
       </CardHeader>
       <CardContent className="space-y-4">
         <LlmServerForm
-          baseUrl={baseUrl}
-          llmModel={llmModel}
-          timeoutMs={timeoutMs}
-          probe={probe}
-          modelItems={modelItems}
-          customModelMode={draft.customModelMode}
-          isSaving={llmMutation.isPending}
-          isTesting={testModelMutation.isPending}
-          isSyncRunning={syncQueue.isRunning}
-          onBaseUrlChange={(value) =>
-            setDraft((prev) => ({ ...prev, baseUrl: value }))
-          }
-          onToggleCustomMode={() =>
-            setDraft((prev) => ({
-              ...prev,
-              customModelMode: !prev.customModelMode,
-            }))
-          }
-          onModelChange={(model) => setDraft((prev) => ({ ...prev, model }))}
-          onTimeoutChange={(value) =>
-            setDraft((prev) => ({ ...prev, timeoutMs: value }))
-          }
-          onSubmit={(e) => {
-            e.preventDefault()
-            setFeedback((prev) => ({ ...prev, llmMessage: null }))
-            llmMutation.mutate({
-              llm_base_url: baseUrl,
-              llm_model: llmModel.trim() || null,
-              llm_timeout_ms: timeoutMs || 60000,
-            })
+          values={{
+            baseUrl,
+            llmModel,
+            timeoutMs,
+            probe,
+            modelItems,
+            customModelMode: draft.customModelMode,
           }}
-          onTestConnection={() => {
-            setFeedback((prev) => ({ ...prev, modelTestResult: null }))
-            testModelMutation.mutate({
-              llm_base_url: baseUrl,
-              llm_model: llmModel.trim(),
-              llm_timeout_ms: timeoutMs || 60000,
-            })
+          status={{
+            isSaving: llmMutation.isPending,
+            isTesting: testModelMutation.isPending,
+            isSyncRunning: syncQueue.isRunning,
+          }}
+          handlers={{
+            onBaseUrlChange: (value) =>
+              setDraft((prev) => ({ ...prev, baseUrl: value })),
+            onToggleCustomMode: () =>
+              setDraft((prev) => ({
+                ...prev,
+                customModelMode: !prev.customModelMode,
+              })),
+            onModelChange: (model) => setDraft((prev) => ({ ...prev, model })),
+            onTimeoutChange: (value) =>
+              setDraft((prev) => ({ ...prev, timeoutMs: value })),
+            onSubmit: (e) => {
+              e.preventDefault()
+              setFeedback((prev) => ({ ...prev, llmMessage: null }))
+              llmMutation.mutate({
+                llm_base_url: baseUrl,
+                llm_model: llmModel.trim() || null,
+                llm_timeout_ms: timeoutMs || 60000,
+              })
+            },
+            onTestConnection: () => {
+              setFeedback((prev) => ({ ...prev, modelTestResult: null }))
+              testModelMutation.mutate({
+                llm_base_url: baseUrl,
+                llm_model: llmModel.trim(),
+                llm_timeout_ms: timeoutMs || 60000,
+              })
+            },
           }}
         />
 

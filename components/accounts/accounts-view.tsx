@@ -191,14 +191,16 @@ export function AccountsView() {
         onRetry={() => void accounts.refetch()}
         sortedAccounts={sortedAccounts}
         hasCurrency={hasCurrency}
-        timezone={timezone}
-        confirmingAccountId={confirmingAccountId}
         onCreateAccount={dialogs.openCreateAccount}
-        onConfirm={confirmMutation.mutate}
-        onEdit={dialogs.openEditAccount}
-        onReconcile={dialogs.setReconcilingAccount}
-        onMerge={dialogs.setMergingAccount}
-        onDelete={dialogs.setDeletingAccount}
+        gridProps={{
+          timezone,
+          confirmingAccountId,
+          onConfirm: confirmMutation.mutate,
+          onEdit: dialogs.openEditAccount,
+          onReconcile: dialogs.setReconcilingAccount,
+          onMerge: dialogs.setMergingAccount,
+          onDelete: dialogs.setDeletingAccount,
+        }}
       />
 
       <AccountsDialogs

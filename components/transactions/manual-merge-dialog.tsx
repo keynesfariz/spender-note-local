@@ -37,6 +37,7 @@ import {
   type AccountOption,
   type TransactionListItem,
 } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 import { buildCombinePayload } from "@/lib/transaction-draft"
 
 export type { ManualMergeMode }
@@ -61,11 +62,7 @@ function useManualMergeMutations({
     mutationFn: duplicateMergeTransactionsApi,
     onSuccess: handleMutationSuccess,
     onError: (err) => {
-      onError(
-        err instanceof Error
-          ? err.message
-          : "Failed to merge duplicate transactions."
-      )
+      onError(getErrorMessage(err, "Failed to merge duplicate transactions."))
     },
   })
 
@@ -73,9 +70,7 @@ function useManualMergeMutations({
     mutationFn: combineTransactionsApi,
     onSuccess: handleMutationSuccess,
     onError: (err) => {
-      onError(
-        err instanceof Error ? err.message : "Failed to combine transactions."
-      )
+      onError(getErrorMessage(err, "Failed to combine transactions."))
     },
   })
 
@@ -237,7 +232,7 @@ export function ManualMergeDialog({
         onCombine: (payload) => combineMutation.mutate(payload),
       })
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Invalid input.")
+      setFormError(getErrorMessage(err, "Invalid input."))
     }
   }
 

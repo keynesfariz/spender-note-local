@@ -28,6 +28,7 @@ import {
 import { triageSkippedTransactionsQuery } from "@/lib/api/triage"
 import type { AccountOption } from "@/lib/api/types.generated"
 import { buildCategoryIconMap } from "@/lib/categories"
+import { getErrorMessage } from "@/lib/errors"
 import {
   buildLedgerParams,
   clampPage,
@@ -43,13 +44,13 @@ import {
   buildTagFilterItems,
 } from "@/lib/transaction-list"
 
-export function getErrorMessage(
+export function getQueryErrorMessage(
   isError: boolean,
   error: unknown,
   fallback: string
 ): string | null {
   if (!isError) return null
-  return error instanceof Error ? error.message : fallback
+  return getErrorMessage(error, fallback)
 }
 
 export function hasActiveTransactionFilters(filters: {

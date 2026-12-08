@@ -18,6 +18,7 @@ import {
   dismissPendingQueueApi,
   retryFailedExtractionsApi,
 } from "@/lib/api/sync"
+import { getErrorMessage } from "@/lib/errors"
 import {
   DEFAULT_LLM_BASE_URL,
   type LlmProbeResult,
@@ -112,38 +113,49 @@ function LlmModelField({
 }
 
 export function LlmServerForm({
-  baseUrl,
-  llmModel,
-  timeoutMs,
-  probe,
-  modelItems,
-  customModelMode,
-  isSaving,
-  isTesting,
-  isSyncRunning,
-  onBaseUrlChange,
-  onToggleCustomMode,
-  onModelChange,
-  onTimeoutChange,
-  onSubmit,
-  onTestConnection,
+  values,
+  status,
+  handlers,
 }: {
-  baseUrl: string
-  llmModel: string
-  timeoutMs: number
-  probe: LlmProbeResult
-  modelItems: readonly SelectOption[]
-  customModelMode: boolean
-  isSaving: boolean
-  isTesting: boolean
-  isSyncRunning: boolean
-  onBaseUrlChange: (value: string) => void
-  onToggleCustomMode: () => void
-  onModelChange: (value: string) => void
-  onTimeoutChange: (value: number) => void
-  onSubmit: (e: SubmitEvent<HTMLFormElement>) => void
-  onTestConnection: () => void
+  values: {
+    baseUrl: string
+    llmModel: string
+    timeoutMs: number
+    probe: LlmProbeResult
+    modelItems: readonly SelectOption[]
+    customModelMode: boolean
+  }
+  status: {
+    isSaving: boolean
+    isTesting: boolean
+    isSyncRunning: boolean
+  }
+  handlers: {
+    onBaseUrlChange: (value: string) => void
+    onToggleCustomMode: () => void
+    onModelChange: (value: string) => void
+    onTimeoutChange: (value: number) => void
+    onSubmit: (e: SubmitEvent<HTMLFormElement>) => void
+    onTestConnection: () => void
+  }
 }) {
+  const {
+    baseUrl,
+    llmModel,
+    timeoutMs,
+    probe,
+    modelItems,
+    customModelMode,
+  } = values
+  const { isSaving, isTesting, isSyncRunning } = status
+  const {
+    onBaseUrlChange,
+    onToggleCustomMode,
+    onModelChange,
+    onTimeoutChange,
+    onSubmit,
+    onTestConnection,
+  } = handlers
   return (
     <form className="grid gap-4 sm:grid-cols-3" onSubmit={onSubmit}>
       <Field className="sm:col-span-3">
@@ -218,7 +230,7 @@ export function LlmExtractionQueueSection({
   }
 
   const handleQueueError = (err: unknown, fallback: string) => {
-    setQueueMessage(err instanceof Error ? err.message : fallback)
+    setQueueMessage(getErrorMessage(err, fallback))
   }
 
   const retryMutation = useMutation({

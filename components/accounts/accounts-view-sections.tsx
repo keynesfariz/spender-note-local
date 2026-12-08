@@ -208,14 +208,8 @@ export function AccountsContent({
   onRetry,
   sortedAccounts,
   hasCurrency,
-  timezone,
-  confirmingAccountId,
   onCreateAccount,
-  onConfirm,
-  onEdit,
-  onReconcile,
-  onMerge,
-  onDelete,
+  gridProps,
 }: {
   isPending: boolean
   isError: boolean
@@ -223,14 +217,8 @@ export function AccountsContent({
   onRetry: () => void
   sortedAccounts: AccountSummary[]
   hasCurrency: boolean
-  timezone: string | null | undefined
-  confirmingAccountId: string | null
   onCreateAccount: (trigger: HTMLButtonElement | null) => void
-  onConfirm: (id: string) => void
-  onEdit: (account: AccountSummary, trigger: HTMLButtonElement | null) => void
-  onReconcile: (account: AccountSummary) => void
-  onMerge: (account: AccountSummary) => void
-  onDelete: (account: AccountSummary) => void
+  gridProps: Omit<AccountCardGridProps, "accounts">
 }) {
   if (isPending) {
     return (
@@ -283,16 +271,6 @@ export function AccountsContent({
         </CardContent>
       </Card>
     )
-  }
-
-  const gridProps = {
-    timezone,
-    confirmingAccountId,
-    onConfirm,
-    onEdit,
-    onReconcile,
-    onMerge,
-    onDelete,
   }
 
   const provisionalAccounts = sortedAccounts.filter(

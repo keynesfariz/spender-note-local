@@ -11,7 +11,7 @@ import { TransactionLedgerDialogs } from "@/components/transactions/transaction-
 import { TransactionList } from "@/components/transactions/transaction-list"
 import { TransactionListFilters } from "@/components/transactions/transaction-list-filters"
 import {
-  getErrorMessage,
+  getQueryErrorMessage,
   hasActiveTransactionFilters,
   resolveLocaleState,
   useLedgerMutations,
@@ -305,7 +305,7 @@ function ConfiguredTransactionsView({
               accounts,
               timezone,
               isLoading: isLedgerLoading,
-              errorMessage: getErrorMessage(
+              errorMessage: getQueryErrorMessage(
                 txQuery.isError,
                 txQuery.error,
                 "Failed to load transactions."
@@ -380,14 +380,14 @@ function ConfiguredTransactionsView({
                 ),
               onMarkReviewed: markReviewedMutation.mutate,
               isMarkingReviewed: markReviewedMutation.isPending,
-              reviewErrorMessage: getErrorMessage(
+              reviewErrorMessage: getQueryErrorMessage(
                 markReviewedMutation.isError,
                 markReviewedMutation.error,
                 "Failed to mark transactions reviewed."
               ),
               onDeleteSelected: (ids) => deleteTransactionsMutation.mutate(ids),
               isDeleting: deleteTransactionsMutation.isPending,
-              deleteErrorMessage: getErrorMessage(
+              deleteErrorMessage: getQueryErrorMessage(
                 deleteTransactionsMutation.isError,
                 deleteTransactionsMutation.error,
                 "Failed to delete transactions."

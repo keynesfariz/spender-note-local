@@ -6,7 +6,7 @@ import Link from "next/link"
 
 import { preloadAddTransactionDialog } from "@/components/transactions/transaction-ledger-dialogs"
 import {
-  getErrorMessage,
+  getQueryErrorMessage,
   type useSkippedTabQuery,
 } from "@/components/transactions/transactions-view-hooks"
 import type { TransferTarget } from "@/components/transfer/transfer-draft"
@@ -181,7 +181,7 @@ export function SkippedTabPanel({
         rows: skippedQuery.data?.items ?? [],
         timezone,
         isLoading: skippedQuery.isPending || skippedQuery.isPlaceholderData,
-        errorMessage: getErrorMessage(
+        errorMessage: getQueryErrorMessage(
           skippedQuery.isError,
           skippedQuery.error,
           "Failed to load skipped emails."

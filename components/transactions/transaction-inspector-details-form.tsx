@@ -47,67 +47,52 @@ function InspectorConvertCurrencyCheckbox({
 }
 
 function InspectorDetailsFooter({
-  canReclassify,
-  hasDraft,
-  saveDisabled,
-  isDeleting,
-  onDelete,
-  nonTransactionDialogOpen,
-  isMarkingNonTransaction,
-  onOpenTransferEditor,
-  onNonTransactionDialogOpenChange,
-  onMarkNonTransaction,
+  inspector,
+  reclassify,
   canAdvance,
-  reviewed,
-  onMarkReviewed,
-  saving,
 }: {
-  canReclassify: boolean
-  hasDraft: boolean
-  saveDisabled: boolean
-  isDeleting: boolean
-  onDelete: () => void
-  nonTransactionDialogOpen: boolean
-  isMarkingNonTransaction: boolean
-  onOpenTransferEditor: () => void
-  onNonTransactionDialogOpenChange: (open: boolean) => void
-  onMarkNonTransaction: () => void
+  inspector: ReturnType<typeof useTransactionInspector>
+  reclassify: {
+    canReclassify: boolean
+    nonTransactionDialogOpen: boolean
+    onOpenTransferEditor: () => void
+    onNonTransactionDialogOpenChange: (open: boolean) => void
+  }
   canAdvance: boolean
-  reviewed: boolean
-  onMarkReviewed: () => void
-  saving: boolean
 }) {
   return (
     <div className="space-y-2 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <InspectorDeleteButton
-            disabled={saveDisabled}
-            isDeleting={isDeleting}
-            onDelete={onDelete}
+            disabled={inspector.saveDisabled}
+            isDeleting={inspector.isDeleting}
+            onDelete={inspector.deleteTransaction}
           />
           <InspectorReclassifyActions
-            canReclassify={canReclassify}
-            hasDraft={hasDraft}
-            saveDisabled={saveDisabled}
-            nonTransactionDialogOpen={nonTransactionDialogOpen}
-            isMarkingNonTransaction={isMarkingNonTransaction}
-            onOpenTransferEditor={onOpenTransferEditor}
-            onNonTransactionDialogOpenChange={onNonTransactionDialogOpenChange}
-            onMarkNonTransaction={onMarkNonTransaction}
+            canReclassify={reclassify.canReclassify}
+            hasDraft={inspector.hasDraft}
+            saveDisabled={inspector.saveDisabled}
+            nonTransactionDialogOpen={reclassify.nonTransactionDialogOpen}
+            isMarkingNonTransaction={inspector.isMarkingNonTransaction}
+            onOpenTransferEditor={reclassify.onOpenTransferEditor}
+            onNonTransactionDialogOpenChange={
+              reclassify.onNonTransactionDialogOpenChange
+            }
+            onMarkNonTransaction={inspector.markNonTransaction}
           />
         </div>
 
         <InspectorReviewActions
           canAdvance={canAdvance}
-          reviewed={reviewed}
-          saveDisabled={saveDisabled}
-          onMarkReviewed={onMarkReviewed}
-          saving={saving}
+          reviewed={inspector.reviewed}
+          saveDisabled={inspector.saveDisabled}
+          onMarkReviewed={inspector.handleMarkReviewed}
+          saving={inspector.isUpdating}
         />
       </div>
 
-      {canReclassify && hasDraft && (
+      {reclassify.canReclassify && inspector.hasDraft && (
         <p className="text-xs text-muted-foreground">
           Save your edits before reclassifying this expense.
         </p>
@@ -148,12 +133,9 @@ export function InspectorDetailsForm({
   const {
     tx,
     isIncome,
-    reviewed,
     draft,
     accountId,
-    hasDraft,
     amountCurrency,
-    saveDisabled,
     editDraft,
     changeRemark,
     changeAccount,
@@ -162,12 +144,6 @@ export function InspectorDetailsForm({
     setTagCreatePending,
     formatAmount,
     handleSave,
-    handleMarkReviewed,
-    deleteTransaction,
-    isDeleting,
-    markNonTransaction,
-    isMarkingNonTransaction,
-    isUpdating,
   } = inspector
 
   return (
@@ -232,20 +208,14 @@ export function InspectorDetailsForm({
       />
 
       <InspectorDetailsFooter
-        canReclassify={canReclassify}
-        hasDraft={hasDraft}
-        saveDisabled={saveDisabled}
-        isDeleting={isDeleting}
-        onDelete={deleteTransaction}
-        nonTransactionDialogOpen={nonTransactionDialogOpen}
-        isMarkingNonTransaction={isMarkingNonTransaction}
-        onOpenTransferEditor={onOpenTransferEditor}
-        onNonTransactionDialogOpenChange={onNonTransactionDialogOpenChange}
-        onMarkNonTransaction={markNonTransaction}
+        inspector={inspector}
+        reclassify={{
+          canReclassify,
+          nonTransactionDialogOpen,
+          onOpenTransferEditor,
+          onNonTransactionDialogOpenChange,
+        }}
         canAdvance={review.next}
-        reviewed={reviewed}
-        onMarkReviewed={handleMarkReviewed}
-        saving={isUpdating}
       />
     </form>
   )

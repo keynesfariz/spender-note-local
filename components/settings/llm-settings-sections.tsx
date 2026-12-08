@@ -112,6 +112,44 @@ function LlmModelField({
   )
 }
 
+function LlmAssistantModelField({
+  assistantModel,
+  availableModels,
+  modelItems,
+  customModelMode,
+  onAssistantModelChange,
+}: {
+  assistantModel: string
+  availableModels: readonly string[]
+  modelItems: readonly SelectOption[]
+  customModelMode: boolean
+  onAssistantModelChange: (value: string) => void
+}) {
+  const showSelect = availableModels.length > 0 && !customModelMode
+  return (
+    <Field className="sm:col-span-2">
+      <FieldLabel>Assistant model (optional)</FieldLabel>
+      {showSelect ? (
+        <LlmModelSelect
+          llmModel={assistantModel}
+          modelItems={modelItems}
+          onModelChange={onAssistantModelChange}
+        />
+      ) : (
+        <Input
+          type="text"
+          placeholder="Leave empty to use the default model"
+          value={assistantModel}
+          onChange={(e) => onAssistantModelChange(e.target.value)}
+        />
+      )}
+      <FieldDescription>
+        Leave empty to use the default model for /assistant.
+      </FieldDescription>
+    </Field>
+  )
+}
+
 export function LlmServerForm({
   values,
   status,
@@ -151,8 +189,6 @@ export function LlmServerForm({
     customModelMode,
   } = values
   const { isSaving, isTesting, isSyncRunning } = status
-  const showAssistantServerSelect =
-    probe.availableModels.length > 0 && !customModelMode
   const {
     onBaseUrlChange,
     onToggleCustomMode,
@@ -188,26 +224,13 @@ export function LlmServerForm({
         onModelChange={onModelChange}
       />
 
-      <Field className="sm:col-span-2">
-        <FieldLabel>Assistant model (optional)</FieldLabel>
-        {showAssistantServerSelect ? (
-          <LlmModelSelect
-            llmModel={assistantModel}
-            modelItems={modelItems}
-            onModelChange={onAssistantModelChange}
-          />
-        ) : (
-          <Input
-            type="text"
-            placeholder="Leave empty to use the default model"
-            value={assistantModel}
-            onChange={(e) => onAssistantModelChange(e.target.value)}
-          />
-        )}
-        <FieldDescription>
-          Leave empty to use the default model for /assistant.
-        </FieldDescription>
-      </Field>
+      <LlmAssistantModelField
+        assistantModel={assistantModel}
+        availableModels={probe.availableModels}
+        modelItems={modelItems}
+        customModelMode={customModelMode}
+        onAssistantModelChange={onAssistantModelChange}
+      />
 
       <Field>
         <FieldLabel>Per-email timeout (ms)</FieldLabel>

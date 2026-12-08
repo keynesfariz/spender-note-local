@@ -1,3 +1,4 @@
+import type { UIMessage } from "@tanstack/ai-react"
 import {
   mutationOptions,
   queryOptions,
@@ -36,13 +37,6 @@ export type AssistantThread = {
   updatedAt: string
   messages?: AssistantMessage[]
 }
-
-type AssistantSSEEvent =
-  | { type: "tool_status"; data: { name?: string } }
-  | { type: "tool_artifact"; data: AssistantToolArtifact }
-  | { type: "token"; data: { delta?: string } }
-  | { type: "error"; data: { message?: string } }
-  | { type: "done"; data: { messageId: string; createdAt: string } }
 
 async function assistantFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -122,62 +116,20 @@ export const deleteAssistantThreadMutation = (
     },
   })
 
-// fallow-ignore-next-line complexity
-export async function parseAssistantSSE(
-  response: Response,
-  onEvent: (event: AssistantSSEEvent) => void,
-  signal?: AbortSignal
-) {
-  if (!response.ok) {
-    throw new Error(`Assistant request failed (${response.status})`)
-  }
-  if (!response.body) throw new Error("Assistant response has no stream")
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ""
-  try {
-    while (true) {
-      if (signal?.aborted) {
-        await reader.cancel()
-        return
-      }
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      let boundary = buffer.indexOf("\n\n")
-      while (boundary >= 0) {
-        if (signal?.aborted) {
-          await reader.cancel()
-          return
-        }
-        const frame = buffer.slice(0, boundary)
-        buffer = buffer.slice(boundary + 2)
-        for (const line of frame.split("\n")) {
-          if (!line.startsWith("data: ")) continue
-          const event = JSON.parse(line.slice(6)) as AssistantSSEEvent
-          onEvent(event)
-        }
-        boundary = buffer.indexOf("\n\n")
-      }
-    }
-  } finally {
-    reader.releaseLock()
-  }
+export function toTanStackUIMessages(
+  messages: AssistantMessage[]
+): UIMessage[] {
+  return messages.map((message) => ({
+    id: message.id,
+    role: message.role,
+    createdAt: message.createdAt ? new Date(message.createdAt) : undefined,
+    parts: [{ type: "text", content: message.content }],
+  }))
 }
 
-export function sendAssistantMessage(
-  threadId: string,
-  prompt: string,
-  rerunMessageId?: string,
-  signal?: AbortSignal
-) {
-  return fetch(
-    `/api/assistant/threads/${encodeURIComponent(threadId)}/messages`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, rerunMessageId }),
-      signal,
-    }
-  )
+export function extractUIMessageText(message: UIMessage): string {
+  return message.parts
+    .filter((part) => part.type === "text")
+    .map((part) => ("content" in part ? part.content : ""))
+    .join("")
 }

@@ -120,11 +120,33 @@ func AppendAssistantMessage(gdb *gorm.DB, threadID, role, content, artifactsJSON
 		if err := tx.Create(&message).Error; err != nil {
 			return err
 		}
-		return tx.Model(&db.AssistantThread{}).Where("id = ?", threadID).Update("updated_at", now).Error
+		updates := map[string]any{"updated_at": now}
+		if role == "user" && thread.Title == "New chat" {
+			if derived := DeriveAssistantThreadTitle(content); derived != "" {
+				updates["title"] = derived
+			}
+		}
+		return tx.Model(&db.AssistantThread{}).Where("id = ?", threadID).Updates(updates).Error
 	}); err != nil {
 		return nil, err
 	}
 	return view, nil
+}
+
+func DeriveAssistantThreadTitle(prompt string) string {
+	normalized := strings.Join(strings.Fields(prompt), " ")
+	if normalized == "" {
+		return "New chat"
+	}
+	runes := []rune(normalized)
+	if len(runes) <= 60 {
+		return normalized
+	}
+	truncated := string(runes[:60])
+	if lastSpace := strings.LastIndex(truncated, " "); lastSpace > 0 {
+		truncated = truncated[:lastSpace]
+	}
+	return strings.TrimSpace(truncated)
 }
 
 func DeleteAssistantThread(gdb *gorm.DB, id string) error {

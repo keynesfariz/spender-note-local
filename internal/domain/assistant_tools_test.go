@@ -9,42 +9,6 @@ import (
 	"portspendernote/internal/db"
 )
 
-func TestAssistantToolDefinitionsDeclareComparePeriodArguments(t *testing.T) {
-	for _, tool := range AssistantToolDefinitions() {
-		if tool.Function.Name == "compare_periods" {
-			encoded, err := json.Marshal(tool)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var schema struct {
-				Function struct {
-					Parameters struct {
-						Required []string `json:"required"`
-					} `json:"parameters"`
-				} `json:"function"`
-			}
-			if err := json.Unmarshal(encoded, &schema); err != nil {
-				t.Fatal(err)
-			}
-			want := map[string]bool{"fromA": true, "toA": true, "fromB": true, "toB": true}
-			if len(schema.Function.Parameters.Required) != len(want) {
-				t.Fatalf("compare_periods required arguments = %v, want %v", schema.Function.Parameters.Required, want)
-			}
-			for _, name := range schema.Function.Parameters.Required {
-				if !want[name] {
-					t.Fatalf("unexpected compare_periods required argument %q", name)
-				}
-				delete(want, name)
-			}
-			if len(want) > 0 {
-				t.Fatalf("compare_periods required arguments missing: %v", want)
-			}
-			return
-		}
-	}
-	t.Fatal("compare_periods tool definition missing")
-}
-
 func TestExecuteQueryTransactionsReturnsExactCurrencyTotals(t *testing.T) {
 	gdb := openDomainTestDB(t)
 	for i := 1; i <= 6; i++ {

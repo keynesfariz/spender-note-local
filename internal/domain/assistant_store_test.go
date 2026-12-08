@@ -141,3 +141,47 @@ func TestAssistantStoreGetUserMessageRequiresThreadAndUserRole(t *testing.T) {
 		}
 	}
 }
+
+func TestAssistantStoreAutoTitlesNewChatOnFirstUserMessage(t *testing.T) {
+	gdb, err := db.OpenDatabase(":memory:", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := CreateAssistantThread(gdb, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if thread.Title != "New chat" {
+		t.Fatalf("expected default title New chat, got %q", thread.Title)
+	}
+
+	if _, err := AppendAssistantMessage(gdb, thread.ID, "user", "  Compare   this month\nwith last month  ", ""); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := GetAssistantThread(gdb, thread.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Title != "Compare this month with last month" {
+		t.Fatalf("expected auto-derived title, got %q", updated.Title)
+	}
+
+	if _, err := AppendAssistantMessage(gdb, thread.ID, "user", "Follow up question", ""); err != nil {
+		t.Fatal(err)
+	}
+	afterSecond, err := GetAssistantThread(gdb, thread.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterSecond.Title != "Compare this month with last month" {
+		t.Fatalf("expected existing title to stay unchanged, got %q", afterSecond.Title)
+	}
+
+	longTitle := DeriveAssistantThreadTitle("Show me all untagged grocery and coffee transactions from the last ninety days please")
+	if len([]rune(longTitle)) > 60 {
+		t.Fatalf("expected truncated title <= 60 runes, got %d (%q)", len([]rune(longTitle)), longTitle)
+	}
+	if longTitle != "Show me all untagged grocery and coffee transactions from" {
+		t.Fatalf("unexpected word-boundary truncation: %q", longTitle)
+	}
+}

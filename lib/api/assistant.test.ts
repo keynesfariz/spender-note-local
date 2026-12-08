@@ -9,8 +9,8 @@ import {
   assistantThreadsQueryKey,
   createAssistantThreadMutation,
   deleteAssistantThreadMutation,
-  parseAssistantSSE,
-  sendAssistantMessage,
+  extractUIMessageText,
+  toTanStackUIMessages,
   type AssistantThread,
 } from "./assistant"
 
@@ -27,80 +27,21 @@ async function withMockedFetch(
   }
 }
 
-test("parseAssistantSSE assembles chunked frames", async () => {
-  const chunks = [
-    'data: {"type":"tool_status","data":{"name":"query_transactions"}}\n',
-    '\ndata: {"type":"tool_artifact","data":{"toolSummary":"Checked"}',
-    '}\n\ndata: {"type":"token","data":{"delta":"Hello"}}\n\n',
-  ]
-  const stream = new ReadableStream({
-    start(controller) {
-      for (const chunk of chunks)
-        controller.enqueue(new TextEncoder().encode(chunk))
-      controller.close()
+test("toTanStackUIMessages maps persisted messages and extractUIMessageText reads them back", () => {
+  const uiMessages = toTanStackUIMessages([
+    {
+      id: "m1",
+      threadId: "t1",
+      role: "user",
+      content: "Show untagged transactions",
+      artifacts: [],
+      createdAt: "2026-12-08T00:00:00Z",
     },
-  })
-  const events: unknown[] = []
-  await parseAssistantSSE(new Response(stream), (event) => events.push(event))
-  assert.deepEqual(events, [
-    { type: "tool_status", data: { name: "query_transactions" } },
-    { type: "tool_artifact", data: { toolSummary: "Checked" } },
-    { type: "token", data: { delta: "Hello" } },
   ])
-})
-
-test("parseAssistantSSE rejects non-success responses", async () => {
-  await assert.rejects(
-    parseAssistantSSE(new Response("no", { status: 500 }), () => {}),
-    /failed/
-  )
-})
-
-test("parseAssistantSSE stops reading after its signal is aborted", async () => {
-  const stream = new ReadableStream({
-    start(controller) {
-      controller.enqueue(
-        new TextEncoder().encode(
-          'data: {"type":"token","data":{"delta":"first"}}\n\n' +
-            'data: {"type":"token","data":{"delta":"second"}}\n\n'
-        )
-      )
-    },
-  })
-  const abortController = new AbortController()
-  const events: unknown[] = []
-
-  await parseAssistantSSE(
-    new Response(stream),
-    (event) => {
-      events.push(event)
-      abortController.abort()
-    },
-    abortController.signal
-  )
-
-  assert.equal(events.length, 1)
-})
-
-test("sendAssistantMessage includes the saved user message ID for reruns", async () => {
-  let requestUrl = ""
-  let requestBody = ""
-  await withMockedFetch(
-    async (input, init) => {
-      requestUrl = String(input)
-      requestBody = String(init?.body)
-      return new Response("event stream")
-    },
-    async () => {
-      await sendAssistantMessage("thread/1", "Original prompt", "message/1")
-    }
-  )
-
-  assert.equal(requestUrl, "/api/assistant/threads/thread%2F1/messages")
-  assert.deepEqual(JSON.parse(requestBody), {
-    prompt: "Original prompt",
-    rerunMessageId: "message/1",
-  })
+  assert.equal(uiMessages.length, 1)
+  assert.equal(uiMessages[0]?.id, "m1")
+  assert.equal(uiMessages[0]?.role, "user")
+  assert.equal(extractUIMessageText(uiMessages[0]!), "Show untagged transactions")
 })
 
 test("assistant thread query factories fetch through TanStack Query", async () => {

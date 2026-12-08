@@ -66,19 +66,19 @@ export function hasActiveTransactionFilters(filters: {
   minAmount?: string | null
   maxAmount?: string | null
 }): boolean {
-  return Boolean(
-    filters.search ||
-      filters.category ||
-      filters.tag ||
-      filters.accountId !== "all" ||
-      filters.source !== "all" ||
-      filters.unreviewed ||
-      filters.untagged ||
-      filters.uncategorized ||
-      filters.type ||
-      filters.minAmount ||
-      filters.maxAmount
-  )
+  return [
+    filters.search,
+    filters.category,
+    filters.tag,
+    filters.accountId !== "all",
+    filters.source !== "all",
+    filters.unreviewed,
+    filters.untagged,
+    filters.uncategorized,
+    filters.type,
+    filters.minAmount,
+    filters.maxAmount,
+  ].some(Boolean)
 }
 
 export function resolveLocaleState(

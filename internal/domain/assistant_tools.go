@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-
-	"portspendernote/internal/llm"
 )
 
 type AssistantToolArtifact struct {
@@ -29,32 +27,6 @@ type AssistantPreviewRow struct {
 	Currency string `json:"currency"`
 	Occurred string `json:"occurredAtUtc"`
 	Category string `json:"category"`
-}
-
-func AssistantToolDefinitions() []llm.ToolDefinition {
-	return []llm.ToolDefinition{
-		{Type: "function", Function: llm.ToolFunction{
-			Name: "query_transactions", Description: "Filter transactions and return exact count, per-currency expense/income/net-spending totals, top rows, and a verified transaction link.",
-			Parameters: map[string]any{"type": "object", "properties": map[string]any{
-				"category": map[string]any{"type": "string"}, "tag": map[string]any{"type": "string"},
-				"accountId": map[string]any{"type": "string"}, "search": map[string]any{"type": "string"},
-				"untagged": map[string]any{"type": "boolean"}, "uncategorized": map[string]any{"type": "boolean"},
-				"unreviewed": map[string]any{"type": "boolean"},
-				"type":       map[string]any{"type": "string", "enum": []string{"expense", "income", "transfer"}},
-				"from":       map[string]any{"type": "string", "format": "date"}, "to": map[string]any{"type": "string", "format": "date"},
-				"minAmount": map[string]any{"type": "integer"}, "maxAmount": map[string]any{"type": "integer"},
-			}},
-		}},
-		{Type: "function", Function: llm.ToolFunction{
-			Name: "compare_periods", Description: "Compare expense, income, net spending, and per-category expense deltas between two inclusive date ranges.",
-			Parameters: map[string]any{"type": "object", "required": []string{"fromA", "toA", "fromB", "toB"}, "properties": map[string]any{
-				"fromA": map[string]any{"type": "string", "format": "date"}, "toA": map[string]any{"type": "string", "format": "date"},
-				"fromB": map[string]any{"type": "string", "format": "date"}, "toB": map[string]any{"type": "string", "format": "date"},
-			}},
-		}},
-		{Type: "function", Function: llm.ToolFunction{Name: "category_and_tag_usage", Description: "Rank categories and tags by transaction count and expense totals by currency; include untagged and uncategorized counts with verified links.", Parameters: map[string]any{"type": "object", "properties": map[string]any{}}}},
-		{Type: "function", Function: llm.ToolFunction{Name: "spending_drivers", Description: "Summarize all-time top expense descriptions, repeated-description charge patterns (not confirmed subscriptions), category concentration, and per-account cashflow by currency.", Parameters: map[string]any{"type": "object", "properties": map[string]any{}}}},
-	}
 }
 
 func ExecuteAssistantTool(gdb *gorm.DB, name string, rawArgs string) (map[string]any, AssistantToolArtifact, error) {

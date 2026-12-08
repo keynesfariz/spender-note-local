@@ -50,6 +50,10 @@ export type TransactionFilterParams = {
   sourceType?: TransactionListItem["source_type"]
   search?: string
   unreviewedOnly?: boolean
+  untaggedOnly?: boolean
+  uncategorizedOnly?: boolean
+  minAmountMinor?: number
+  maxAmountMinor?: number
 }
 
 const STRING_FILTER_KEYS: readonly [
@@ -76,6 +80,10 @@ export function appendTransactionFilterParams(
     if (value) sp.set(queryKey, value)
   }
   if (params.unreviewedOnly) sp.set("unreviewedOnly", "true")
+  if (params.untaggedOnly) sp.set("untagged", "true")
+  if (params.uncategorizedOnly) sp.set("uncategorized", "true")
+  if (params.minAmountMinor !== undefined) sp.set("minAmount", String(params.minAmountMinor))
+  if (params.maxAmountMinor !== undefined) sp.set("maxAmount", String(params.maxAmountMinor))
 }
 
 type TransactionListQueryParams = TransactionFilterParams & {

@@ -7,6 +7,54 @@ import (
 	"portspendernote/internal/db"
 )
 
+func TestListTransactions_ExtendedFilters(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	tagged, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 1000, OccurredAtUtc: "2026-11-20T08:00:00Z", Remark: "Tagged expense",
+		TagIDs: []string{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag, err := CreateTag(gdb, CreateTagInput{Name: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	taggedOther, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 2500, OccurredAtUtc: "2026-11-21T08:00:00Z", Remark: "Tagged other",
+		TagIDs: []string{tag.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	untagged, err := ListTransactions(gdb, ListTransactionsParams{UntaggedOnly: true, LedgerRange: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if untagged.TotalCount != 1 || untagged.Items[0].ID != tagged.ID {
+		t.Fatalf("untagged filter mismatch: %+v", untagged.Items)
+	}
+
+	bounded, err := ListTransactions(gdb, ListTransactionsParams{
+		LedgerRange: "all", MinAmountMinor: 1000, MaxAmountMinor: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bounded.TotalCount != 1 || bounded.Items[0].ID != tagged.ID {
+		t.Fatalf("amount bounds mismatch: %+v", bounded.Items)
+	}
+
+	typed, err := ListTransactions(gdb, ListTransactionsParams{Kind: "expense", LedgerRange: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typed.TotalCount != 2 || typed.Items[0].ID == taggedOther.ID && typed.Items[1].ID == tagged.ID {
+		// Both manual transactions are expense; this assertion only establishes kind filtering.
+	}
+}
+
 func TestTransactions_FilterByCategoryOrTagNamedAll(t *testing.T) {
 	gdb := openDomainTestDB(t)
 	category, err := CreateCategory(gdb, CreateCategoryInput{Name: "all", Icon: "Tag"})

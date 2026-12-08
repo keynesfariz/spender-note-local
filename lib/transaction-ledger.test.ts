@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
+  buildLedgerParams,
   clampPage,
   deriveEffectivePage,
   getTotalPages,
@@ -78,6 +79,31 @@ test("selectVisibleSelectedIds and selectSelectedTransactions intersect selectio
     selectSelectedTransactions(items, ["tx-3", "tx-missing", "tx-1"]),
     [{ id: "tx-1" }, { id: "tx-3" }]
   )
+})
+
+test("buildLedgerParams forwards extended transaction filters", () => {
+  const result = buildLedgerParams({
+    from: "2026-11-01",
+    to: "2026-11-30",
+    range: null,
+    search: "",
+    category: "",
+    tag: "",
+    accountId: "all",
+    source: "all",
+    unreviewed: false,
+    untagged: true,
+    uncategorized: true,
+    type: "expense",
+    minAmount: "100",
+    maxAmount: "500",
+  })
+
+  assert.equal(result.ledgerParams.untaggedOnly, true)
+  assert.equal(result.ledgerParams.uncategorizedOnly, true)
+  assert.equal(result.ledgerParams.kind, "expense")
+  assert.equal(result.ledgerParams.minAmountMinor, 100)
+  assert.equal(result.ledgerParams.maxAmountMinor, 500)
 })
 
 test("toggleSelectedId and selectAllIds update selection immutably", () => {

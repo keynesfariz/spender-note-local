@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"gorm.io/gorm"
 
@@ -81,6 +82,12 @@ func DecodeJSONWithKeys(w http.ResponseWriter, r *http.Request, dst any) (map[st
 
 // ParseListTransactionsParams parses shared transaction filter query parameters.
 func ParseListTransactionsParams(q url.Values) domain.ListTransactionsParams {
+	minAmountMinor, _ := strconv.ParseInt(q.Get("minAmount"), 10, 64)
+	maxAmountMinor, _ := strconv.ParseInt(q.Get("maxAmount"), 10, 64)
+	kind := q.Get("kind")
+	if kind == "" {
+		kind = q.Get("type")
+	}
 	return domain.ListTransactionsParams{
 		Month:                  q.Get("month"),
 		StartDate:              q.Get("startDate"),
@@ -88,10 +95,14 @@ func ParseListTransactionsParams(q url.Values) domain.ListTransactionsParams {
 		Category:               q.Get("category"),
 		Tag:                    q.Get("tag"),
 		AccountID:              q.Get("accountId"),
-		Kind:                   q.Get("kind"),
+		Kind:                   kind,
 		SourceType:             q.Get("sourceType"),
 		DestinationAccountType: q.Get("destination_account_type"),
 		Search:                 q.Get("search"),
 		UnreviewedOnly:         q.Get("unreviewedOnly") == "true" || q.Get("unreviewedOnly") == "1",
+		UntaggedOnly:           q.Get("untagged") == "true" || q.Get("untagged") == "1",
+		UncategorizedOnly:      q.Get("uncategorized") == "true" || q.Get("uncategorized") == "1",
+		MinAmountMinor:         minAmountMinor,
+		MaxAmountMinor:         maxAmountMinor,
 	}
 }

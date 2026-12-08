@@ -17,6 +17,11 @@ type LedgerUrlFilters = {
   accountId: string
   source: TransactionSourceFilter
   unreviewed: boolean
+  untagged: boolean
+  uncategorized: boolean
+  type: "expense" | "income" | "transfer" | null
+  minAmount: string | null
+  maxAmount: string | null
 }
 
 function nonEmpty(value: string | null | undefined): string | undefined {
@@ -30,6 +35,8 @@ function excludeAll<T extends string>(
 }
 
 export function buildLedgerParams(filters: LedgerUrlFilters) {
+  const minAmountMinor = filters.minAmount ? Number.parseInt(filters.minAmount, 10) : undefined
+  const maxAmountMinor = filters.maxAmount ? Number.parseInt(filters.maxAmount, 10) : undefined
   const isAllDates = filters.range === "all"
   const isRelativeRange = !isAllDates && !filters.from
   const dateRange = isAllDates
@@ -52,6 +59,11 @@ export function buildLedgerParams(filters: LedgerUrlFilters) {
       sourceType: excludeAll(filters.source),
       search: nonEmpty(filters.search.trim()),
       unreviewedOnly: filters.unreviewed || undefined,
+      untaggedOnly: filters.untagged || undefined,
+      uncategorizedOnly: filters.uncategorized || undefined,
+      kind: filters.type ?? undefined,
+      minAmountMinor: Number.isFinite(minAmountMinor) ? minAmountMinor : undefined,
+      maxAmountMinor: Number.isFinite(maxAmountMinor) ? maxAmountMinor : undefined,
     },
   }
 }

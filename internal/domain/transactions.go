@@ -608,6 +608,10 @@ type ListTransactionsParams struct {
 	SourceType             string
 	Search                 string
 	UnreviewedOnly         bool
+	UntaggedOnly           bool
+	UncategorizedOnly      bool
+	MinAmountMinor         int64
+	MaxAmountMinor         int64
 	Page                   int
 	PageSize               int
 }
@@ -655,6 +659,20 @@ func buildTransactionFilterClause(params ListTransactionsParams, tz string) (ran
 	taxonomyConds, taxonomyArgs := transactionTaxonomyFilters(params.Category, params.Tag)
 	conds = append(conds, taxonomyConds...)
 	args = append(args, taxonomyArgs...)
+	if params.UntaggedOnly {
+		conds = append(conds, "NOT EXISTS (SELECT 1 FROM transaction_tags tt WHERE tt.transaction_id = t.id)")
+	}
+	if params.UncategorizedOnly {
+		conds = append(conds, "(TRIM(COALESCE(t.category_id, '')) = '' OR NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = t.category_id))")
+	}
+	if params.MinAmountMinor != 0 {
+		conds = append(conds, "t.amount_minor >= ?")
+		args = append(args, params.MinAmountMinor)
+	}
+	if params.MaxAmountMinor != 0 {
+		conds = append(conds, "t.amount_minor <= ?")
+		args = append(args, params.MaxAmountMinor)
+	}
 	if params.Kind != "" {
 		switch params.Kind {
 		case "expense", "income", "transfer":

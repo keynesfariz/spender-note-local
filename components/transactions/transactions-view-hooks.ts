@@ -276,6 +276,11 @@ export function useLedgerQueryState(
     accountId: parseAsString.withDefault("all"),
     source: parseAsStringLiteral(TRANSACTION_SOURCE_VALUES).withDefault("all"),
     unreviewed: parseAsBoolean.withDefault(false),
+    untagged: parseAsBoolean.withDefault(false),
+    uncategorized: parseAsBoolean.withDefault(false),
+    type: parseAsStringLiteral(["expense", "income", "transfer"] as const),
+    minAmount: parseAsString,
+    maxAmount: parseAsString,
     tab: parseAsStringLiteral(["transactions", "skipped"] as const).withDefault(
       "transactions"
     ),
@@ -299,6 +304,11 @@ export function useLedgerQueryState(
         accountId: filters.accountId,
         source: filters.source,
         unreviewed: filters.unreviewed,
+        untagged: filters.untagged,
+        uncategorized: filters.uncategorized,
+        type: filters.type,
+        minAmount: filters.minAmount,
+        maxAmount: filters.maxAmount,
       }),
     [
       filters.from,
@@ -310,6 +320,11 @@ export function useLedgerQueryState(
       filters.accountId,
       filters.source,
       filters.unreviewed,
+      filters.untagged,
+      filters.uncategorized,
+      filters.type,
+      filters.minAmount,
+      filters.maxAmount,
     ]
   )
 

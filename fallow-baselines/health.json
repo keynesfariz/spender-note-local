@@ -408,33 +408,16 @@
     "hooks/use-ledger-freshness-polling.ts": {
       "crap_high": {
         "count": 1
-      },
-      "crap_moderate": {
-        "count": 1
       }
     },
     "hooks/use-transaction-draft.ts": {
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "hooks/use-transaction-review.ts": {
-      "crap_high": {
-        "count": 1
-      },
       "crap_moderate": {
         "count": 3
       }
     },
-    "hooks/use-triage-verdict.ts": {
-      "crap_high": {
-        "count": 1
+    "hooks/use-transaction-review.ts": {
+      "crap_moderate": {
+        "count": 4
       }
     },
     "lib/api/tags.ts": {

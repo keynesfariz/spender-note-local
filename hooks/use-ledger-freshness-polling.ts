@@ -37,6 +37,30 @@ type UseLedgerFreshnessPollingOptions = {
   onRefreshLocale: () => Promise<unknown>
 }
 
+function resolveLedgerDisplay(
+  data: PaginatedTransactionsResponse | undefined,
+  displayLedger: boolean,
+  timezone: string | null | undefined
+) {
+  const ledger = data?.ledger
+  if (!displayLedger) {
+    return { ledger, todayStr: getTodayDateString(timezone), items: EMPTY_TRANSACTIONS }
+  }
+  return {
+    ledger,
+    todayStr: ledger?.today || getTodayDateString(timezone),
+    items: data?.items ?? EMPTY_TRANSACTIONS,
+  }
+}
+
+function shouldRefetchLedger(
+  isSkippedTab: boolean,
+  ledgerExpired: boolean,
+  localeMismatch: boolean
+): boolean {
+  return !isSkippedTab && (ledgerExpired || localeMismatch)
+}
+
 export function useLedgerFreshnessPolling({
   ledgerParams,
   activePage,
@@ -55,20 +79,24 @@ export function useLedgerFreshnessPolling({
     refetchOnWindowFocus: isRelativeRange,
   })
 
-  const ledger = txQuery.data?.ledger
   const { ledgerExpired, localeMismatch, displayLedger } = getLedgerFreshness({
     isRelativeRange,
-    ledger,
+    ledger: txQuery.data?.ledger,
     mountedAt,
     timezone,
   })
 
-  const todayStr =
-    (displayLedger && ledger?.today) || getTodayDateString(timezone)
+  const { ledger, todayStr, items } = resolveLedgerDisplay(
+    txQuery.data,
+    displayLedger,
+    timezone
+  )
 
   const refreshLedger = txQuery.refetch
   useEffect(() => {
-    if (!isSkippedTab && (ledgerExpired || localeMismatch)) void refreshLedger()
+    if (shouldRefetchLedger(isSkippedTab, ledgerExpired, localeMismatch)) {
+      void refreshLedger()
+    }
     if (localeMismatch) void onRefreshLocale()
   }, [
     isSkippedTab,
@@ -78,15 +106,5 @@ export function useLedgerFreshnessPolling({
     onRefreshLocale,
   ])
 
-  const items = displayLedger
-    ? (txQuery.data?.items ?? EMPTY_TRANSACTIONS)
-    : EMPTY_TRANSACTIONS
-
-  return {
-    txQuery,
-    ledger,
-    displayLedger,
-    todayStr,
-    items,
-  }
+  return { txQuery, ledger, displayLedger, todayStr, items }
 }

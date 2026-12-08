@@ -58,71 +58,29 @@ function resolveAmountCurrency({
   return localCurrency
 }
 
-export function useTransactionInspector({
+function useInspectorMutations({
   detail,
-  accounts,
-  localCurrency,
   timezone,
+  resetInspector,
   onTransactionMutated,
   review,
-  navigationGuard,
-  transferEditorOpen,
+  setFormError,
+  setStatusMessage,
 }: {
   detail: TransactionInspectorView
-  accounts: AccountOption[]
-  localCurrency: string
   timezone: string | null | undefined
+  resetInspector: (tx: TransactionListItem, timezone?: string | null) => void
   onTransactionMutated?: () => void
   review: Review
-  navigationGuard: Ref<NavigationGuard>
-  transferEditorOpen: boolean
+  setFormError: (err: string | null) => void
+  setStatusMessage: (msg: string | null) => void
 }) {
   const queryClient = useQueryClient()
   const tx = detail.transaction
-  const isTransfer = tx.kind === "transfer"
-  const isIncome = tx.kind === "income"
-
-  const {
-    draft,
-    hasDraft,
-    isEnriching,
-    edit: editDraft,
-    onSelectedTagIdsChange,
-    onDraftTagNamesChange,
-    resetInspector,
-    setTagCreatePending,
-    formatAmount,
-    runMagicEnrich,
-  } = useTransactionDraft(() => createInspectorDraft(tx, timezone))
-
-  const accountId = draft.accountId ?? UNASSIGNED_ACCOUNT
-  const receivingCurrency =
-    accounts.find((account) => account.id === accountId)?.currency ??
-    tx.currency
-  const amountCurrency = resolveAmountCurrency({
-    tx,
-    isIncome,
-    receivingCurrency,
-    convertToLocalCurrency: draft.convertToLocalCurrency,
-    localCurrency,
-  })
-
-  const [formError, setFormError] = useState<string | null>(null)
-  const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
   const handleMutationError = (fallback: string) => (err: unknown) => {
     setFormError(getErrorMessage(err, fallback))
   }
-
-  const sourceKey = getInspectorBaselineKey(tx.updated_at_utc, timezone)
-  const shouldSyncDraft = shouldSyncInspectorDraft(draft, sourceKey, {
-    isEnriching,
-  })
-  useEffect(() => {
-    if (shouldSyncDraft) {
-      resetInspector(tx, timezone)
-    }
-  }, [shouldSyncDraft, resetInspector, tx, timezone])
 
   const invalidateAll = () => {
     invalidateTransactionRelatedQueries(queryClient)
@@ -146,11 +104,7 @@ export function useTransactionInspector({
     onSuccess: (updatedTx) => {
       resetInspector(updatedTx, timezone)
       patchInspector(() => updatedTx)
-      patchTagsQueryCache(
-        queryClient,
-        updatedTx.tags ?? [],
-        updatedTx.updated_at_utc
-      )
+      patchTagsQueryCache(queryClient, updatedTx.tags ?? [], updatedTx.updated_at_utc)
       setFormError(null)
       setStatusMessage("Transaction updated.")
       invalidateAll()
@@ -209,6 +163,90 @@ export function useTransactionInspector({
     onError: handleMutationError("Failed to mark transaction reviewed."),
   })
 
+  return {
+    updateMutation,
+    deleteMutation,
+    dispositionMutation,
+    splitMutation,
+    markReviewedMutation,
+  }
+}
+
+export function useTransactionInspector({
+  detail,
+  accounts,
+  localCurrency,
+  timezone,
+  onTransactionMutated,
+  review,
+  navigationGuard,
+  transferEditorOpen,
+}: {
+  detail: TransactionInspectorView
+  accounts: AccountOption[]
+  localCurrency: string
+  timezone: string | null | undefined
+  onTransactionMutated?: () => void
+  review: Review
+  navigationGuard: Ref<NavigationGuard>
+  transferEditorOpen: boolean
+}) {
+  const tx = detail.transaction
+  const isTransfer = tx.kind === "transfer"
+  const isIncome = tx.kind === "income"
+
+  const {
+    draft,
+    hasDraft,
+    isEnriching,
+    edit: editDraft,
+    onSelectedTagIdsChange,
+    onDraftTagNamesChange,
+    resetInspector,
+    setTagCreatePending,
+    formatAmount,
+    runMagicEnrich,
+  } = useTransactionDraft(() => createInspectorDraft(tx, timezone))
+
+  const accountId = draft.accountId ?? UNASSIGNED_ACCOUNT
+  const receivingCurrency =
+    accounts.find((account) => account.id === accountId)?.currency ??
+    tx.currency
+  const amountCurrency = resolveAmountCurrency({
+    tx,
+    isIncome,
+    receivingCurrency,
+    convertToLocalCurrency: draft.convertToLocalCurrency,
+    localCurrency,
+  })
+
+  const [formError, setFormError] = useState<string | null>(null)
+  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+
+  const sourceKey = getInspectorBaselineKey(tx.updated_at_utc, timezone)
+  const shouldSyncDraft = shouldSyncInspectorDraft(draft, sourceKey, {
+    isEnriching,
+  })
+  useEffect(() => {
+    if (shouldSyncDraft) resetInspector(tx, timezone)
+  }, [shouldSyncDraft, resetInspector, tx, timezone])
+
+  const {
+    updateMutation,
+    deleteMutation,
+    dispositionMutation,
+    splitMutation,
+    markReviewedMutation,
+  } = useInspectorMutations({
+    detail,
+    timezone,
+    resetInspector,
+    onTransactionMutated,
+    review,
+    setFormError,
+    setStatusMessage,
+  })
+
   const saveDisabled = [
     review.pending,
     isEnriching,
@@ -237,15 +275,16 @@ export function useTransactionInspector({
     if (isIncome) {
       const next = accounts.find((account) => account.id === value)
       if (!next) return
-      if (next.currency !== receivingCurrency) {
-        editDraft("amount", { amount: "" })
-      }
+      if (next.currency !== receivingCurrency) editDraft("amount", { amount: "" })
     }
     editDraft("account", { accountId: normalizeAccountId(value) })
   }
 
-  function submitTransaction(advance: boolean) {
+  function handleSave(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
     if (saveDisabled) return
+    const advance =
+      event.nativeEvent.submitter?.getAttribute("value") === "save-and-next"
     setFormError(null)
     setStatusMessage(null)
     try {
@@ -262,13 +301,6 @@ export function useTransactionInspector({
     }
   }
 
-  function handleSave(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const advance =
-      event.nativeEvent.submitter?.getAttribute("value") === "save-and-next"
-    submitTransaction(advance)
-  }
-
   function handleMagicEnrich() {
     runMagicEnrich({
       transactionIds: [tx.id],
@@ -278,9 +310,7 @@ export function useTransactionInspector({
         setFormError(null)
         setStatusMessage(null)
       },
-      onError: (msg) => {
-        setFormError(msg)
-      },
+      onError: setFormError,
     })
   }
 

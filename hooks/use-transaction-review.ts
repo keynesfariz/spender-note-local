@@ -61,27 +61,8 @@ function deriveReviewState(
   }
 }
 
-export function useTransactionReview({
-  params,
-  scope,
-}: {
-  params: LedgerParams
-  scope: string
-}) {
-  const queryClient = useQueryClient()
-  const [session, setSession] = useState<ReviewSession | null>(null)
-  const openId = useRef<string | null>(null)
-  const pendingId = useRef<string | null>(null)
-  const activeScope = useRef(scope)
-
-  useLayoutEffect(() => {
-    activeScope.current = scope
-    return () => {
-      activeScope.current = ""
-    }
-  }, [scope])
-
-  const neighborScope = useMemo<TransactionInspectorScope>(
+function useNeighborScope(params: LedgerParams): TransactionInspectorScope {
+  return useMemo<TransactionInspectorScope>(
     () => ({
       month: params.month,
       category: params.category,
@@ -105,7 +86,79 @@ export function useTransactionReview({
       params.unreviewedOnly,
     ]
   )
+}
 
+function handleReviewWriteSuccess(opts: {
+  currentId: string
+  capturedNextId: string | null
+  advance: boolean
+  open: (id: string) => void
+  queryClient: ReturnType<typeof useQueryClient>
+}) {
+  if (opts.advance && opts.capturedNextId) {
+    opts.open(opts.capturedNextId)
+    return
+  }
+  void opts.queryClient.invalidateQueries({
+    queryKey: ["transactions", "inspector", opts.currentId],
+  })
+}
+
+async function runReviewWrite(opts: {
+  currentId: string
+  capturedNextId: string | null
+  advance: boolean
+  runWrite: () => Promise<unknown>
+  isCurrent: () => boolean
+  open: (id: string) => void
+  queryClient: ReturnType<typeof useQueryClient>
+  setSession: React.Dispatch<React.SetStateAction<ReviewSession | null>>
+  pendingId: React.RefObject<string | null>
+}) {
+  const { currentId, runWrite, isCurrent, setSession, pendingId } = opts
+  pendingId.current = currentId
+  setSession(patchReviewSession(currentId, { pending: true, error: undefined }))
+
+  try {
+    await runWrite()
+    if (isCurrent()) handleReviewWriteSuccess(opts)
+  } catch (err) {
+    if (isCurrent()) {
+      setSession(
+        patchReviewSession(currentId, {
+          error: getErrorMessage(err, "Failed to save transaction."),
+        })
+      )
+    }
+  } finally {
+    if (pendingId.current === currentId) {
+      pendingId.current = null
+      setSession(patchReviewSession(currentId, { pending: false }))
+    }
+  }
+}
+
+export function useTransactionReview({
+  params,
+  scope,
+}: {
+  params: LedgerParams
+  scope: string
+}) {
+  const queryClient = useQueryClient()
+  const [session, setSession] = useState<ReviewSession | null>(null)
+  const openId = useRef<string | null>(null)
+  const pendingId = useRef<string | null>(null)
+  const activeScope = useRef(scope)
+
+  useLayoutEffect(() => {
+    activeScope.current = scope
+    return () => {
+      activeScope.current = ""
+    }
+  }, [scope])
+
+  const neighborScope = useNeighborScope(params)
   const neighborsQuery = useQuery({
     ...transactionInspectorQuery(session?.id ?? "", neighborScope),
     enabled: Boolean(session && session.scope === scope),
@@ -119,9 +172,7 @@ export function useTransactionReview({
   const open = useCallback(
     (id: string) => {
       openId.current = id
-      void queryClient.prefetchQuery(
-        transactionInspectorQuery(id, neighborScope)
-      )
+      void queryClient.prefetchQuery(transactionInspectorQuery(id, neighborScope))
       setSession({ id, scope, pending: false })
     },
     [neighborScope, queryClient, scope]
@@ -136,48 +187,25 @@ export function useTransactionReview({
     async (direction: ReviewDirection) => {
       if (!sessionId || openId.current !== sessionId) return
       const targetId = direction === "previous" ? previousId : nextId
-      if (!targetId) return
-      open(targetId)
+      if (targetId) open(targetId)
     },
     [nextId, open, previousId, sessionId]
   )
 
   const write = useCallback(
     async (runWrite: () => Promise<unknown>, advance: boolean) => {
-      if (!canStartReviewWrite(sessionId, openId.current, pendingId.current)) {
-        return
-      }
-      const currentId = sessionId
-      const capturedNextId = nextId
-      const isCurrent = () =>
-        openId.current === currentId && activeScope.current === scope
-
-      pendingId.current = currentId
-      setSession(patchReviewSession(currentId, { pending: true, error: undefined }))
-
-      try {
-        await runWrite()
-        if (!isCurrent()) return
-        if (advance && capturedNextId) {
-          open(capturedNextId)
-          return
-        }
-        void queryClient.invalidateQueries({
-          queryKey: ["transactions", "inspector", currentId],
-        })
-      } catch (err) {
-        if (!isCurrent()) return
-        setSession(
-          patchReviewSession(currentId, {
-            error: getErrorMessage(err, "Failed to save transaction."),
-          })
-        )
-      } finally {
-        if (pendingId.current === currentId) {
-          pendingId.current = null
-          setSession(patchReviewSession(currentId, { pending: false }))
-        }
-      }
+      if (!canStartReviewWrite(sessionId, openId.current, pendingId.current)) return
+      await runReviewWrite({
+        currentId: sessionId,
+        capturedNextId: nextId,
+        advance,
+        runWrite,
+        isCurrent: () => openId.current === sessionId && activeScope.current === scope,
+        open,
+        queryClient,
+        setSession,
+        pendingId,
+      })
     },
     [nextId, open, queryClient, scope, sessionId]
   )

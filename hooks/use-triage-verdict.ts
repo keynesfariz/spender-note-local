@@ -13,10 +13,31 @@ import type {
   TriageVerdictResult,
 } from "@/lib/api/types.generated"
 
+import { getErrorMessage } from "@/lib/errors"
+
 export type ActiveTriageUndo = {
   key: string
   verdict: TriageVerdictResult
   action: ApplyTriageVerdictInput["action"]
+}
+
+function buildActiveUndo(
+  verdict: TriageVerdictResult,
+  action: ApplyTriageVerdictInput["action"]
+): ActiveTriageUndo {
+  return {
+    key: `${action}:${verdict.policy.signature_key}:${verdict.affectedEmailIds.join(",")}:${Date.now()}`,
+    verdict,
+    action,
+  }
+}
+
+function formatMutationError(
+  isError: boolean,
+  error: unknown,
+  fallback: string
+): string | null {
+  return isError ? getErrorMessage(error, fallback) : null
 }
 
 export function useTriageVerdict() {
@@ -47,28 +68,10 @@ export function useTriageVerdict() {
       resetUndoError()
     },
     onSuccess: (verdict, vars) => {
-      setActiveUndo({
-        key: `${vars.action}:${verdict.policy.signature_key}:${verdict.affectedEmailIds.join(",")}:${Date.now()}`,
-        verdict,
-        action: vars.action,
-      })
+      setActiveUndo(buildActiveUndo(verdict, vars.action))
       invalidateTriageRelatedQueries(queryClient)
     },
   })
-
-  const { mutate: mutateVerdict } = triageVerdictMutation
-
-  const triageError = triageVerdictMutation.isError
-    ? triageVerdictMutation.error instanceof Error
-      ? triageVerdictMutation.error.message
-      : "Failed to update skipped email."
-    : null
-
-  const undoError = undoVerdictMutation.isError
-    ? undoVerdictMutation.error instanceof Error
-      ? undoVerdictMutation.error.message
-      : "Failed to undo triage action."
-    : null
 
   const pendingVerdict: Pick<
     ApplyTriageVerdictInput,
@@ -78,14 +81,22 @@ export function useTriageVerdict() {
     : null
 
   return {
-    triageError,
-    undoError,
+    triageError: formatMutationError(
+      triageVerdictMutation.isError,
+      triageVerdictMutation.error,
+      "Failed to update skipped email."
+    ),
+    undoError: formatMutationError(
+      undoVerdictMutation.isError,
+      undoVerdictMutation.error,
+      "Failed to undo triage action."
+    ),
     pendingVerdict,
     activeUndo,
     isVerdictPending: triageVerdictMutation.isPending,
     isUndoing: undoVerdictMutation.isPending,
     clearActiveUndo,
-    applyVerdict: mutateVerdict,
+    applyVerdict: triageVerdictMutation.mutate,
     undoVerdict: mutateUndo,
   }
 }

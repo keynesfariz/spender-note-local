@@ -72,8 +72,15 @@ function createEmptyValidationState() {
   }
 }
 
-export const useManualImportStore = create<ManualImportState>((set, get) => ({
-  requestedStep: 1,
+type StoreSet = (
+  partial:
+    | Partial<ManualImportState>
+    | ((state: ManualImportState) => Partial<ManualImportState>)
+) => void
+type StoreGet = () => ManualImportState
+
+const INITIAL_MANUAL_IMPORT_DATA = {
+  requestedStep: 1 as ManualImportWizardStep,
   selectedAccountId: "",
   customInstructions: "",
   hasCopiedPrompt: false,
@@ -84,151 +91,149 @@ export const useManualImportStore = create<ManualImportState>((set, get) => ({
   isReadingFile: false,
   fileError: "",
   inputRevision: 0,
-  validation: null,
-  previewFilter: "all",
+  validation: null as ManualImportValidation | null,
+  previewFilter: "all" as ManualImportPreviewFilter,
   confirmCurrencyMismatch: false,
   deselectedIndices: new Set<number>(),
+}
 
-  setStep: (step) => set({ requestedStep: step }),
-
-  setSelectedAccountId: (accountId) =>
-    set({ selectedAccountId: accountId, confirmCurrencyMismatch: false }),
-
-  setCustomInstructions: (instructions) =>
-    set({ customInstructions: instructions }),
-
-  setHasCopiedPrompt: (copied) => set({ hasCopiedPrompt: copied }),
-
-  setCopyError: (error) => set({ copyError: error }),
-
-  togglePromptExpanded: () =>
-    set((state) => ({ promptExpanded: !state.promptExpanded })),
-
-  updateRawJson: (nextJson) =>
-    set((state) => ({
-      inputRevision: state.inputRevision + 1,
-      rawJson: nextJson,
-      ...createEmptyValidationState(),
-    })),
-
-  clearJson: () =>
-    set((state) => ({
-      inputRevision: state.inputRevision + 1,
-      uploadedFileName: "",
-      rawJson: "",
-      ...createEmptyValidationState(),
-    })),
-
-  startFileRead: (fileName) => {
-    const nextRevision = get().inputRevision + 1
-    set({
-      inputRevision: nextRevision,
-      uploadedFileName: fileName,
-      isReadingFile: true,
-      fileError: "",
-    })
-    return nextRevision
-  },
-
-  failFileRead: (revision, error) =>
-    set((state) =>
-      state.inputRevision === revision
-        ? { isReadingFile: false, fileError: error }
-        : state
-    ),
-
-  finishFileRead: (revision, content, context) => {
-    if (get().inputRevision !== revision) return false
-    const trimmed = content.trim()
-    if (!trimmed) {
-      set((state) => ({
-        inputRevision: state.inputRevision + 1,
-        rawJson: content,
-        ...createEmptyValidationState(),
-        fileError: "The JSON file is empty.",
-      }))
-      return true
-    }
-    const result = context ? parseManualImportJson(content, context) : null
+function finishFileReadAction(
+  set: StoreSet,
+  get: StoreGet,
+  revision: number,
+  content: string,
+  context: ManualImportParseContext | null
+): boolean {
+  if (get().inputRevision !== revision) return false
+  if (!content.trim()) {
     set((state) => ({
       inputRevision: state.inputRevision + 1,
       rawJson: content,
       ...createEmptyValidationState(),
-      validation: result && context ? { context, result } : null,
-      requestedStep:
-        result && !result.error && result.rows.length > 0
-          ? 3
-          : state.requestedStep,
+      fileError: "The JSON file is empty.",
     }))
     return true
-  },
+  }
+  const result = context ? parseManualImportJson(content, context) : null
+  set((state) => ({
+    inputRevision: state.inputRevision + 1,
+    rawJson: content,
+    ...createEmptyValidationState(),
+    validation: result && context ? { context, result } : null,
+    requestedStep:
+      result && !result.error && result.rows.length > 0
+        ? 3
+        : state.requestedStep,
+  }))
+  return true
+}
 
-  validateAndPreview: (raw, context) => {
-    if (!context || !raw.trim()) return
-    const result = parseManualImportJson(raw, context)
-    set((state) => ({
-      validation: { context, result },
-      previewFilter: "all",
-      deselectedIndices: new Set<number>(),
-      requestedStep:
-        !result.error && result.rows.length > 0 ? 3 : state.requestedStep,
-    }))
-  },
+function createFileAndValidationActions(set: StoreSet, get: StoreGet) {
+  return {
+    updateRawJson: (nextJson: string) =>
+      set((state) => ({
+        inputRevision: state.inputRevision + 1,
+        rawJson: nextJson,
+        ...createEmptyValidationState(),
+      })),
+    clearJson: () =>
+      set((state) => ({
+        inputRevision: state.inputRevision + 1,
+        uploadedFileName: "",
+        rawJson: "",
+        ...createEmptyValidationState(),
+      })),
+    startFileRead: (fileName: string) => {
+      const nextRevision = get().inputRevision + 1
+      set({
+        inputRevision: nextRevision,
+        uploadedFileName: fileName,
+        isReadingFile: true,
+        fileError: "",
+      })
+      return nextRevision
+    },
+    failFileRead: (revision: number, error: string) =>
+      set((state) =>
+        state.inputRevision === revision
+          ? { isReadingFile: false, fileError: error }
+          : state
+      ),
+    finishFileRead: (
+      revision: number,
+      content: string,
+      context: ManualImportParseContext | null
+    ) => finishFileReadAction(set, get, revision, content, context),
+    validateAndPreview: (
+      raw: string,
+      context: ManualImportParseContext | null
+    ) => {
+      if (!context || !raw.trim()) return
+      const result = parseManualImportJson(raw, context)
+      set((state) => ({
+        validation: { context, result },
+        previewFilter: "all",
+        deselectedIndices: new Set<number>(),
+        requestedStep:
+          !result.error && result.rows.length > 0 ? 3 : state.requestedStep,
+      }))
+    },
+  }
+}
 
-  setPreviewFilter: (filter) => set({ previewFilter: filter }),
-
-  setConfirmCurrencyMismatch: (confirmed) =>
-    set({ confirmCurrencyMismatch: confirmed }),
-
-  toggleRowSelection: (index, checked) =>
-    set((state) => {
-      const next = new Set(state.deselectedIndices)
-      if (checked) {
-        next.delete(index)
-      } else {
-        next.add(index)
-      }
-      return { deselectedIndices: next }
-    }),
-
-  toggleAllVisibleValid: (indices, checked) =>
-    set((state) => {
-      const next = new Set(state.deselectedIndices)
-      for (const index of indices) {
-        if (checked) {
-          next.delete(index)
-        } else {
-          next.add(index)
+function createSelectionAndResetActions(set: StoreSet) {
+  return {
+    setPreviewFilter: (filter: ManualImportPreviewFilter) =>
+      set({ previewFilter: filter }),
+    setConfirmCurrencyMismatch: (confirmed: boolean) =>
+      set({ confirmCurrencyMismatch: confirmed }),
+    toggleRowSelection: (index: number, checked: boolean) =>
+      set((state) => {
+        const next = new Set(state.deselectedIndices)
+        if (checked) next.delete(index)
+        else next.add(index)
+        return { deselectedIndices: next }
+      }),
+    toggleAllVisibleValid: (indices: number[], checked: boolean) =>
+      set((state) => {
+        const next = new Set(state.deselectedIndices)
+        for (const index of indices) {
+          if (checked) next.delete(index)
+          else next.add(index)
         }
-      }
-      return { deselectedIndices: next }
-    }),
+        return { deselectedIndices: next }
+      }),
+    bumpInputRevision: () =>
+      set((state) => ({ inputRevision: state.inputRevision + 1 })),
+    onImportSuccess: () =>
+      set({
+        rawJson: "",
+        uploadedFileName: "",
+        validation: null,
+        previewFilter: "all",
+        deselectedIndices: new Set<number>(),
+      }),
+    startOver: () =>
+      set((state) => ({
+        ...INITIAL_MANUAL_IMPORT_DATA,
+        selectedAccountId: state.selectedAccountId,
+        inputRevision: state.inputRevision + 1,
+        deselectedIndices: new Set<number>(),
+      })),
+  }
+}
 
-  bumpInputRevision: () =>
-    set((state) => ({ inputRevision: state.inputRevision + 1 })),
-
-  onImportSuccess: () =>
-    set({
-      rawJson: "",
-      uploadedFileName: "",
-      validation: null,
-      previewFilter: "all",
-      deselectedIndices: new Set<number>(),
-    }),
-
-  startOver: () =>
-    set((state) => ({
-      inputRevision: state.inputRevision + 1,
-      uploadedFileName: "",
-      customInstructions: "",
-      hasCopiedPrompt: false,
-      confirmCurrencyMismatch: false,
-      isReadingFile: false,
-      rawJson: "",
-      fileError: "",
-      validation: null,
-      previewFilter: "all",
-      deselectedIndices: new Set<number>(),
-      requestedStep: 1,
-    })),
+export const useManualImportStore = create<ManualImportState>((set, get) => ({
+  ...INITIAL_MANUAL_IMPORT_DATA,
+  setStep: (step) => set({ requestedStep: step }),
+  setSelectedAccountId: (accountId) =>
+    set({ selectedAccountId: accountId, confirmCurrencyMismatch: false }),
+  setCustomInstructions: (instructions) =>
+    set({ customInstructions: instructions }),
+  setHasCopiedPrompt: (copied) => set({ hasCopiedPrompt: copied }),
+  setCopyError: (error) => set({ copyError: error }),
+  togglePromptExpanded: () =>
+    set((state) => ({ promptExpanded: !state.promptExpanded })),
+  ...createFileAndValidationActions(set, get),
+  ...createSelectionAndResetActions(set),
 }))

@@ -112,6 +112,7 @@ export interface SavedSettingsView {
   llm_provider: "openai_compatible"
   llm_base_url: string
   llm_model: string | null
+  llm_assistant_model: string
   llm_timeout_ms: number
   sync_batch_limit: number
   currencyLocked: boolean
@@ -131,6 +132,7 @@ export interface AppSettingsView {
   llm_provider: "openai_compatible"
   llm_base_url: string
   llm_model: string | null
+  llm_assistant_model: string
   llm_timeout_ms: number
   sync_batch_limit: number
   currencyLocked: boolean

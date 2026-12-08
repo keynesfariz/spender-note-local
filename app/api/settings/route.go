@@ -49,14 +49,15 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Section        string  `json:"section"`
-		CountryCode    string  `json:"country_code"`
-		Timezone       *string `json:"timezone"`
-		Currency       *string `json:"currency"`
-		LlmBaseURL     *string `json:"llm_base_url"`
-		LlmModel       *string `json:"llm_model"`
-		LlmTimeoutMs   *int    `json:"llm_timeout_ms"`
-		SyncBatchLimit int     `json:"sync_batch_limit"`
+		Section           string  `json:"section"`
+		CountryCode       string  `json:"country_code"`
+		Timezone          *string `json:"timezone"`
+		Currency          *string `json:"currency"`
+		LlmBaseURL        *string `json:"llm_base_url"`
+		LlmModel          *string `json:"llm_model"`
+		LlmAssistantModel *string `json:"llm_assistant_model"`
+		LlmTimeoutMs      *int    `json:"llm_timeout_ms"`
+		SyncBatchLimit    int     `json:"sync_batch_limit"`
 	}
 	if err := httpx.DecodeJSON(w, r, &body); err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, err.Error())
@@ -77,9 +78,10 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, res)
 	case "llm":
 		res, err := domain.UpdateLlmSettings(gdb, domain.UpdateLlmInput{
-			LlmBaseURL:   body.LlmBaseURL,
-			LlmModel:     body.LlmModel,
-			LlmTimeoutMs: body.LlmTimeoutMs,
+			LlmBaseURL:        body.LlmBaseURL,
+			LlmModel:          body.LlmModel,
+			LlmAssistantModel: body.LlmAssistantModel,
+			LlmTimeoutMs:      body.LlmTimeoutMs,
 		})
 		if err != nil {
 			httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)

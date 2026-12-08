@@ -18,6 +18,7 @@ const EMPTY_PROBE: LlmProbeResult = {
 export type LlmDraftState = {
   baseUrl: string | null
   model: string | null
+  assistantModel: string | null
   customModelMode: boolean
   timeoutMs: number | null
   probed: (LlmProbeResult & { baseUrl: string }) | null
@@ -26,6 +27,7 @@ export type LlmDraftState = {
 export const INITIAL_DRAFT: LlmDraftState = {
   baseUrl: null,
   model: null,
+  assistantModel: null,
   customModelMode: false,
   timeoutMs: null,
   probed: null,
@@ -34,6 +36,7 @@ export const INITIAL_DRAFT: LlmDraftState = {
 const DEFAULT_LLM_SETTINGS = {
   llm_base_url: DEFAULT_LLM_BASE_URL,
   llm_model: "",
+  llm_assistant_model: "",
   llm_timeout_ms: 60000,
 } as const
 
@@ -58,6 +61,7 @@ function resolveSavedLlmDefaults(settings: SavedSettingsView | undefined) {
     return {
       baseUrl: DEFAULT_LLM_SETTINGS.llm_base_url,
       llmModel: DEFAULT_LLM_SETTINGS.llm_model,
+      assistantModel: DEFAULT_LLM_SETTINGS.llm_assistant_model,
       timeoutMs: DEFAULT_LLM_SETTINGS.llm_timeout_ms,
       savedBaseUrl: undefined,
     }
@@ -65,6 +69,7 @@ function resolveSavedLlmDefaults(settings: SavedSettingsView | undefined) {
   return {
     baseUrl: settings.llm_base_url,
     llmModel: settings.llm_model ?? "",
+    assistantModel: settings.llm_assistant_model,
     timeoutMs: settings.llm_timeout_ms,
     savedBaseUrl: settings.llm_base_url,
   }
@@ -78,6 +83,7 @@ export function resolveLlmFormValues(
   return {
     baseUrl: draft.baseUrl ?? saved.baseUrl,
     llmModel: draft.model ?? saved.llmModel,
+    assistantModel: draft.assistantModel ?? saved.assistantModel,
     timeoutMs: draft.timeoutMs ?? saved.timeoutMs,
     savedBaseUrl: saved.savedBaseUrl,
   }

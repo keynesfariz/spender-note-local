@@ -37,6 +37,14 @@ type LLMRuntime struct {
 // normalizes timezone and country-pack prompt rules, and binds an LLMAdapter
 // (defaulting to llm.NewClient when adapter is nil).
 func LoadLLMRuntime(gdb *gorm.DB, missingModelMessage string, adapter LLMAdapter) (*LLMRuntime, error) {
+	return loadLLMRuntime(gdb, missingModelMessage, adapter, false)
+}
+
+func LoadAssistantLLMRuntime(gdb *gorm.DB) (*LLMRuntime, error) {
+	return loadLLMRuntime(gdb, "Select a default or Assistant model in Settings.", nil, true)
+}
+
+func loadLLMRuntime(gdb *gorm.DB, missingModelMessage string, adapter LLMAdapter, assistant bool) (*LLMRuntime, error) {
 	var settings db.AppSetting
 	if err := gdb.First(&settings, 1).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -45,14 +53,20 @@ func LoadLLMRuntime(gdb *gorm.DB, missingModelMessage string, adapter LLMAdapter
 		return nil, err
 	}
 
-	if settings.LlmModel == nil || strings.TrimSpace(*settings.LlmModel) == "" {
+	model := ""
+	if assistant {
+		model = strings.TrimSpace(settings.LlmAssistantModel)
+	}
+	if model == "" && settings.LlmModel != nil {
+		model = strings.TrimSpace(*settings.LlmModel)
+	}
+	if model == "" {
 		msg := strings.TrimSpace(missingModelMessage)
 		if msg == "" {
 			msg = "Select a model from your local LLM server in Settings."
 		}
 		return nil, &ValidationError{Message: msg}
 	}
-	model := strings.TrimSpace(*settings.LlmModel)
 
 	baseURL, err := llm.NormalizeBaseURL(settings.LlmBaseURL)
 	if err != nil {

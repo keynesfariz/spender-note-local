@@ -62,6 +62,7 @@ export const probeLlmModelsApi = (baseUrl: string) => {
 export const updateLlmSettingsApi = (input: {
   llm_base_url: string
   llm_model: string | null
+  llm_assistant_model: string
   llm_timeout_ms?: number
 }) =>
   apiFetch("/api/settings", {

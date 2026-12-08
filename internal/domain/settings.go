@@ -25,14 +25,15 @@ type AppLocaleView struct {
 
 type SavedSettingsView struct {
 	AppLocaleView
-	CountryCode    *string             `json:"country_code"`
-	LlmProvider    string              `json:"llm_provider"`
-	LlmBaseURL     string              `json:"llm_base_url"`
-	LlmModel       *string             `json:"llm_model"`
-	LlmTimeoutMs   int                 `json:"llm_timeout_ms"`
-	SyncBatchLimit int                 `json:"sync_batch_limit"`
-	CurrencyLocked bool                `json:"currencyLocked"`
-	CountryCatalog []CountryLocaleInfo `json:"countryCatalog"`
+	CountryCode       *string             `json:"country_code"`
+	LlmProvider       string              `json:"llm_provider"`
+	LlmBaseURL        string              `json:"llm_base_url"`
+	LlmModel          *string             `json:"llm_model"`
+	LlmAssistantModel string              `json:"llm_assistant_model"`
+	LlmTimeoutMs      int                 `json:"llm_timeout_ms"`
+	SyncBatchLimit    int                 `json:"sync_batch_limit"`
+	CurrencyLocked    bool                `json:"currencyLocked"`
+	CountryCatalog    []CountryLocaleInfo `json:"countryCatalog"`
 }
 
 type ModelDiscoveryView struct {
@@ -91,15 +92,16 @@ func GetSavedSettings(gdb *gorm.DB) (*SavedSettingsView, error) {
 		return nil, err
 	}
 	return &SavedSettingsView{
-		AppLocaleView:  AppLocaleView{Timezone: row.Timezone, Currency: row.Currency},
-		CountryCode:    row.CountryCode,
-		LlmProvider:    row.LlmProvider,
-		LlmBaseURL:     settingsModelBaseURL(row.LlmBaseURL),
-		LlmModel:       row.LlmModel,
-		LlmTimeoutMs:   row.LlmTimeoutMs,
-		SyncBatchLimit: row.SyncBatchLimit,
-		CurrencyLocked: IsCurrencyLocked(gdb),
-		CountryCatalog: ListCountryCatalog(),
+		AppLocaleView:     AppLocaleView{Timezone: row.Timezone, Currency: row.Currency},
+		CountryCode:       row.CountryCode,
+		LlmProvider:       row.LlmProvider,
+		LlmBaseURL:        settingsModelBaseURL(row.LlmBaseURL),
+		LlmModel:          row.LlmModel,
+		LlmAssistantModel: row.LlmAssistantModel,
+		LlmTimeoutMs:      row.LlmTimeoutMs,
+		SyncBatchLimit:    row.SyncBatchLimit,
+		CurrencyLocked:    IsCurrencyLocked(gdb),
+		CountryCatalog:    ListCountryCatalog(),
 	}, nil
 }
 
@@ -204,9 +206,10 @@ func UpdateLocaleSettings(gdb *gorm.DB, input UpdateLocaleInput) (map[string]str
 }
 
 type UpdateLlmInput struct {
-	LlmBaseURL   *string `json:"llm_base_url"`
-	LlmModel     *string `json:"llm_model"`
-	LlmTimeoutMs *int    `json:"llm_timeout_ms"`
+	LlmBaseURL        *string `json:"llm_base_url"`
+	LlmModel          *string `json:"llm_model"`
+	LlmAssistantModel *string `json:"llm_assistant_model"`
+	LlmTimeoutMs      *int    `json:"llm_timeout_ms"`
 }
 
 func UpdateLlmSettings(gdb *gorm.DB, input UpdateLlmInput) (map[string]any, error) {
@@ -227,6 +230,11 @@ func UpdateLlmSettings(gdb *gorm.DB, input UpdateLlmInput) (map[string]any, erro
 		}
 	}
 
+	normalizedAssistantModel := ""
+	if input.LlmAssistantModel != nil {
+		normalizedAssistantModel = strings.TrimSpace(*input.LlmAssistantModel)
+	}
+
 	timeoutMs := 60000
 	if input.LlmTimeoutMs != nil {
 		timeoutMs = *input.LlmTimeoutMs
@@ -236,19 +244,21 @@ func UpdateLlmSettings(gdb *gorm.DB, input UpdateLlmInput) (map[string]any, erro
 	}
 
 	if err := gdb.Model(&db.AppSetting{}).Where("id = 1").Updates(map[string]any{
-		"llm_provider":   "openai_compatible",
-		"llm_base_url":   normalizedBaseURL,
-		"llm_model":      normalizedModel,
-		"llm_timeout_ms": timeoutMs,
+		"llm_provider":        "openai_compatible",
+		"llm_base_url":        normalizedBaseURL,
+		"llm_model":           normalizedModel,
+		"llm_assistant_model": normalizedAssistantModel,
+		"llm_timeout_ms":      timeoutMs,
 	}).Error; err != nil {
 		return nil, err
 	}
 
 	return map[string]any{
-		"llm_provider":   "openai_compatible",
-		"llm_base_url":   normalizedBaseURL,
-		"llm_model":      normalizedModel,
-		"llm_timeout_ms": timeoutMs,
+		"llm_provider":        "openai_compatible",
+		"llm_base_url":        normalizedBaseURL,
+		"llm_model":           normalizedModel,
+		"llm_assistant_model": normalizedAssistantModel,
+		"llm_timeout_ms":      timeoutMs,
 	}, nil
 }
 

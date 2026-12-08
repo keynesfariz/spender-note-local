@@ -49,7 +49,7 @@ export function LlmSettingsTab({
     modelTestResult: null,
   })
 
-  const { baseUrl, llmModel, timeoutMs, savedBaseUrl } = resolveLlmFormValues(
+  const { baseUrl, llmModel, assistantModel, timeoutMs, savedBaseUrl } = resolveLlmFormValues(
     draft,
     settings
   )
@@ -85,6 +85,7 @@ export function LlmSettingsTab({
           values={{
             baseUrl,
             llmModel,
+            assistantModel,
             timeoutMs,
             probe,
             modelItems,
@@ -104,6 +105,8 @@ export function LlmSettingsTab({
                 customModelMode: !prev.customModelMode,
               })),
             onModelChange: (model) => setDraft((prev) => ({ ...prev, model })),
+            onAssistantModelChange: (model) =>
+              setDraft((prev) => ({ ...prev, assistantModel: model })),
             onTimeoutChange: (value) =>
               setDraft((prev) => ({ ...prev, timeoutMs: value })),
             onSubmit: (e) => {
@@ -112,6 +115,7 @@ export function LlmSettingsTab({
               llmMutation.mutate({
                 llm_base_url: baseUrl,
                 llm_model: llmModel.trim() || null,
+                llm_assistant_model: assistantModel.trim(),
                 llm_timeout_ms: timeoutMs || 60000,
               })
             },

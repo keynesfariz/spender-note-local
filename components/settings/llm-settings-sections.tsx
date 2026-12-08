@@ -88,7 +88,7 @@ function LlmModelField({
           </button>
         )}
       </div>
-      {showServerSelect ? (
+      {showAssistantServerSelect ? (
         <LlmModelSelect
           llmModel={llmModel}
           modelItems={modelItems}
@@ -120,6 +120,7 @@ export function LlmServerForm({
   values: {
     baseUrl: string
     llmModel: string
+    assistantModel: string
     timeoutMs: number
     probe: LlmProbeResult
     modelItems: readonly SelectOption[]
@@ -134,6 +135,7 @@ export function LlmServerForm({
     onBaseUrlChange: (value: string) => void
     onToggleCustomMode: () => void
     onModelChange: (value: string) => void
+    onAssistantModelChange: (value: string) => void
     onTimeoutChange: (value: number) => void
     onSubmit: (e: SubmitEvent<HTMLFormElement>) => void
     onTestConnection: () => void
@@ -142,16 +144,20 @@ export function LlmServerForm({
   const {
     baseUrl,
     llmModel,
+    assistantModel,
     timeoutMs,
     probe,
     modelItems,
     customModelMode,
   } = values
   const { isSaving, isTesting, isSyncRunning } = status
+  const showAssistantServerSelect =
+    probe.availableModels.length > 0 && !customModelMode
   const {
     onBaseUrlChange,
     onToggleCustomMode,
     onModelChange,
+    onAssistantModelChange,
     onTimeoutChange,
     onSubmit,
     onTestConnection,
@@ -181,6 +187,27 @@ export function LlmServerForm({
         onToggleCustomMode={onToggleCustomMode}
         onModelChange={onModelChange}
       />
+
+      <Field className="sm:col-span-2">
+        <FieldLabel>Assistant model (optional)</FieldLabel>
+        {showServerSelect ? (
+          <LlmModelSelect
+            llmModel={assistantModel}
+            modelItems={modelItems}
+            onModelChange={onAssistantModelChange}
+          />
+        ) : (
+          <Input
+            type="text"
+            placeholder="Leave empty to use the default model"
+            value={assistantModel}
+            onChange={(e) => onAssistantModelChange(e.target.value)}
+          />
+        )}
+        <FieldDescription>
+          Leave empty to use the default model for /assistant.
+        </FieldDescription>
+      </Field>
 
       <Field>
         <FieldLabel>Per-email timeout (ms)</FieldLabel>

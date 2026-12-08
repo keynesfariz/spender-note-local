@@ -92,3 +92,67 @@ func TestUpdateLlmSettings_Validation(t *testing.T) {
 		t.Fatalf("expected timeout < 1000ms to be rejected")
 	}
 }
+
+func TestUpdateLlmSettings_AssistantOverrideRoundTrip(t *testing.T) {
+	gdb, err := db.OpenDatabase(":memory:", false)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defaultModel := "default-model"
+	assistantModel := "assistant-model"
+	if _, err := UpdateLlmSettings(gdb, UpdateLlmInput{
+		LlmModel:          &defaultModel,
+		LlmAssistantModel: &assistantModel,
+	}); err != nil {
+		t.Fatalf("update assistant settings: %v", err)
+	}
+	saved, err := GetSavedSettings(gdb)
+	if err != nil {
+		t.Fatalf("load saved settings: %v", err)
+	}
+	if saved.LlmAssistantModel != assistantModel {
+		t.Fatalf("expected assistant model %q, got %q", assistantModel, saved.LlmAssistantModel)
+	}
+}
+
+func TestAssistantLLMRuntimeOverrideAndFallback(t *testing.T) {
+	gdb, err := db.OpenDatabase(":memory:", false)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defaultModel := "default-model"
+	overrideModel := "assistant-model"
+	if err := gdb.Model(&db.AppSetting{}).Where("id = 1").Updates(map[string]any{
+		"llm_model":           &defaultModel,
+		"llm_assistant_model": overrideModel,
+	}).Error; err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+
+	runtime, err := LoadAssistantLLMRuntime(gdb)
+	if err != nil {
+		t.Fatalf("load assistant runtime: %v", err)
+	}
+	if runtime.Model != overrideModel {
+		t.Fatalf("expected assistant override %q, got %q", overrideModel, runtime.Model)
+	}
+
+	if err := gdb.Model(&db.AppSetting{}).Where("id = 1").Update("llm_assistant_model", "").Error; err !=
+		nil {
+		t.Fatalf("clear assistant override: %v", err)
+	}
+	runtime, err = LoadAssistantLLMRuntime(gdb)
+	if err != nil {
+		t.Fatalf("load fallback runtime: %v", err)
+	}
+	if runtime.Model != defaultModel {
+		t.Fatalf("expected default fallback %q, got %q", defaultModel, runtime.Model)
+	}
+
+	if err := gdb.Model(&db.AppSetting{}).Where("id = 1").Update("llm_model", nil).Error; err != nil {
+		t.Fatalf("clear default model: %v", err)
+	}
+	if _, err := LoadAssistantLLMRuntime(gdb); err == nil {
+		t.Fatal("expected clear configuration error when both models are empty")
+	}
+}

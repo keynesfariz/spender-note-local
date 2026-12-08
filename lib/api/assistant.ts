@@ -1,3 +1,9 @@
+import {
+  mutationOptions,
+  queryOptions,
+  type QueryClient,
+} from "@tanstack/react-query"
+
 type AssistantPreviewRow = {
   id: string
   remark: string
@@ -19,7 +25,7 @@ export type AssistantMessage = {
   threadId: string
   role: "user" | "assistant"
   content: string
-  artifactsJson: string
+  artifacts: AssistantToolArtifact[]
   createdAt: string
 }
 
@@ -54,20 +60,67 @@ async function assistantFetch<T>(url: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 
-export const listAssistantThreads = () =>
-  assistantFetch<AssistantThread[]>("/api/assistant/threads")
+export const assistantThreadsQueryKey = ["assistant", "threads"] as const
 
-export const createAssistantThread = (title = "New chat") =>
+export const assistantThreadQueryKey = (id: string) =>
+  ["assistant", "thread", id] as const
+
+export const assistantThreadsQuery = () =>
+  queryOptions({
+    queryKey: assistantThreadsQueryKey,
+    queryFn: ({ signal }) =>
+      assistantFetch<AssistantThread[]>("/api/assistant/threads", { signal }),
+  })
+
+export const assistantThreadQuery = (id: string) =>
+  queryOptions({
+    queryKey: assistantThreadQueryKey(id),
+    queryFn: ({ signal }) =>
+      assistantFetch<AssistantThread>(
+        `/api/assistant/threads/${encodeURIComponent(id)}`,
+        { signal }
+      ),
+  })
+
+const createAssistantThread = (title = "New chat") =>
   assistantFetch<AssistantThread>("/api/assistant/threads", {
     method: "POST",
     body: JSON.stringify({ title }),
   })
 
-export const getAssistantThread = (id: string) =>
-  assistantFetch<AssistantThread>(`/api/assistant/threads/${encodeURIComponent(id)}`)
+const deleteAssistantThread = (id: string) =>
+  assistantFetch<void>(`/api/assistant/threads/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  })
 
-export const deleteAssistantThread = (id: string) =>
-  assistantFetch<void>(`/api/assistant/threads/${encodeURIComponent(id)}`, { method: "DELETE" })
+export const createAssistantThreadMutation = (
+  queryClient: Pick<QueryClient, "setQueryData" | "invalidateQueries">
+) =>
+  mutationOptions({
+    mutationFn: () => createAssistantThread(),
+    onSuccess: (thread) => {
+      queryClient.setQueryData(assistantThreadQueryKey(thread.id), thread)
+      void queryClient.invalidateQueries({ queryKey: assistantThreadsQueryKey })
+    },
+  })
+
+export const deleteAssistantThreadMutation = (
+  queryClient: Pick<
+    QueryClient,
+    "removeQueries" | "setQueryData" | "invalidateQueries"
+  >
+) =>
+  mutationOptions({
+    mutationFn: deleteAssistantThread,
+    onSuccess: (_data, id) => {
+      queryClient.removeQueries({ queryKey: assistantThreadQueryKey(id) })
+      queryClient.setQueryData<AssistantThread[]>(
+        assistantThreadsQueryKey,
+        (threads) => threads?.filter((thread) => thread.id !== id)
+      )
+      void queryClient.invalidateQueries({ queryKey: assistantThreadsQueryKey })
+    },
+  })
 
 // fallow-ignore-next-line complexity
 export async function parseAssistantSSE(
@@ -93,6 +146,10 @@ export async function parseAssistantSSE(
       buffer += decoder.decode(value, { stream: true })
       let boundary = buffer.indexOf("\n\n")
       while (boundary >= 0) {
+        if (signal?.aborted) {
+          await reader.cancel()
+          return
+        }
         const frame = buffer.slice(0, boundary)
         buffer = buffer.slice(boundary + 2)
         for (const line of frame.split("\n")) {
@@ -114,10 +171,13 @@ export function sendAssistantMessage(
   rerunMessageId?: string,
   signal?: AbortSignal
 ) {
-  return fetch(`/api/assistant/threads/${encodeURIComponent(threadId)}/messages`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt, rerunMessageId }),
-    signal,
-  })
+  return fetch(
+    `/api/assistant/threads/${encodeURIComponent(threadId)}/messages`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, rerunMessageId }),
+      signal,
+    }
+  )
 }

@@ -465,7 +465,6 @@ func TestOpenDatabase_MigratesV1RemoveMerchantPreservingForeignKeysAndDown(t *te
 		t.Fatal(err)
 	}
 
-	// Exercise down migrations v3 -> v2 -> v1.
 	srcDriver2, err := iofs.New(migrationsFS, "migrations")
 	if err != nil {
 		t.Fatal(err)

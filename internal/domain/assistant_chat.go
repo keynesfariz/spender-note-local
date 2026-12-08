@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 
@@ -31,8 +32,11 @@ func RunAssistantTurn(gdb *gorm.DB, threadID, prompt string, onEvent func(eventT
 	_ = userMessage
 
 	messages := []llm.ChatMessage{{
-		Role:    "system",
-		Content: "You are a read-only financial assistant. Only use the provided tools for ledger facts. Never edit data or generate unsupported numbers. When asked for data outside the tools, say so and offer the closest transaction filter.",
+		Role: "system",
+		Content: fmt.Sprintf(
+			"You are a read-only financial assistant. The user's configured IANA timezone is %s; use it when interpreting calendar dates and periods. Net spending is expenses minus income and excludes transfers. Only use the provided tools for ledger facts. Never edit data or invent unsupported numbers. Treat repeated-description charge results as patterns, not confirmed subscriptions. When asked for data outside the tools, say so and offer the closest transaction filter. Only provide transaction links exactly as returned by the tools; never invent URLs, IDs, or query parameters.",
+			runtime.Timezone,
+		),
 	}}
 	for _, message := range thread.Messages {
 		messages = append(messages, llm.ChatMessage{Role: message.Role, Content: message.Content})

@@ -610,8 +610,8 @@ type ListTransactionsParams struct {
 	UnreviewedOnly         bool
 	UntaggedOnly           bool
 	UncategorizedOnly      bool
-	MinAmountMinor         int64
-	MaxAmountMinor         int64
+	MinAmountMinor         *int64
+	MaxAmountMinor         *int64
 	Page                   int
 	PageSize               int
 }
@@ -665,13 +665,13 @@ func buildTransactionFilterClause(params ListTransactionsParams, tz string) (ran
 	if params.UncategorizedOnly {
 		conds = append(conds, "(TRIM(COALESCE(t.category_id, '')) = '' OR NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = t.category_id))")
 	}
-	if params.MinAmountMinor != 0 {
+	if params.MinAmountMinor != nil {
 		conds = append(conds, "t.amount_minor >= ?")
-		args = append(args, params.MinAmountMinor)
+		args = append(args, *params.MinAmountMinor)
 	}
-	if params.MaxAmountMinor != 0 {
+	if params.MaxAmountMinor != nil {
 		conds = append(conds, "t.amount_minor <= ?")
-		args = append(args, params.MaxAmountMinor)
+		args = append(args, *params.MaxAmountMinor)
 	}
 	if params.Kind != "" {
 		switch params.Kind {

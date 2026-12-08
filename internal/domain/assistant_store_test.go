@@ -22,10 +22,11 @@ func TestAssistantStoreCreateAppendListAndDelete(t *testing.T) {
 		t.Fatalf("create second thread: %v", err)
 	}
 
-	if _, err := AppendAssistantMessage(gdb, first.ID, "user", "What did I spend?", `{"source":"test"}`); err != nil {
+	if _, err := AppendAssistantMessage(gdb, first.ID, "user", "What did I spend?", ""); err != nil {
 		t.Fatalf("append user message: %v", err)
 	}
-	if _, err := AppendAssistantMessage(gdb, first.ID, "assistant", "You spent 100.", `{"deepLink":"/transactions"}`); err != nil {
+	assistantArtifacts := `[{"toolSummary":"Checked transactions","deepLink":"/transactions"}]`
+	if _, err := AppendAssistantMessage(gdb, first.ID, "assistant", "You spent 100.", assistantArtifacts); err != nil {
 		t.Fatalf("append assistant message: %v", err)
 	}
 
@@ -36,8 +37,16 @@ func TestAssistantStoreCreateAppendListAndDelete(t *testing.T) {
 	if len(thread.Messages) != 2 {
 		t.Fatalf("expected 2 messages, got %d", len(thread.Messages))
 	}
-	if thread.Messages[0].ArtifactsJSON != `{"source":"test"}` || thread.Messages[1].ArtifactsJSON != `{"deepLink":"/transactions"}` {
-		t.Fatalf("artifacts_json changed: %+v", thread.Messages)
+	if len(thread.Messages[0].Artifacts) != 0 || len(thread.Messages[1].Artifacts) != 1 ||
+		thread.Messages[1].Artifacts[0].DeepLink != "/transactions" {
+		t.Fatalf("artifacts were not decoded: %+v", thread.Messages)
+	}
+	var persisted db.AssistantMessage
+	if err := gdb.Where("id = ?", thread.Messages[1].ID).First(&persisted).Error; err != nil {
+		t.Fatalf("load persisted message: %v", err)
+	}
+	if persisted.ArtifactsJSON != assistantArtifacts {
+		t.Fatalf("stored artifact JSON changed: %q", persisted.ArtifactsJSON)
 	}
 
 	if _, err := AppendAssistantMessage(gdb, second.ID, "user", "Latest activity", ""); err != nil {
@@ -84,6 +93,51 @@ func TestAssistantStoreMissingThreadErrors(t *testing.T) {
 		var notFound *NotFoundError
 		if !errors.As(err, &notFound) {
 			t.Fatalf("expected NotFoundError, got %T: %v", err, err)
+		}
+	}
+}
+
+func TestAssistantStoreGetUserMessageRequiresThreadAndUserRole(t *testing.T) {
+	gdb, err := db.OpenDatabase(":memory:", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := CreateAssistantThread(gdb, "First")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := CreateAssistantThread(gdb, "Second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := AppendAssistantMessage(gdb, first.ID, "user", "Original prompt", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assistant, err := AppendAssistantMessage(gdb, first.ID, "assistant", "Answer", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := GetAssistantUserMessage(gdb, first.ID, user.ID)
+	if err != nil || got.Content != "Original prompt" {
+		t.Fatalf("get saved user prompt: got=%+v err=%v", got, err)
+	}
+	for _, tc := range []struct {
+		threadID  string
+		messageID string
+	}{
+		{first.ID, assistant.ID},
+		{second.ID, user.ID},
+		{first.ID, "missing"},
+	} {
+		if _, err := GetAssistantUserMessage(gdb, tc.threadID, tc.messageID); err == nil {
+			t.Fatalf("expected message %q not to be a rerunnable user message in thread %q", tc.messageID, tc.threadID)
+		} else {
+			var notFound *NotFoundError
+			if !errors.As(err, &notFound) {
+				t.Fatalf("expected NotFoundError, got %T: %v", err, err)
+			}
 		}
 	}
 }

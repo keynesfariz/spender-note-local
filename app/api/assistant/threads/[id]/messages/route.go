@@ -32,12 +32,20 @@ func POST(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	id := strings.TrimSpace(r.PathValue("id"))
 	prompt := strings.TrimSpace(body.Prompt)
+	if rerunMessageID := strings.TrimSpace(body.RerunMessageID); rerunMessageID != "" {
+		message, err := domain.GetAssistantUserMessage(gdb, id, rerunMessageID)
+		if err != nil {
+			httpx.WriteDomainError(w, err)
+			return
+		}
+		prompt = strings.TrimSpace(message.Content)
+	}
 	if prompt == "" {
 		httpx.WriteError(w, http.StatusBadRequest, "Prompt is required.")
 		return
 	}
-	id := strings.TrimSpace(r.PathValue("id"))
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no")

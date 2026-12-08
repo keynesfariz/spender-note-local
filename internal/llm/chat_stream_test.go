@@ -45,21 +45,39 @@ func TestStreamChatCompletion_TextAndToolCalls(t *testing.T) {
 	}
 }
 
-func TestStreamChatCompletion_ToolsUnsupported(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":{"message":"tools unsupported"}}`))
-	}))
-	defer srv.Close()
+func TestStreamChatCompletionOnlyClassifiesUnsupportedToolErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		body        string
+		wantSupport bool
+	}{
+		{"tools unsupported", `{"error":{"message":"tools unsupported"}}`, true},
+		{"model does not support tools", `{"error":{"message":"This model does not support tools"}}`, true},
+		{"function calling unavailable", `{"error":{"message":"function calling is not supported"}}`, true},
+		{"unrelated bad request", `{"error":{"message":"Invalid max_tokens value"}}`, false},
+		{"malformed tools value", `{"error":{"message":"Unrecognized value for tools"}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
 
-	client, _ := NewClient(srv.URL+"/v1", 5*time.Second)
-	_, err := client.StreamChatCompletion(context.Background(), StreamChatRequest{
-		Model: "plain-model", Messages: []ChatMessage{{Role: "user", Content: "Hello"}},
-		Tools: []ToolDefinition{{Type: "function", Function: ToolFunction{
-			Name: "query_transactions", Parameters: map[string]any{"type": "object"},
-		}}},
-	}, nil)
-	if !errors.Is(err, ErrToolsUnsupported) {
-		t.Fatalf("expected ErrToolsUnsupported, got %T: %v", err, err)
+			client, err := NewClient(server.URL+"/v1", 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = client.StreamChatCompletion(context.Background(), StreamChatRequest{
+				Model: "tool-model",
+				Tools: []ToolDefinition{{Type: "function", Function: ToolFunction{
+					Name: "query_transactions", Parameters: map[string]any{"type": "object"},
+				}}},
+			}, nil)
+			gotSupport := errors.Is(err, ErrToolsUnsupported)
+			if gotSupport != tc.wantSupport {
+				t.Fatalf("ErrToolsUnsupported=%t, want %t; error=%v", gotSupport, tc.wantSupport, err)
+			}
+		})
 	}
 }

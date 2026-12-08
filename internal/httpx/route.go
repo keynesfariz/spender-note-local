@@ -82,8 +82,17 @@ func DecodeJSONWithKeys(w http.ResponseWriter, r *http.Request, dst any) (map[st
 
 // ParseListTransactionsParams parses shared transaction filter query parameters.
 func ParseListTransactionsParams(q url.Values) domain.ListTransactionsParams {
-	minAmountMinor, _ := strconv.ParseInt(q.Get("minAmount"), 10, 64)
-	maxAmountMinor, _ := strconv.ParseInt(q.Get("maxAmount"), 10, 64)
+	var minAmountMinor, maxAmountMinor *int64
+	if raw := q.Get("minAmount"); raw != "" {
+		if value, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			minAmountMinor = &value
+		}
+	}
+	if raw := q.Get("maxAmount"); raw != "" {
+		if value, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			maxAmountMinor = &value
+		}
+	}
 	kind := q.Get("kind")
 	if kind == "" {
 		kind = q.Get("type")

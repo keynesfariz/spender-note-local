@@ -19,6 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
 import { accountOptionsQuery, accountsQuery } from "@/lib/api/accounts"
+import { assistantThreadsQuery } from "@/lib/api/assistant"
 import { categoriesQuery } from "@/lib/api/categories"
 import {
   gmailStatusQuery,
@@ -50,15 +51,10 @@ const ROUTE_PREFETCHERS: Record<string, (queryClient: QueryClient) => void> = {
   },
   "/transactions": (queryClient) => {
     void queryClient.query(localeQuery()).catch(noop)
-    void queryClient
-      .query(transactionsQuery(DEFAULT_LEDGER_PARAMS))
-      .catch(noop)
+    void queryClient.query(transactionsQuery(DEFAULT_LEDGER_PARAMS)).catch(noop)
   },
   "/assistant": (queryClient) => {
-    void queryClient.query({
-      queryKey: ["assistant", "threads"],
-      queryFn: async () => fetch("/api/assistant/threads").then((res) => res.json()),
-    }).catch(noop)
+    void queryClient.query(assistantThreadsQuery()).catch(noop)
   },
   "/import": (queryClient) => {
     void queryClient.query(localeQuery()).catch(noop)
@@ -79,7 +75,10 @@ const ROUTE_PREFETCHERS: Record<string, (queryClient: QueryClient) => void> = {
   },
 }
 
-function getSyncButtonLabel(isRunning: boolean | undefined, isPending: boolean) {
+function getSyncButtonLabel(
+  isRunning: boolean | undefined,
+  isPending: boolean
+) {
   if (isRunning) return "Syncing..."
   if (isPending) return "Starting..."
   return "Sync now"

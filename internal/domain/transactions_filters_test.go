@@ -7,6 +7,10 @@ import (
 	"portspendernote/internal/db"
 )
 
+func int64Ptr(value int64) *int64 {
+	return &value
+}
+
 func TestListTransactions_ExtendedFilters(t *testing.T) {
 	gdb := openDomainTestDB(t)
 	tagged, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
@@ -37,7 +41,7 @@ func TestListTransactions_ExtendedFilters(t *testing.T) {
 	}
 
 	bounded, err := ListTransactions(gdb, ListTransactionsParams{
-		LedgerRange: "all", MinAmountMinor: 1000, MaxAmountMinor: 1000,
+		LedgerRange: "all", MinAmountMinor: int64Ptr(1000), MaxAmountMinor: int64Ptr(1000),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -46,12 +50,30 @@ func TestListTransactions_ExtendedFilters(t *testing.T) {
 		t.Fatalf("amount bounds mismatch: %+v", bounded.Items)
 	}
 
+	zero := int64(0)
+	zeroMax, err := ListTransactions(gdb, ListTransactionsParams{
+		LedgerRange: "all", MaxAmountMinor: &zero,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if zeroMax.TotalCount != 0 {
+		t.Fatalf("zero max amount should match no positive transactions, got %d", zeroMax.TotalCount)
+	}
+
 	typed, err := ListTransactions(gdb, ListTransactionsParams{Kind: "expense", LedgerRange: "all"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if typed.TotalCount != 2 || typed.Items[0].ID == taggedOther.ID && typed.Items[1].ID == tagged.ID {
-		// Both manual transactions are expense; this assertion only establishes kind filtering.
+	if typed.TotalCount != 2 || len(typed.Items) != 2 {
+		t.Fatalf("expected both expense transactions, got %+v", typed)
+	}
+	gotIDs := map[string]bool{}
+	for _, item := range typed.Items {
+		gotIDs[item.ID] = true
+	}
+	if !gotIDs[tagged.ID] || !gotIDs[taggedOther.ID] {
+		t.Fatalf("expected both created expense rows, got %+v", typed.Items)
 	}
 }
 

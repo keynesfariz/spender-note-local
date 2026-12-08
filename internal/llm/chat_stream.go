@@ -102,7 +102,7 @@ func (c *Client) StreamChatCompletion(ctx context.Context, req StreamChatRequest
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		message := strings.TrimSpace(string(raw))
-		if res.StatusCode == http.StatusBadRequest && len(req.Tools) > 0 {
+		if res.StatusCode == http.StatusBadRequest && len(req.Tools) > 0 && isToolsUnsupportedMessage(message) {
 			return nil, fmt.Errorf("%w: HTTP 400: %s", ErrToolsUnsupported, message)
 		}
 		return nil, &RuntimeError{Message: fmt.Sprintf("Local LLM server returned HTTP %d: %s", res.StatusCode, message)}
@@ -193,4 +193,26 @@ func (c *Client) StreamChatCompletion(ctx context.Context, req StreamChatRequest
 		})
 	}
 	return &StreamChatResult{Content: content.String(), ToolCalls: calls}, nil
+}
+
+func isToolsUnsupportedMessage(message string) bool {
+	message = strings.ToLower(message)
+	mentionsToolCalling := strings.Contains(message, "tool") ||
+		strings.Contains(message, "function call") ||
+		strings.Contains(message, "function_call")
+	if !mentionsToolCalling {
+		return false
+	}
+	for _, unsupported := range []string{
+		"unsupported", "not supported", "does not support", "doesn't support",
+		"not available", "unavailable", "not implemented", "disabled",
+		"unknown parameter", "unknown field", "unexpected field",
+		"unrecognized field", "unrecognized request argument",
+		"not allowed", "not permitted",
+	} {
+		if strings.Contains(message, unsupported) {
+			return true
+		}
+	}
+	return false
 }

@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/google/uuid"
@@ -18,12 +20,12 @@ type AssistantThreadView struct {
 }
 
 type AssistantMessageView struct {
-	ID            string `json:"id"`
-	ThreadID      string `json:"threadId"`
-	Role          string `json:"role"`
-	Content       string `json:"content"`
-	ArtifactsJSON string `json:"artifactsJson"`
-	CreatedAt     string `json:"createdAt"`
+	ID        string                  `json:"id"`
+	ThreadID  string                  `json:"threadId"`
+	Role      string                  `json:"role"`
+	Content   string                  `json:"content"`
+	Artifacts []AssistantToolArtifact `json:"artifacts"`
+	CreatedAt string                  `json:"createdAt"`
 }
 
 func CreateAssistantThread(gdb *gorm.DB, title string) (*AssistantThreadView, error) {
@@ -41,7 +43,7 @@ func CreateAssistantThread(gdb *gorm.DB, title string) (*AssistantThreadView, er
 	if err := gdb.Create(&thread).Error; err != nil {
 		return nil, err
 	}
-	return assistantThreadView(thread, nil), nil
+	return assistantThreadView(thread, nil)
 }
 
 func ListAssistantThreads(gdb *gorm.DB) ([]AssistantThreadView, error) {
@@ -51,7 +53,11 @@ func ListAssistantThreads(gdb *gorm.DB) ([]AssistantThreadView, error) {
 	}
 	threads := make([]AssistantThreadView, 0, len(rows))
 	for _, row := range rows {
-		threads = append(threads, *assistantThreadView(row, nil))
+		thread, err := assistantThreadView(row, nil)
+		if err != nil {
+			return nil, err
+		}
+		threads = append(threads, *thread)
 	}
 	return threads, nil
 }
@@ -65,10 +71,24 @@ func GetAssistantThread(gdb *gorm.DB, id string) (*AssistantThreadView, error) {
 		return nil, err
 	}
 	var messages []db.AssistantMessage
-	if err := gdb.Where("thread_id = ?", id).Order("created_at ASC").Find(&messages).Error; err != nil {
+	if err := gdb.Where("thread_id = ?", id).Order("created_at ASC, rowid ASC").Find(&messages).Error; err != nil {
 		return nil, err
 	}
-	return assistantThreadView(thread, messages), nil
+	return assistantThreadView(thread, messages)
+}
+
+func GetAssistantUserMessage(gdb *gorm.DB, threadID, messageID string) (*AssistantMessageView, error) {
+	var message db.AssistantMessage
+	if err := gdb.Where(
+		"id = ? AND thread_id = ? AND role = ?",
+		messageID, threadID, "user",
+	).First(&message).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, &NotFoundError{Message: "User message not found in this Assistant thread."}
+		}
+		return nil, err
+	}
+	return assistantMessageView(message)
 }
 
 func AppendAssistantMessage(gdb *gorm.DB, threadID, role, content, artifactsJSON string) (*AssistantMessageView, error) {
@@ -92,6 +112,10 @@ func AppendAssistantMessage(gdb *gorm.DB, threadID, role, content, artifactsJSON
 		ArtifactsJSON: artifactsJSON,
 		CreatedAt:     now,
 	}
+	view, err := assistantMessageView(message)
+	if err != nil {
+		return nil, err
+	}
 	if err := gdb.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&message).Error; err != nil {
 			return err
@@ -100,7 +124,7 @@ func AppendAssistantMessage(gdb *gorm.DB, threadID, role, content, artifactsJSON
 	}); err != nil {
 		return nil, err
 	}
-	return assistantMessageView(message), nil
+	return view, nil
 }
 
 func DeleteAssistantThread(gdb *gorm.DB, id string) error {
@@ -114,7 +138,7 @@ func DeleteAssistantThread(gdb *gorm.DB, id string) error {
 	return nil
 }
 
-func assistantThreadView(thread db.AssistantThread, messages []db.AssistantMessage) *AssistantThreadView {
+func assistantThreadView(thread db.AssistantThread, messages []db.AssistantMessage) (*AssistantThreadView, error) {
 	view := &AssistantThreadView{
 		ID:        thread.ID,
 		Title:     thread.Title,
@@ -123,22 +147,36 @@ func assistantThreadView(thread db.AssistantThread, messages []db.AssistantMessa
 	}
 	if messages == nil {
 		view.Messages = nil
-		return view
+		return view, nil
 	}
 	view.Messages = make([]AssistantMessageView, 0, len(messages))
 	for _, message := range messages {
-		view.Messages = append(view.Messages, *assistantMessageView(message))
+		messageView, err := assistantMessageView(message)
+		if err != nil {
+			return nil, err
+		}
+		view.Messages = append(view.Messages, *messageView)
 	}
-	return view
+	return view, nil
 }
 
-func assistantMessageView(message db.AssistantMessage) *AssistantMessageView {
-	return &AssistantMessageView{
-		ID:            message.ID,
-		ThreadID:      message.ThreadID,
-		Role:          message.Role,
-		Content:       message.Content,
-		ArtifactsJSON: message.ArtifactsJSON,
-		CreatedAt:     message.CreatedAt,
+func assistantMessageView(message db.AssistantMessage) (*AssistantMessageView, error) {
+	artifacts := []AssistantToolArtifact{}
+	if raw := strings.TrimSpace(message.ArtifactsJSON); raw != "" {
+		if strings.HasPrefix(raw, "[") {
+			if err := json.Unmarshal([]byte(raw), &artifacts); err != nil {
+				return nil, err
+			}
+		} else if !json.Valid([]byte(raw)) {
+			return nil, errors.New("assistant message artifacts are not valid JSON")
+		}
 	}
+	return &AssistantMessageView{
+		ID:        message.ID,
+		ThreadID:  message.ThreadID,
+		Role:      message.Role,
+		Content:   message.Content,
+		Artifacts: artifacts,
+		CreatedAt: message.CreatedAt,
+	}, nil
 }

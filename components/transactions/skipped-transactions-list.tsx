@@ -16,14 +16,14 @@ import {
 import { buildCategoryIconMap } from "@/lib/categories"
 import { formatMinorCurrency, formatUtcInTimezone } from "@/lib/format"
 
-export type SkippedTransactionsData = {
+type SkippedTransactionsData = {
   rows: GhostRowItem[]
   timezone?: string | null
   isLoading: boolean
   errorMessage: string | null
 }
 
-export type SkippedTransactionsTriageState = {
+type SkippedTransactionsTriageState = {
   withoutDraft: boolean
   triageError: string | null
   pendingTriageVerdict: Pick<
@@ -33,13 +33,13 @@ export type SkippedTransactionsTriageState = {
   isUndoing: boolean
 }
 
-export type SkippedTransactionsPagination = {
+type SkippedTransactionsPagination = {
   page: number
   totalPages: number
   onPageChange: (page: number) => void
 }
 
-export type SkippedTransactionsActions = {
+type SkippedTransactionsActions = {
   onWithoutDraftChange: (value: boolean) => void
   onCardPayment: (row: GhostRowItem) => void
   onTriageVerdict: (

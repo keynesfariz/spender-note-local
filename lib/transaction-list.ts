@@ -1,7 +1,7 @@
 import type { AccountOption } from "@/lib/api/types.generated"
 import { buildCategorySelectOptions } from "@/lib/categories"
 
-export type FilterSelectItem = {
+type FilterSelectItem = {
   value: string
   label: string
 }

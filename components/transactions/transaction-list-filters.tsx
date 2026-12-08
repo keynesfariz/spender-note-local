@@ -30,7 +30,7 @@ const TRANSACTION_SOURCE_OPTIONS: readonly {
   { value: "manual", label: "Manual" },
 ]
 
-export type TransactionListFilterValues = {
+type TransactionListFilterValues = {
   search: string
   searchResetKey: number
   category: string
@@ -40,14 +40,14 @@ export type TransactionListFilterValues = {
   unreviewedOnly: boolean
 }
 
-export type TransactionListFilterOptions = {
+type TransactionListFilterOptions = {
   categoryFilterItems: { value: string; label: string }[]
   tagFilterItems: { value: string; label: string }[]
   accountFilterItems: { value: string; label: string }[]
   categoryIconMap: ReadonlyMap<string, string>
 }
 
-export type TransactionListFilterActions = {
+type TransactionListFilterActions = {
   onSearchChange: (value: string) => void
   onCategoryChange: (value: string) => void
   onTagChange: (value: string) => void

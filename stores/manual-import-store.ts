@@ -6,12 +6,12 @@ import {
 } from "@/lib/manual-import"
 
 export type ManualImportWizardStep = 1 | 2 | 3
-export type ManualImportPreviewFilter = "all" | "attention"
+type ManualImportPreviewFilter = "all" | "attention"
 export type ManualImportParseContext = Parameters<
   typeof parseManualImportJson
 >[1]
 
-export type ManualImportValidation = {
+type ManualImportValidation = {
   context: ManualImportParseContext
   result: ParseManualImportResult
 }

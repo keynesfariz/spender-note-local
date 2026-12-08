@@ -7,7 +7,7 @@ import type {
 export const TRANSACTION_SOURCE_VALUES = ["all", "gmail", "manual"] as const
 export type TransactionSourceFilter = (typeof TRANSACTION_SOURCE_VALUES)[number]
 
-export type LedgerUrlFilters = {
+type LedgerUrlFilters = {
   from: string | null
   to: string | null
   range: "all" | null

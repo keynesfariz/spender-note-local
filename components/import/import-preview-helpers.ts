@@ -1,12 +1,12 @@
 import type { ParsedManualImportRow } from "@/lib/manual-import"
 
-export type PreviewCurrencyTotal = {
+type PreviewCurrencyTotal = {
   currency: string
   expensesMinor: number
   incomeMinor: number
 }
 
-export type PreviewSummaryStats = {
+type PreviewSummaryStats = {
   totals: PreviewCurrencyTotal[]
   dateSpan: string | null
 }

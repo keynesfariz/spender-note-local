@@ -24,7 +24,7 @@ import {
 import { type TransactionListItem } from "@/lib/api/types.generated"
 import { getMergeEligibility } from "@/lib/transaction-merge"
 
-export type TransactionListBulkBarProps = {
+type TransactionListBulkBarProps = {
   selectedTransactions: TransactionListItem[]
   hasTransactions: boolean
   isLoading: boolean

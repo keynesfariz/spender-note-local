@@ -1,6 +1,6 @@
 import type { AccountType } from "@/lib/api"
 
-export type AccountTypeBadgeStyle = {
+type AccountTypeBadgeStyle = {
   className: string
   label: string
 }

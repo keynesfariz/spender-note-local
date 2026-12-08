@@ -5,7 +5,7 @@ import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { AccountFormError, IdentifierDraft } from "@/lib/account-form"
 
-export interface AccountIdentifiersTabProps {
+interface AccountIdentifiersTabProps {
   formId: string
   identifiers: IdentifierDraft[]
   formError: AccountFormError | null

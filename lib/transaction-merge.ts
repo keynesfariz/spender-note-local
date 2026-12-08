@@ -1,6 +1,6 @@
 import type { TransactionListItem } from "./api/types.generated"
 
-export type MergeEligibility = {
+type MergeEligibility = {
   canDuplicate: boolean
   duplicateReason: string | null
   canCombine: boolean

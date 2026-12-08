@@ -27,7 +27,7 @@ import type { AccountOption, CategorySummary } from "@/lib/api/types.generated"
 
 export { UNASSIGNED_ACCOUNT }
 
-export type TransactionFormValues = {
+type TransactionFormValues = {
   remark: string
   amount?: string
   category: string
@@ -36,14 +36,14 @@ export type TransactionFormValues = {
   time?: string
 }
 
-export type TransactionFormOptions = {
+type TransactionFormOptions = {
   categories?: CategorySummary[]
   accounts: AccountOption[]
   tagPicker?: ComponentProps<typeof TagMultiSelect>
   tagPickerKey?: string
 }
 
-export type TransactionFormHandlers = {
+type TransactionFormHandlers = {
   onRemarkChange: (value: string) => void
   onAmountChange?: (value: string) => void
   onCategoryChange: (value: string) => void
@@ -52,7 +52,7 @@ export type TransactionFormHandlers = {
   onTimeChange?: (value: string) => void
 }
 
-export type TransactionFormMeta = {
+type TransactionFormMeta = {
   remarkRequired?: boolean
   remarkPlaceholder?: string
   remarkError?: string | null
@@ -232,7 +232,7 @@ export function TransactionFormFields({
   )
 }
 
-export function TransactionTagsField({
+function TransactionTagsField({
   valid,
   picker,
   pickerKey,

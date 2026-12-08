@@ -52,7 +52,7 @@ export interface AccountFormPayload {
   identifiers: AccountIdentifierInput[]
 }
 
-export type AccountFormValidationResult =
+type AccountFormValidationResult =
   | { ok: true; payload: AccountFormPayload }
   | { ok: false; tab: AccountTab; fieldId: string; message: string }
 

@@ -22,7 +22,7 @@ import type { ManualMergeMode } from "./manual-merge-dialog"
 import { TransactionListBulkBar } from "./transaction-list-bulk-bar"
 import { TransactionRow } from "./transaction-row"
 
-export type TransactionListData = {
+type TransactionListData = {
   transactions: TransactionListItem[]
   accounts: AccountOption[]
   timezone: string | null | undefined
@@ -31,14 +31,14 @@ export type TransactionListData = {
   onRetry?: () => void
 }
 
-export type TransactionListPaginationProps = {
+type TransactionListPaginationProps = {
   page: number
   pageSize: number
   totalCount: number
   onPageChange: (nextPage: number) => void
 }
 
-export type TransactionListActionProps = {
+type TransactionListActionProps = {
   onSelectTransaction: (id: string) => void
   onMarkAsTransfer: (selected: TransactionListItem[]) => void
   onMarkReviewed: (ids: string[]) => void
@@ -50,7 +50,7 @@ export type TransactionListActionProps = {
   onResetDeleteError: () => void
 }
 
-export type TransactionListSelectionProps = {
+type TransactionListSelectionProps = {
   selectedTransactions: TransactionListItem[]
   deleteDialogOpen: boolean
   onDeleteDialogOpenChange: (open: boolean) => void

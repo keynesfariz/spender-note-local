@@ -242,7 +242,7 @@ export type ImportManualTransactionRowInput = {
   note?: string
 }
 
-export type ImportManualTransactionsResponse = {
+type ImportManualTransactionsResponse = {
   importedCount: number
   ids: string[]
 }

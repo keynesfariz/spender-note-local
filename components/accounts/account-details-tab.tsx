@@ -37,7 +37,7 @@ const ACCOUNT_TYPE_OPTIONS = ACCOUNT_TYPES.map((value) => ({
   label: ACCOUNT_TYPE_LABELS[value],
 }))
 
-export interface AccountDetailsTabProps {
+interface AccountDetailsTabProps {
   account?: AccountSummary | null
   currency: string
   fieldIds: AccountFormFieldIds

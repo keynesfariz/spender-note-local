@@ -7,7 +7,7 @@
   ],
   "overrides": [
     {
-      "files": ["components/ui/**"],
+      "files": ["components/ui/**", "lib/api/types.generated.ts"],
       "rules": {
         "unused-exports": "off",
         "unused-types": "off"

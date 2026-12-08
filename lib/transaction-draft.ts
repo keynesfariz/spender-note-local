@@ -71,7 +71,7 @@ export type InspectorDraftField =
 export type MagicField =
   "Remark" | "Category" | "Date" | "Time" | "Note" | "Tags"
 
-export type TransactionDraftBaseline = {
+type TransactionDraftBaseline = {
   key: string
   currency: string
   date: string
@@ -101,7 +101,7 @@ export type TransactionDraftState = TransactionDraftEditableValues & {
   magicChangedFields: ReadonlySet<MagicField>
 }
 
-export type TransactionDraftAction =
+type TransactionDraftAction =
   | {
       type: "reset_inspector"
       tx: TransactionListItem

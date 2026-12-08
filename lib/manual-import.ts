@@ -2,7 +2,7 @@ import type { ImportManualTransactionRowInput } from "@/lib/api/transactions"
 import { DEFAULT_CATEGORY } from "@/lib/categories"
 import { dateTimeInputToUtcIso, parseDecimalToMinorClient } from "@/lib/format"
 
-export type ManualImportPromptInput = {
+type ManualImportPromptInput = {
   accountName: string
   accountType: string
   currency: string

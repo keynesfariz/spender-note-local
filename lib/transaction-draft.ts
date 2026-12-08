@@ -242,6 +242,44 @@ export function createCombineDraft(
   }
 }
 
+function areSortedStringsEqual(
+  prev: readonly string[],
+  next: readonly string[]
+): boolean {
+  if (prev.length !== next.length) return false
+  if (prev.length === 0) return true
+  const prevSorted = prev.toSorted()
+  const nextSorted = next.toSorted()
+  return prevSorted.every((val, i) => val === nextSorted[i])
+}
+
+function resolveDraftTagNames(
+  rawDraftNames: readonly string[],
+  knownByLower: ReadonlyMap<string, TagSummary>,
+  selectedNamesLower: ReadonlySet<string>,
+  selectTagId: (id: string) => void
+): string[] {
+  const nextDrafts: string[] = []
+  const seenDraftLower = new Set<string>()
+  for (const rawName of rawDraftNames) {
+    const trimmed = rawName.trim()
+    if (!trimmed) continue
+    const lower = trimmed.toLowerCase()
+    if (seenDraftLower.has(lower)) continue
+
+    const known = knownByLower.get(lower)
+    if (known) {
+      selectTagId(known.id)
+      continue
+    }
+    if (selectedNamesLower.has(lower)) continue
+
+    seenDraftLower.add(lower)
+    nextDrafts.push(trimmed)
+  }
+  return nextDrafts
+}
+
 function mergeEnrichedPreviewTags(
   preview: TransactionEnrichmentPreview,
   currentSelectedTagIds: string[],
@@ -254,6 +292,13 @@ function mergeEnrichedPreviewTags(
 } {
   let nextSelected: string[] | null = null
   const selectedSet = new Set(currentSelectedTagIds)
+  const selectTagId = (id: string) => {
+    if (selectedSet.has(id)) return
+    selectedSet.add(id)
+    nextSelected ??= [...currentSelectedTagIds]
+    nextSelected.push(id)
+  }
+
   const knownByLower = new Map<string, TagSummary>()
   const selectedNamesLower = new Set<string>()
   for (const tag of knownTags) {
@@ -265,49 +310,19 @@ function mergeEnrichedPreviewTags(
   }
 
   for (const matched of preview.existing_tags ?? []) {
-    if (!selectedSet.has(matched.id)) {
-      selectedSet.add(matched.id)
-      nextSelected ??= [...currentSelectedTagIds]
-      nextSelected.push(matched.id)
-    }
+    selectTagId(matched.id)
     selectedNamesLower.add(matched.name.trim().toLowerCase())
   }
 
-  const nextDrafts: string[] = []
-  const seenDraftLower = new Set<string>()
-  for (const rawName of preview.draft_tag_names ?? []) {
-    const trimmed = rawName.trim()
-    if (!trimmed) continue
-    const lower = trimmed.toLowerCase()
-    if (seenDraftLower.has(lower)) continue
-
-    const known = knownByLower.get(lower)
-    if (known) {
-      if (!selectedSet.has(known.id)) {
-        selectedSet.add(known.id)
-        nextSelected ??= [...currentSelectedTagIds]
-        nextSelected.push(known.id)
-      }
-      continue
-    }
-
-    if (selectedNamesLower.has(lower)) continue
-    seenDraftLower.add(lower)
-    nextDrafts.push(trimmed)
-  }
+  const nextDrafts = resolveDraftTagNames(
+    preview.draft_tag_names ?? [],
+    knownByLower,
+    selectedNamesLower,
+    selectTagId
+  )
 
   const selectedChanged = nextSelected !== null
-  let draftsChanged = currentDraftTagNames.length !== nextDrafts.length
-  if (!draftsChanged && currentDraftTagNames.length > 0) {
-    const prevSorted = currentDraftTagNames.toSorted()
-    const nextSorted = nextDrafts.toSorted()
-    for (let i = 0; i < prevSorted.length; i++) {
-      if (prevSorted[i] !== nextSorted[i]) {
-        draftsChanged = true
-        break
-      }
-    }
-  }
+  const draftsChanged = !areSortedStringsEqual(currentDraftTagNames, nextDrafts)
 
   return {
     nextSelectedTagIds: nextSelected ?? currentSelectedTagIds,
@@ -325,6 +340,30 @@ function resolveEnrichedDateTimeInputs(
   const nextTime = utcToTimeInputValue(occurredAtUtc, timezone)
   if (!nextDate || !nextTime) return null
   return { date: nextDate, time: nextTime }
+}
+
+function computeMagicFieldDiff(
+  edits: ReadonlySet<InspectorDraftField>,
+  fieldUpdates: readonly [boolean, MagicField, InspectorDraftField][]
+): {
+  changed: Set<MagicField>
+  nextEdits: ReadonlySet<InspectorDraftField>
+  magicStatus: string
+} {
+  const changed = new Set<MagicField>()
+  let nextEdits: Set<InspectorDraftField> | null = null
+  for (const [isChanged, magicField, editField] of fieldUpdates) {
+    if (!isChanged) continue
+    changed.add(magicField)
+    if (!edits.has(editField)) {
+      nextEdits ??= new Set(edits)
+      nextEdits.add(editField)
+    }
+  }
+  const magicStatus = changed.size
+    ? `Magic updated: ${[...changed].join(", ")}. Review before saving.`
+    : "Magic made no changes."
+  return { changed, nextEdits: nextEdits ?? edits, magicStatus }
 }
 
 function applyMagicPreview(
@@ -348,56 +387,28 @@ function applyMagicPreview(
     )
 
   const remarkChanged = state.remark.trim() !== preview.remark.trim()
-  const nextRemark = preview.remark
-  const nextRemarkUserEdited = remarkChanged ? false : state.remarkUserEdited
-  const nextCategory = preview.category
   const nextDate = dateTime?.date ?? state.date
   const nextTime = dateTime?.time ?? state.time
   const nextNote = preview.note ?? ""
 
-  const changed = new Set<MagicField>()
-  let nextEdits: Set<InspectorDraftField> | null = null
-  const markEdited = (field: InspectorDraftField) => {
-    if (state.edits.has(field)) return
-    nextEdits ??= new Set(state.edits)
-    nextEdits.add(field)
-  }
-
-  if (remarkChanged) {
-    changed.add("Remark")
-    markEdited("remark")
-  }
-  if (state.category !== nextCategory) {
-    changed.add("Category")
-    markEdited("category")
-  }
-  if (state.date !== nextDate) {
-    changed.add("Date")
-    markEdited("date")
-  }
-  if (state.time !== nextTime) {
-    changed.add("Time")
-    markEdited("date")
-  }
-  if (state.note.trim() !== nextNote.trim()) {
-    changed.add("Note")
-    markEdited("note")
-  }
-  if (tagsChanged) {
-    changed.add("Tags")
-    markEdited("tags")
-  }
-
-  const magicStatus = changed.size
-    ? `Magic updated: ${[...changed].join(", ")}. Review before saving.`
-    : "Magic made no changes."
+  const { changed, nextEdits, magicStatus } = computeMagicFieldDiff(
+    state.edits,
+    [
+      [remarkChanged, "Remark", "remark"],
+      [state.category !== preview.category, "Category", "category"],
+      [state.date !== nextDate, "Date", "date"],
+      [state.time !== nextTime, "Time", "date"],
+      [state.note.trim() !== nextNote.trim(), "Note", "note"],
+      [tagsChanged, "Tags", "tags"],
+    ]
+  )
 
   return {
     ...state,
-    edits: nextEdits ?? state.edits,
-    remark: nextRemark,
-    remarkUserEdited: nextRemarkUserEdited,
-    category: nextCategory,
+    edits: nextEdits,
+    remark: preview.remark,
+    remarkUserEdited: remarkChanged ? false : state.remarkUserEdited,
+    category: preview.category,
     date: nextDate,
     time: nextTime,
     note: nextNote,
@@ -406,6 +417,61 @@ function applyMagicPreview(
     magicStatus,
     magicChangedFields: changed,
   }
+}
+
+function applyDraftEdit(
+  state: TransactionDraftState,
+  field: InspectorDraftField,
+  patchInput:
+    | Partial<TransactionDraftEditableValues>
+    | ((
+        current: TransactionDraftEditableValues
+      ) => Partial<TransactionDraftEditableValues>)
+): TransactionDraftState {
+  const patch =
+    typeof patchInput === "function" ? patchInput(state) : patchInput
+  const alreadyEdited = state.edits.has(field)
+  const hasValueChange = (
+    Object.keys(patch) as (keyof TransactionDraftEditableValues)[]
+  ).some((key) => !Object.is(state[key], patch[key]))
+  if (alreadyEdited && !hasValueChange) {
+    return state
+  }
+  const nextEdits = alreadyEdited
+    ? state.edits
+    : new Set([...state.edits, field])
+  return {
+    ...state,
+    ...patch,
+    edits: nextEdits,
+  }
+}
+
+function clearMagicState(state: TransactionDraftState): TransactionDraftState {
+  if (state.magicStatus === null && state.magicChangedFields.size === 0) {
+    return state
+  }
+  return {
+    ...state,
+    magicStatus: null,
+    magicChangedFields: new Set<MagicField>(),
+  }
+}
+
+function formatDraftAmount(
+  state: TransactionDraftState
+): TransactionDraftState {
+  const formatted = groupAmountInput(state.amount)
+  return formatted === state.amount ? state : { ...state, amount: formatted }
+}
+
+function setTagCreatePending(
+  state: TransactionDraftState,
+  pending: boolean
+): TransactionDraftState {
+  return state.tagCreatePending === pending
+    ? state
+    : { ...state, tagCreatePending: pending }
 }
 
 export function transactionDraftReducer(
@@ -417,41 +483,13 @@ export function transactionDraftReducer(
       return createInspectorDraft(action.tx, action.timezone)
     case "reset_combine":
       return createCombineDraft(action.transactions, action.timezone)
-    case "edit": {
-      const patch =
-        typeof action.patch === "function" ? action.patch(state) : action.patch
-      const alreadyEdited = state.edits.has(action.field)
-      const hasValueChange = (
-        Object.keys(patch) as (keyof TransactionDraftEditableValues)[]
-      ).some((key) => !Object.is(state[key], patch[key]))
-      if (alreadyEdited && !hasValueChange) {
-        return state
-      }
-      const nextEdits = alreadyEdited
-        ? state.edits
-        : new Set([...state.edits, action.field])
-      return {
-        ...state,
-        ...patch,
-        edits: nextEdits,
-      }
-    }
+    case "edit":
+      return applyDraftEdit(state, action.field, action.patch)
     case "set_tag_create_pending":
-      if (state.tagCreatePending === action.pending) return state
-      return {
-        ...state,
-        tagCreatePending: action.pending,
-      }
+      return setTagCreatePending(state, action.pending)
     case "magic_start":
     case "magic_clear":
-      if (state.magicStatus === null && state.magicChangedFields.size === 0) {
-        return state
-      }
-      return {
-        ...state,
-        magicStatus: null,
-        magicChangedFields: new Set<MagicField>(),
-      }
+      return clearMagicState(state)
     case "magic_apply":
       return applyMagicPreview(
         state,
@@ -459,14 +497,8 @@ export function transactionDraftReducer(
         action.knownTags,
         action.timezone
       )
-    case "format_amount": {
-      const formatted = groupAmountInput(state.amount)
-      if (formatted === state.amount) return state
-      return {
-        ...state,
-        amount: formatted,
-      }
-    }
+    case "format_amount":
+      return formatDraftAmount(state)
   }
 }
 
@@ -480,82 +512,107 @@ export function canStartMagicEnrich(
   return !state.tagCreatePending && !isEnriching && !extraDisabled
 }
 
-export function buildInspectorPatch(
-  state: Pick<
-    TransactionDraftState,
-    | "baseline"
-    | "edits"
-    | "remark"
-    | "remarkUserEdited"
-    | "amount"
-    | "category"
-    | "selectedTagIds"
-    | "draftTagNames"
-    | "accountId"
-    | "date"
-    | "time"
-    | "note"
-    | "convertToLocalCurrency"
-  >,
-  tx: {
-    id: string
-    currency: string
-    isIncome: boolean
-    receivingCurrency: string
-    localCurrency: string
+type InspectorPatchState = Pick<
+  TransactionDraftState,
+  | "baseline"
+  | "edits"
+  | "remark"
+  | "remarkUserEdited"
+  | "amount"
+  | "category"
+  | "selectedTagIds"
+  | "draftTagNames"
+  | "accountId"
+  | "date"
+  | "time"
+  | "note"
+  | "convertToLocalCurrency"
+>
+
+type InspectorPatchTx = {
+  id: string
+  currency: string
+  isIncome: boolean
+  receivingCurrency: string
+  localCurrency: string
+}
+
+function resolveInspectorAmountPatch(
+  state: InspectorPatchState,
+  baseline: TransactionDraftBaseline,
+  tx: InspectorPatchTx
+): { amount_minor?: number; convertToLocalCurrency?: boolean } {
+  const saveAmount = state.edits.has("amount") || state.convertToLocalCurrency
+  if (!saveAmount) return {}
+  if (baseline.currency !== tx.currency) {
+    throw new Error(
+      "The transaction currency changed. Reopen it before editing the amount."
+    )
   }
+  const targetCurrency = tx.isIncome
+    ? tx.receivingCurrency
+    : state.convertToLocalCurrency
+      ? tx.localCurrency
+      : tx.currency
+  return {
+    amount_minor: parseDecimalToMinorClient(state.amount, targetCurrency),
+    convertToLocalCurrency: state.convertToLocalCurrency,
+  }
+}
+
+function resolveInspectorOccurredAt(
+  state: InspectorPatchState,
+  baseline: TransactionDraftBaseline
+): string | undefined {
+  const saveDate =
+    state.edits.has("date") &&
+    (state.date !== baseline.date || state.time !== baseline.time)
+  if (!saveDate) return undefined
+  if (!state.date.trim() || !state.time.trim()) {
+    throw new Error("Enter the occurred date and time before saving.")
+  }
+  return dateTimeInputToUtcIso(state.date, state.time, baseline.timezone)
+}
+
+function resolveInspectorRemarkPatch(
+  state: InspectorPatchState,
+  isIncome: boolean
+): { remark?: string; remark_user_edited?: boolean } {
+  if (!state.edits.has("remark")) return {}
+  const trimmedRemark = state.remark.trim()
+  if (!isIncome && !trimmedRemark) {
+    throw new Error("Remark is required.")
+  }
+  return {
+    remark: trimmedRemark,
+    remark_user_edited: state.remarkUserEdited,
+  }
+}
+
+export function buildInspectorPatch(
+  state: InspectorPatchState,
+  tx: InspectorPatchTx
 ): Parameters<typeof updateTransactionApi>[0] {
   const { baseline, edits } = state
   if (!baseline) {
     throw new Error("Transaction draft baseline is missing.")
   }
 
-  const { isIncome, receivingCurrency, localCurrency } = tx
-  const saveAmount = edits.has("amount") || state.convertToLocalCurrency
-  if (saveAmount && baseline.currency !== tx.currency) {
-    throw new Error(
-      "The transaction currency changed. Reopen it before editing the amount."
-    )
-  }
-  const targetCurrency = isIncome
-    ? receivingCurrency
-    : state.convertToLocalCurrency
-      ? localCurrency
-      : tx.currency
-  const saveDate =
-    edits.has("date") &&
-    (state.date !== baseline.date || state.time !== baseline.time)
-
-  if (saveDate && (!state.date.trim() || !state.time.trim())) {
-    throw new Error("Enter the occurred date and time before saving.")
-  }
-
-  const saveRemark = edits.has("remark")
-  const trimmedRemark = state.remark.trim()
-  if (saveRemark && !isIncome && !trimmedRemark) {
-    throw new Error("Remark is required.")
-  }
+  const whenEdited = <T>(field: InspectorDraftField, value: () => T) =>
+    edits.has(field) ? value() : undefined
 
   return {
     id: tx.id,
-    remark: saveRemark ? trimmedRemark : undefined,
-    remark_user_edited: saveRemark ? state.remarkUserEdited : undefined,
-    amount_minor: saveAmount
-      ? parseDecimalToMinorClient(state.amount, targetCurrency)
-      : undefined,
-    category: edits.has("category") ? state.category : undefined,
-    tag_ids: edits.has("tags") ? state.selectedTagIds : undefined,
-    tag_names: edits.has("tags") ? state.draftTagNames : undefined,
-    account_id: edits.has("account")
-      ? normalizeAccountId(state.accountId)
-      : undefined,
-    occurred_at_utc: saveDate
-      ? dateTimeInputToUtcIso(state.date, state.time, baseline.timezone)
-      : undefined,
-    note: edits.has("note") ? state.note.trim() || null : undefined,
-    convertToLocalCurrency: saveAmount
-      ? state.convertToLocalCurrency
-      : undefined,
+    ...resolveInspectorRemarkPatch(state, tx.isIncome),
+    ...resolveInspectorAmountPatch(state, baseline, tx),
+    category: whenEdited("category", () => state.category),
+    tag_ids: whenEdited("tags", () => state.selectedTagIds),
+    tag_names: whenEdited("tags", () => state.draftTagNames),
+    account_id: whenEdited("account", () =>
+      normalizeAccountId(state.accountId)
+    ),
+    occurred_at_utc: resolveInspectorOccurredAt(state, baseline),
+    note: whenEdited("note", () => state.note.trim() || null),
   }
 }
 

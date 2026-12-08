@@ -100,6 +100,65 @@ export function buildAccountFormState(
   }
 }
 
+type FieldParseResult<T> = { ok: true; value: T } | { ok: false; message: string }
+
+function parseInitialBalanceMinor(
+  rawBalance: string,
+  account: AccountSummary | null | undefined,
+  currency: string
+): FieldParseResult<number | null> {
+  if (account && rawBalance.trim() === "") {
+    return { ok: true, value: null }
+  }
+  try {
+    return {
+      ok: true,
+      value: parseDecimalToMinorClient(rawBalance, account?.currency || currency),
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      message: getErrorMessage(err, "Invalid initial balance."),
+    }
+  }
+}
+
+function parseInitialBalanceAsOfUtc(
+  rawAsOf: string,
+  account: AccountSummary | null | undefined,
+  timezone: string | null | undefined
+): FieldParseResult<string | undefined> {
+  const unchanged =
+    account &&
+    rawAsOf === utcToDateInputValue(account.initial_balance_as_of_utc, timezone)
+  if (unchanged) {
+    return { ok: true, value: undefined }
+  }
+  try {
+    return { ok: true, value: dateInputToUtcIso(rawAsOf, timezone) }
+  } catch (err) {
+    return { ok: false, message: getErrorMessage(err, "Invalid date.") }
+  }
+}
+
+function parseStatementDay(
+  type: AccountType,
+  rawStatementDay: string
+): FieldParseResult<number | null> {
+  const trimmed = rawStatementDay.trim()
+  if (type !== "credit_card" || trimmed === "") {
+    return { ok: true, value: null }
+  }
+  const n = Number(trimmed)
+  if (!Number.isInteger(n) || n < 1 || n > 31) {
+    return {
+      ok: false,
+      message: "Statement day must be a whole number between 1 and 31.",
+    }
+  }
+  return { ok: true, value: n }
+}
+
 export function parseAccountFormPayload(
   form: AccountFormState,
   context: {
@@ -110,74 +169,41 @@ export function parseAccountFormPayload(
   }
 ): AccountFormValidationResult {
   const { account, currency, timezone, fieldIds } = context
+  const fail = (fieldId: string, message: string): AccountFormValidationResult => ({
+    ok: false,
+    tab: "details",
+    fieldId,
+    message,
+  })
 
   const trimmedName = form.name.trim()
   if (!trimmedName) {
-    return {
-      ok: false,
-      tab: "details",
-      fieldId: fieldIds.nameId,
-      message: "Account name is required.",
-    }
+    return fail(fieldIds.nameId, "Account name is required.")
   }
 
-  const cleanedIdentifiers: AccountIdentifierInput[] = []
-  for (const row of form.identifiers) {
-    const trimmed = row.value.trim()
-    if (!trimmed) continue
-    cleanedIdentifiers.push({ value: trimmed })
+  const balance = parseInitialBalanceMinor(form.initialBalance, account, currency)
+  if (!balance.ok) {
+    return fail(fieldIds.balanceId, balance.message)
   }
 
-  let initialBalanceMinor: number | null
-  if (account && form.initialBalance.trim() === "") {
-    initialBalanceMinor = null
-  } else {
-    try {
-      initialBalanceMinor = parseDecimalToMinorClient(
-        form.initialBalance,
-        account?.currency || currency
-      )
-    } catch (err) {
-      return {
-        ok: false,
-        tab: "details",
-        fieldId: fieldIds.balanceId,
-        message: getErrorMessage(err, "Invalid initial balance."),
-      }
-    }
+  const asOf = parseInitialBalanceAsOfUtc(
+    form.initialBalanceAsOf,
+    account,
+    timezone
+  )
+  if (!asOf.ok) {
+    return fail(fieldIds.balanceDateId, asOf.message)
   }
 
-  let asOfUtc: string | undefined
-  try {
-    if (
-      !account ||
-      form.initialBalanceAsOf !==
-        utcToDateInputValue(account.initial_balance_as_of_utc, timezone)
-    ) {
-      asOfUtc = dateInputToUtcIso(form.initialBalanceAsOf, timezone)
-    }
-  } catch (err) {
-    return {
-      ok: false,
-      tab: "details",
-      fieldId: fieldIds.balanceDateId,
-      message: getErrorMessage(err, "Invalid date."),
-    }
+  const statementDay = parseStatementDay(form.type, form.statementDay)
+  if (!statementDay.ok) {
+    return fail(fieldIds.statementDayId, statementDay.message)
   }
 
-  let parsedStatementDay: number | null = null
-  if (form.type === "credit_card" && form.statementDay.trim() !== "") {
-    const n = Number(form.statementDay.trim())
-    if (!Number.isInteger(n) || n < 1 || n > 31) {
-      return {
-        ok: false,
-        tab: "details",
-        fieldId: fieldIds.statementDayId,
-        message: "Statement day must be a whole number between 1 and 31.",
-      }
-    }
-    parsedStatementDay = n
-  }
+  const cleanedIdentifiers: AccountIdentifierInput[] = form.identifiers
+    .map((row) => row.value.trim())
+    .filter(Boolean)
+    .map((value) => ({ value }))
 
   return {
     ok: true,
@@ -185,9 +211,9 @@ export function parseAccountFormPayload(
       id: account?.id,
       name: trimmedName,
       type: form.type,
-      initial_balance_minor: initialBalanceMinor,
-      initial_balance_as_of_utc: asOfUtc,
-      statement_day: parsedStatementDay,
+      initial_balance_minor: balance.value,
+      initial_balance_as_of_utc: asOf.value,
+      statement_day: statementDay.value,
       identifiers: cleanedIdentifiers,
     },
   }

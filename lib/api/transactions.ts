@@ -52,44 +52,65 @@ export type TransactionFilterParams = {
   unreviewedOnly?: boolean
 }
 
+const STRING_FILTER_KEYS: readonly [
+  keyof Omit<TransactionFilterParams, "unreviewedOnly">,
+  string,
+][] = [
+  ["month", "month"],
+  ["category", "category"],
+  ["tag", "tag"],
+  ["accountId", "accountId"],
+  ["kind", "kind"],
+  ["destinationAccountType", "destination_account_type"],
+  ["sourceType", "sourceType"],
+  ["search", "search"],
+]
+
 export function appendTransactionFilterParams(
   sp: URLSearchParams,
   params?: TransactionFilterParams
 ) {
   if (!params) return
-  if (params.month) sp.set("month", params.month)
-  if (params.category) sp.set("category", params.category)
-  if (params.tag) sp.set("tag", params.tag)
-  if (params.accountId) sp.set("accountId", params.accountId)
-  if (params.kind) sp.set("kind", params.kind)
-  if (params.destinationAccountType) {
-    sp.set("destination_account_type", params.destinationAccountType)
+  for (const [key, queryKey] of STRING_FILTER_KEYS) {
+    const value = params[key]
+    if (value) sp.set(queryKey, value)
   }
-  if (params.sourceType) sp.set("sourceType", params.sourceType)
-  if (params.search) sp.set("search", params.search)
   if (params.unreviewedOnly) sp.set("unreviewedOnly", "true")
 }
 
-export const transactionsQuery = (
-  params?: TransactionFilterParams & {
-    ledgerRange?: "all" | "dates"
-    startDate?: string
-    endDate?: string
-    page?: number
-    pageSize?: number
+type TransactionListQueryParams = TransactionFilterParams & {
+  ledgerRange?: "all" | "dates"
+  startDate?: string
+  endDate?: string
+  page?: number
+  pageSize?: number
+}
+
+const LEDGER_PREFIX_KEYS = ["ledgerRange", "startDate", "endDate"] as const
+const LEDGER_SUFFIX_KEYS = ["page", "pageSize"] as const
+
+export function buildTransactionsSearchParams(
+  params?: TransactionListQueryParams
+): URLSearchParams {
+  const sp = new URLSearchParams()
+  if (!params) return sp
+  for (const key of LEDGER_PREFIX_KEYS) {
+    const value = params[key]
+    if (value) sp.set(key, value)
   }
-) =>
+  appendTransactionFilterParams(sp, params)
+  for (const key of LEDGER_SUFFIX_KEYS) {
+    const value = params[key]
+    if (value) sp.set(key, String(value))
+  }
+  return sp
+}
+
+export const transactionsQuery = (params?: TransactionListQueryParams) =>
   queryOptions({
     queryKey: ["transactions", "list", params ?? {}] as const,
     queryFn: ({ signal }) => {
-      const sp = new URLSearchParams()
-      if (params?.ledgerRange) sp.set("ledgerRange", params.ledgerRange)
-      if (params?.startDate) sp.set("startDate", params.startDate)
-      if (params?.endDate) sp.set("endDate", params.endDate)
-      appendTransactionFilterParams(sp, params)
-      if (params?.page) sp.set("page", String(params.page))
-      if (params?.pageSize) sp.set("pageSize", String(params.pageSize))
-      const qs = sp.toString()
+      const qs = buildTransactionsSearchParams(params).toString()
       return apiFetch<PaginatedTransactionsResponse>(
         `/api/transactions${qs ? `?${qs}` : ""}`,
         { signal }

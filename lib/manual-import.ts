@@ -169,6 +169,237 @@ function normalizeTimestampToUtc(
   return { dateDisplay: display, occurredAtUtc: utcIso }
 }
 
+function extractImportItems(parsed: unknown): unknown[] | null {
+  if (Array.isArray(parsed)) return parsed
+  if (parsed && typeof parsed === "object") {
+    const candidate = (parsed as { transactions?: unknown }).transactions
+    if (Array.isArray(candidate)) return candidate
+  }
+  return null
+}
+
+function buildNormalizedLookup(values: readonly string[]): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const value of values) {
+    map.set(value.trim().toLowerCase(), value)
+  }
+  return map
+}
+
+function trimmedString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : ""
+}
+
+function resolveImportTags(
+  rawTags: unknown,
+  tagByNorm: ReadonlyMap<string, string>
+): { matchedTags: string[]; droppedTags: string[] } {
+  const matchedTags: string[] = []
+  const droppedTags: string[] = []
+  if (!Array.isArray(rawTags)) {
+    return { matchedTags, droppedTags }
+  }
+
+  const seenMatched = new Set<string>()
+  for (const rawTag of rawTags) {
+    const trimmed = trimmedString(rawTag)
+    if (!trimmed) continue
+    const canonical = tagByNorm.get(trimmed.toLowerCase())
+    if (!canonical) {
+      droppedTags.push(trimmed)
+      continue
+    }
+    if (!seenMatched.has(canonical)) {
+      seenMatched.add(canonical)
+      matchedTags.push(canonical)
+    }
+  }
+  return { matchedTags, droppedTags }
+}
+
+function parseImportAmount(
+  rawAmount: unknown,
+  currency: string,
+  currencyValid: boolean
+): { rawAmountStr: string; amountMinor: number | null } {
+  const rawAmountStr =
+    typeof rawAmount === "number" ? String(rawAmount) : trimmedString(rawAmount)
+  const amountMinor = currencyValid
+    ? parseDecimalToMinorClient(rawAmountStr, currency)
+    : null
+  return { rawAmountStr, amountMinor }
+}
+
+function collectRowValidationErrors(fields: {
+  rawKindInput: unknown
+  kindValid: boolean
+  currency: string
+  currencyValid: boolean
+  amountMinor: number | null
+  ts: { occurredAtUtc?: string; error?: string }
+  remark: string
+}): string[] {
+  const errors: string[] = []
+  if (!fields.kindValid) {
+    errors.push(
+      `Unsupported kind "${String(fields.rawKindInput)}" (use expense or income).`
+    )
+  }
+  if (!fields.currencyValid) {
+    errors.push(`Invalid currency "${fields.currency}".`)
+  }
+  if (fields.amountMinor === null || fields.amountMinor <= 0) {
+    errors.push("Amount must be greater than zero.")
+  }
+  if (fields.ts.error || !fields.ts.occurredAtUtc) {
+    errors.push(fields.ts.error ?? "Invalid date.")
+  }
+  if (!fields.remark) {
+    errors.push("Remark is required.")
+  }
+  return errors
+}
+
+type ParsedImportFields = {
+  rawKindInput: unknown
+  kind: "expense" | "income"
+  kindValid: boolean
+  currency: string
+  currencyValid: boolean
+  rawAmountStr: string
+  amountMinor: number | null
+  ts: { dateDisplay: string; occurredAtUtc?: string; error?: string }
+  remark: string
+  rawCategory: string
+  matchedCategory: string | undefined
+  resolvedCategory: string
+  matchedTags: string[]
+  droppedTags: string[]
+  note: string
+}
+
+function resolveImportKind(rawKindInput: unknown): {
+  kind: "expense" | "income"
+  kindValid: boolean
+} {
+  const rawKind = trimmedString(rawKindInput).toLowerCase() || "expense"
+  const kindValid = rawKind === "expense" || rawKind === "income"
+  return { kind: kindValid ? rawKind : "expense", kindValid }
+}
+
+function parseRawImportFields(
+  obj: Record<string, unknown>,
+  context: {
+    defaultCurrency: string
+    timezone: string
+    categoryByNorm: ReadonlyMap<string, string>
+    tagByNorm: ReadonlyMap<string, string>
+  }
+): ParsedImportFields {
+  const { kind, kindValid } = resolveImportKind(obj.kind)
+
+  const currency =
+    trimmedString(obj.currency).toUpperCase() || context.defaultCurrency
+  const currencyValid = /^[A-Z]{3}$/.test(currency)
+
+  const { rawAmountStr, amountMinor } = parseImportAmount(
+    obj.amount,
+    currency,
+    currencyValid
+  )
+  const ts = normalizeTimestampToUtc(
+    obj.date ?? obj.occurred_at_utc ?? obj.timestamp,
+    obj.time,
+    context.timezone
+  )
+
+  const rawRemark = trimmedString(obj.remark)
+  const remark = !rawRemark && kind === "income" ? "Income" : rawRemark
+
+  const rawCategory = trimmedString(obj.category)
+  const matchedCategory = rawCategory
+    ? context.categoryByNorm.get(rawCategory.toLowerCase())
+    : undefined
+  const { matchedTags, droppedTags } = resolveImportTags(
+    obj.tags,
+    context.tagByNorm
+  )
+
+  return {
+    rawKindInput: obj.kind,
+    kind,
+    kindValid,
+    currency,
+    currencyValid,
+    rawAmountStr,
+    amountMinor,
+    ts,
+    remark,
+    rawCategory,
+    matchedCategory,
+    resolvedCategory: matchedCategory ?? DEFAULT_CATEGORY,
+    matchedTags,
+    droppedTags,
+    note: trimmedString(obj.note),
+  }
+}
+
+function buildImportRowPayload(
+  fields: ParsedImportFields
+): ImportManualTransactionRowInput {
+  return {
+    kind: fields.kind,
+    amount_minor: fields.amountMinor!,
+    currency: fields.currency,
+    occurred_at_utc: fields.ts.occurredAtUtc!,
+    remark: fields.remark,
+    category: fields.resolvedCategory,
+    tag_names: fields.matchedTags,
+    note: fields.note || undefined,
+  }
+}
+
+function displayOrDash(value: string): string {
+  return value || "—"
+}
+
+function parseManualImportRow(
+  item: unknown,
+  idx: number,
+  context: {
+    defaultCurrency: string
+    timezone: string
+    categoryByNorm: ReadonlyMap<string, string>
+    tagByNorm: ReadonlyMap<string, string>
+  }
+): ParsedManualImportRow {
+  const obj =
+    item && typeof item === "object" ? (item as Record<string, unknown>) : {}
+  const fields = parseRawImportFields(obj, context)
+  const errors = collectRowValidationErrors(fields)
+  const valid = errors.length === 0
+
+  return {
+    index: idx,
+    valid,
+    error: valid ? undefined : errors.join(" "),
+    kind: fields.kind,
+    amountDisplay: displayOrDash(fields.rawAmountStr),
+    amountMinor: fields.amountMinor ?? 0,
+    currency: fields.currency,
+    dateDisplay: displayOrDash(fields.ts.dateDisplay),
+    occurredAtUtc: fields.ts.occurredAtUtc ?? "",
+    remark: displayOrDash(fields.remark),
+    rawCategory: fields.rawCategory,
+    resolvedCategory: fields.resolvedCategory,
+    categoryMatched: Boolean(fields.matchedCategory),
+    matchedTags: fields.matchedTags,
+    droppedTags: fields.droppedTags,
+    note: fields.note,
+    payload: valid ? buildImportRowPayload(fields) : undefined,
+  }
+}
+
 export function parseManualImportJson(
   rawInput: string,
   options: {
@@ -193,148 +424,26 @@ export function parseManualImportJson(
     }
   }
 
-  let items: unknown[]
-  if (Array.isArray(parsed)) {
-    items = parsed
-  } else if (
-    parsed &&
-    typeof parsed === "object" &&
-    Array.isArray((parsed as { transactions?: unknown }).transactions)
-  ) {
-    items = (parsed as { transactions: unknown[] }).transactions
-  } else {
+  const items = extractImportItems(parsed)
+  if (!items) {
     return {
       rows: [],
       error:
         'Expected a JSON object with a "transactions" array (or a top-level array).',
     }
   }
-
   if (items.length === 0) {
     return { rows: [], error: "No transactions found in the JSON payload." }
   }
 
-  const categoryByNorm = new Map<string, string>()
-  for (const c of options.categories) {
-    categoryByNorm.set(c.trim().toLowerCase(), c)
-  }
-  const tagByNorm = new Map<string, string>()
-  for (const t of options.tags) {
-    tagByNorm.set(t.trim().toLowerCase(), t)
+  const context = {
+    defaultCurrency: options.defaultCurrency,
+    timezone: options.timezone,
+    categoryByNorm: buildNormalizedLookup(options.categories),
+    tagByNorm: buildNormalizedLookup(options.tags),
   }
 
-  const rows: ParsedManualImportRow[] = items.map((item, idx) => {
-    const obj =
-      item && typeof item === "object" ? (item as Record<string, unknown>) : {}
-
-    const rawKind =
-      typeof obj.kind === "string" && obj.kind.trim()
-        ? obj.kind.trim().toLowerCase()
-        : "expense"
-    const kindValid = rawKind === "expense" || rawKind === "income"
-    const kind: "expense" | "income" = kindValid ? rawKind : "expense"
-
-    const rawCurrency =
-      typeof obj.currency === "string" && obj.currency.trim()
-        ? obj.currency.trim().toUpperCase()
-        : options.defaultCurrency
-    const currencyValid = /^[A-Z]{3}$/.test(rawCurrency)
-
-    const rawAmountStr =
-      typeof obj.amount === "number"
-        ? String(obj.amount)
-        : typeof obj.amount === "string"
-          ? obj.amount.trim()
-          : ""
-    const amountMinor = currencyValid
-      ? parseDecimalToMinorClient(rawAmountStr, rawCurrency)
-      : null
-
-    const rawDate = obj.date ?? obj.occurred_at_utc ?? obj.timestamp
-    const rawTime = obj.time
-    const ts = normalizeTimestampToUtc(rawDate, rawTime, options.timezone)
-
-    const rawRemark = typeof obj.remark === "string" ? obj.remark.trim() : ""
-    const remark = !rawRemark && kind === "income" ? "Income" : rawRemark
-
-    const rawCategory =
-      typeof obj.category === "string" ? obj.category.trim() : ""
-    const matchedCategory = rawCategory
-      ? categoryByNorm.get(rawCategory.toLowerCase())
-      : undefined
-    const resolvedCategory = matchedCategory ?? DEFAULT_CATEGORY
-
-    const rawTags = Array.isArray(obj.tags) ? obj.tags : []
-    const matchedTags: string[] = []
-    const droppedTags: string[] = []
-    const seenMatched = new Set<string>()
-    for (const rawTag of rawTags) {
-      if (typeof rawTag !== "string" || !rawTag.trim()) continue
-      const trimmed = rawTag.trim()
-      const canonical = tagByNorm.get(trimmed.toLowerCase())
-      if (canonical) {
-        if (!seenMatched.has(canonical)) {
-          seenMatched.add(canonical)
-          matchedTags.push(canonical)
-        }
-      } else {
-        droppedTags.push(trimmed)
-      }
-    }
-
-    const note = typeof obj.note === "string" ? obj.note.trim() : ""
-
-    const errors: string[] = []
-    if (!kindValid) {
-      errors.push(
-        `Unsupported kind "${String(obj.kind)}" (use expense or income).`
-      )
-    }
-    if (!currencyValid) {
-      errors.push(`Invalid currency "${rawCurrency}".`)
-    }
-    if (amountMinor === null || amountMinor <= 0) {
-      errors.push("Amount must be greater than zero.")
-    }
-    if (ts.error || !ts.occurredAtUtc) {
-      errors.push(ts.error ?? "Invalid date.")
-    }
-    if (!remark) {
-      errors.push("Remark is required.")
-    }
-
-    const valid = errors.length === 0
-    return {
-      index: idx,
-      valid,
-      error: valid ? undefined : errors.join(" "),
-      kind,
-      amountDisplay: rawAmountStr || "—",
-      amountMinor: amountMinor ?? 0,
-      currency: rawCurrency,
-      dateDisplay: ts.dateDisplay || "—",
-      occurredAtUtc: ts.occurredAtUtc ?? "",
-      remark: remark || "—",
-      rawCategory,
-      resolvedCategory,
-      categoryMatched: Boolean(matchedCategory),
-      matchedTags,
-      droppedTags,
-      note,
-      payload: valid
-        ? {
-            kind,
-            amount_minor: amountMinor!,
-            currency: rawCurrency,
-            occurred_at_utc: ts.occurredAtUtc!,
-            remark,
-            category: resolvedCategory,
-            tag_names: matchedTags,
-            note: note || undefined,
-          }
-        : undefined,
-    }
-  })
-
-  return { rows }
+  return {
+    rows: items.map((item, idx) => parseManualImportRow(item, idx, context)),
+  }
 }

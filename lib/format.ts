@@ -296,6 +296,17 @@ export function yearMonthToDateRange(
   }
 }
 
+function formatPartsMap(
+  formatter: Intl.DateTimeFormat,
+  date: Date
+): Record<string, string> {
+  const map: Record<string, string> = {}
+  for (const part of formatter.formatToParts(date)) {
+    map[part.type] = part.value
+  }
+  return map
+}
+
 export function utcToDateInputValue(
   utcIso: string,
   timeZone: string | null | undefined
@@ -303,40 +314,41 @@ export function utcToDateInputValue(
   const parsed = parseISO(utcIso)
   if (!isValid(parsed)) return ""
   try {
-    const parts = getDateTimeFormatter("en-CA", timeZone || "UTC", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).formatToParts(parsed)
-    const y = parts.find((p) => p.type === "year")?.value ?? "2026"
-    const m = parts.find((p) => p.type === "month")?.value ?? "01"
-    const d = parts.find((p) => p.type === "day")?.value ?? "01"
-    return `${y}-${m}-${d}`
+    const { year = "2026", month = "01", day = "01" } = formatPartsMap(
+      getDateTimeFormatter("en-CA", timeZone || "UTC", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }),
+      parsed
+    )
+    return `${year}-${month}-${day}`
   } catch {
     return utcIso.slice(0, 10)
   }
 }
 
 function getTimeZoneOffsetMs(epochMs: number, timeZone: string): number {
-  const parts = getDateTimeFormatter("en-US", timeZone, {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(epochMs))
+  const parts = formatPartsMap(
+    getDateTimeFormatter("en-US", timeZone, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }),
+    new Date(epochMs)
+  )
 
-  const get = (type: string) =>
-    Number(parts.find((p) => p.type === type)?.value ?? 0)
   const zonedAsUtc = Date.UTC(
-    get("year"),
-    get("month") - 1,
-    get("day"),
-    get("hour") % 24,
-    get("minute"),
-    get("second")
+    Number(parts.year ?? 0),
+    Number(parts.month ?? 0) - 1,
+    Number(parts.day ?? 0),
+    Number(parts.hour ?? 0) % 24,
+    Number(parts.minute ?? 0),
+    Number(parts.second ?? 0)
   )
   return zonedAsUtc - epochMs
 }
@@ -349,20 +361,50 @@ export function utcToTimeInputValue(
   const parsed = parseISO(utcIso)
   if (!isValid(parsed)) return ""
   try {
-    const parts = getDateTimeFormatter("en-US", timeZone || "UTC", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: includeSeconds ? "2-digit" : undefined,
-      hourCycle: "h23",
-    }).formatToParts(parsed)
-    const h = parts.find((p) => p.type === "hour")?.value ?? "00"
-    const m = parts.find((p) => p.type === "minute")?.value ?? "00"
-    const time = `${h === "24" ? "00" : h}:${m}`
-    if (!includeSeconds) return time
-    const seconds = parts.find((p) => p.type === "second")?.value ?? "00"
-    return `${time}:${seconds}`
+    const { hour = "00", minute = "00", second = "00" } = formatPartsMap(
+      getDateTimeFormatter("en-US", timeZone || "UTC", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: includeSeconds ? "2-digit" : undefined,
+        hourCycle: "h23",
+      }),
+      parsed
+    )
+    const normalizedHour = hour === "24" ? "00" : hour
+    return includeSeconds
+      ? `${normalizedHour}:${minute}:${second}`
+      : `${normalizedHour}:${minute}`
   } catch {
     return utcIso.slice(11, includeSeconds ? 19 : 16)
+  }
+}
+
+function parseDateTimeParts(dateStr: string, timeStr: string) {
+  const trimmedDate = dateStr.trim()
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmedDate)
+  if (!dateMatch) {
+    throw new Error("Date must be in YYYY-MM-DD format.")
+  }
+  const timeMatch = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(timeStr.trim())
+  if (!timeMatch) {
+    throw new Error("Time must be in HH:mm or HH:mm:ss format.")
+  }
+
+  const hour = Number(timeMatch[1])
+  const minute = Number(timeMatch[2])
+  const second = timeMatch[3] ? Number(timeMatch[3]) : 0
+  if (hour > 23 || minute > 59 || second > 59) {
+    throw new Error("Enter a valid time.")
+  }
+
+  return {
+    trimmedDate,
+    year: Number(dateMatch[1]),
+    month: Number(dateMatch[2]),
+    day: Number(dateMatch[3]),
+    hour,
+    minute,
+    second,
   }
 }
 
@@ -371,41 +413,19 @@ export function dateTimeInputToUtcIso(
   timeStr: string,
   timeZone?: string | null
 ): string {
-  const trimmedDate = dateStr.trim()
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmedDate)
-  if (!dateMatch) {
-    throw new Error("Date must be in YYYY-MM-DD format.")
-  }
-  const trimmedTime = timeStr.trim()
-  const timeMatch = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmedTime)
-  if (!timeMatch) {
-    throw new Error("Time must be in HH:mm or HH:mm:ss format.")
-  }
-
-  const year = Number(dateMatch[1])
-  const month = Number(dateMatch[2])
-  const day = Number(dateMatch[3])
-  const hour = Number(timeMatch[1])
-  const minute = Number(timeMatch[2])
-  const second = timeMatch[3] ? Number(timeMatch[3]) : 0
-
-  if (hour > 23 || minute > 59 || second > 59) {
-    throw new Error("Enter a valid time.")
-  }
+  const { trimmedDate, year, month, day, hour, minute, second } =
+    parseDateTimeParts(dateStr, timeStr)
 
   const tz = timeZone?.trim() || "UTC"
   if (tz === "UTC") {
-    const hh = String(hour).padStart(2, "0")
-    const mm = String(minute).padStart(2, "0")
-    const ss = String(second).padStart(2, "0")
-    return `${trimmedDate}T${hh}:${mm}:${ss}Z`
+    const pad2 = (n: number) => String(n).padStart(2, "0")
+    return `${trimmedDate}T${pad2(hour)}:${pad2(minute)}:${pad2(second)}Z`
   }
 
   const targetUtc = Date.UTC(year, month - 1, day, hour, minute, second)
   let guess = targetUtc
   for (let i = 0; i < 3; i++) {
-    const offset = getTimeZoneOffsetMs(guess, tz)
-    const next = targetUtc - offset
+    const next = targetUtc - getTimeZoneOffsetMs(guess, tz)
     if (next === guess) break
     guess = next
   }

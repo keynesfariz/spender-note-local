@@ -19,22 +19,38 @@ type LedgerUrlFilters = {
   unreviewed: boolean
 }
 
+function nonEmpty(value: string | null | undefined): string | undefined {
+  return value || undefined
+}
+
+function excludeAll<T extends string>(
+  value: T
+): Exclude<T, "all"> | undefined {
+  return value === "all" ? undefined : (value as Exclude<T, "all">)
+}
+
 export function buildLedgerParams(filters: LedgerUrlFilters) {
   const isAllDates = filters.range === "all"
   const isRelativeRange = !isAllDates && !filters.from
+  const dateRange = isAllDates
+    ? { ledgerRange: "all" as const, startDate: undefined, endDate: undefined }
+    : {
+        ledgerRange: "dates" as const,
+        startDate: filters.from ?? undefined,
+        endDate: filters.to ?? undefined,
+      }
+
   return {
     isAllDates,
     isRelativeRange,
     ledgerParams: {
       ...DEFAULT_LEDGER_PARAMS,
-      ledgerRange: isAllDates ? ("all" as const) : ("dates" as const),
-      startDate: isAllDates ? undefined : (filters.from ?? undefined),
-      endDate: isAllDates ? undefined : (filters.to ?? undefined),
-      category: filters.category || undefined,
-      tag: filters.tag || undefined,
-      accountId: filters.accountId === "all" ? undefined : filters.accountId,
-      sourceType: filters.source === "all" ? undefined : filters.source,
-      search: filters.search.trim() || undefined,
+      ...dateRange,
+      category: nonEmpty(filters.category),
+      tag: nonEmpty(filters.tag),
+      accountId: excludeAll(filters.accountId),
+      sourceType: excludeAll(filters.source),
+      search: nonEmpty(filters.search.trim()),
       unreviewedOnly: filters.unreviewed || undefined,
     },
   }

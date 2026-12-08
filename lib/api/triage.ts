@@ -14,6 +14,18 @@ import type {
   UpdateTriagePolicyInput,
 } from "./types.generated"
 
+export function buildTriageSearchParams(
+  params?: Record<string, string | number | undefined>,
+  base?: Record<string, string>
+): URLSearchParams {
+  const sp = new URLSearchParams(base)
+  if (!params) return sp
+  for (const [key, value] of Object.entries(params)) {
+    if (value) sp.set(key, String(value))
+  }
+  return sp
+}
+
 export const triagePoliciesQuery = (params?: {
   senderEmail?: string
   search?: string
@@ -21,10 +33,7 @@ export const triagePoliciesQuery = (params?: {
   queryOptions({
     queryKey: ["triage", "policies", params ?? {}] as const,
     queryFn: () => {
-      const sp = new URLSearchParams()
-      if (params?.senderEmail) sp.set("senderEmail", params.senderEmail)
-      if (params?.search) sp.set("search", params.search)
-      const qs = sp.toString()
+      const qs = buildTriageSearchParams(params).toString()
       return apiFetch<SenderTriagePolicyView[]>(
         `/api/triage/policies${qs ? `?${qs}` : ""}`
       )
@@ -40,11 +49,7 @@ export const triageIgnoredEmailsQuery = (params?: {
   queryOptions({
     queryKey: ["triage", "ignored", params ?? {}] as const,
     queryFn: ({ signal }) => {
-      const sp = new URLSearchParams({ view: "summary" })
-      if (params?.senderEmail) sp.set("senderEmail", params.senderEmail)
-      if (params?.search) sp.set("search", params.search)
-      if (params?.page) sp.set("page", String(params.page))
-      if (params?.pageSize) sp.set("pageSize", String(params.pageSize))
+      const sp = buildTriageSearchParams(params, { view: "summary" })
       return apiFetch<PaginatedIgnoredEmailsResponse>(
         `/api/triage/ignored?${sp}`,
         { signal }

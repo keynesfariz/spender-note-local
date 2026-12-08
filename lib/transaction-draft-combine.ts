@@ -1,0 +1,124 @@
+import type { combineTransactionsApi } from "./api/transactions"
+import type { TransactionListItem } from "./api/types.generated"
+import {
+  dateTimeInputToUtcIso,
+  utcToDateInputValue,
+  utcToTimeInputValue,
+} from "./format"
+import {
+  createEmptyDraft,
+  type InspectorDraftField,
+  type MagicField,
+  normalizeAccountId,
+  type TransactionDraftState,
+} from "./transaction-draft-types"
+
+export function getPrimaryCombineTransaction(
+  transactions: readonly TransactionListItem[]
+): TransactionListItem | undefined {
+  let primary: TransactionListItem | undefined
+  for (const tx of transactions) {
+    if (
+      !primary ||
+      tx.occurred_at_utc.localeCompare(primary.occurred_at_utc) > 0
+    ) {
+      primary = tx
+    }
+  }
+  return primary
+}
+
+function collectUnionTagIds(
+  transactions: readonly TransactionListItem[]
+): string[] {
+  const seenTagIds = new Set<string>()
+  const unionTagIds: string[] = []
+  for (const tx of transactions) {
+    for (const tag of tx.tags ?? []) {
+      if (!seenTagIds.has(tag.id)) {
+        seenTagIds.add(tag.id)
+        unionTagIds.push(tag.id)
+      }
+    }
+  }
+  return unionTagIds
+}
+
+export function createCombineDraft(
+  transactions: readonly TransactionListItem[],
+  timezone?: string | null
+): TransactionDraftState {
+  if (transactions.length === 0) {
+    return createEmptyDraft()
+  }
+
+  const sorted = transactions.toSorted((a, b) =>
+    b.occurred_at_utc.localeCompare(a.occurred_at_utc)
+  )
+  const primary = sorted[0]
+  const combinedNotes = sorted
+    .map((tx) => tx.note?.trim())
+    .filter((note): note is string => Boolean(note))
+    .join(" / ")
+
+  return {
+    baseline: null,
+    edits: new Set<InspectorDraftField>(),
+    remark: primary.remark,
+    remarkUserEdited: primary.remark_user_edited,
+    amount: "",
+    category: primary.category,
+    selectedTagIds: collectUnionTagIds(sorted),
+    draftTagNames: [],
+    accountId: primary.account_id ?? null,
+    date: utcToDateInputValue(primary.occurred_at_utc, timezone),
+    time: utcToTimeInputValue(primary.occurred_at_utc, timezone) || "00:00",
+    note: combinedNotes,
+    convertToLocalCurrency: false,
+    tagCreatePending: false,
+    magicStatus: null,
+    magicChangedFields: new Set<MagicField>(),
+  }
+}
+
+export function buildCombinePayload(
+  state: Pick<
+    TransactionDraftState,
+    | "remark"
+    | "remarkUserEdited"
+    | "category"
+    | "selectedTagIds"
+    | "draftTagNames"
+    | "accountId"
+    | "date"
+    | "time"
+    | "note"
+  >,
+  transactionIds: readonly string[],
+  timezone?: string | null
+): Parameters<typeof combineTransactionsApi>[0] {
+  const trimmedRemark = state.remark.trim()
+  if (!trimmedRemark) {
+    throw new Error("Remark is required.")
+  }
+  if (!state.date.trim()) {
+    throw new Error("Transaction date is required.")
+  }
+  if (!state.time.trim()) {
+    throw new Error("Transaction time is required.")
+  }
+
+  const occurredAtUtc = dateTimeInputToUtcIso(state.date, state.time, timezone)
+
+  return {
+    transactionIds: [...transactionIds],
+    remark: trimmedRemark,
+    remark_user_edited: state.remarkUserEdited,
+    category: state.category,
+    tag_ids: state.selectedTagIds,
+    tag_names: state.draftTagNames,
+    account_id: normalizeAccountId(state.accountId),
+    occurred_at_utc: occurredAtUtc,
+    note: state.note.trim() || null,
+  }
+}

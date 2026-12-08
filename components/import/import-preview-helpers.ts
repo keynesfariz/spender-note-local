@@ -22,18 +22,16 @@ export function getAttentionRows(
   )
 }
 
-export function computePreviewSummaryStats(
-  selectedValidRows: ParsedManualImportRow[],
+function computeCurrencyTotals(
+  rows: ParsedManualImportRow[],
   fallbackCurrency: string
-): PreviewSummaryStats {
+): PreviewCurrencyTotal[] {
   const byCurrency = new Map<
     string,
     { expensesMinor: number; incomeMinor: number }
   >()
-  let minDate = ""
-  let maxDate = ""
 
-  for (const row of selectedValidRows) {
+  for (const row of rows) {
     const rowCurrency = row.currency || fallbackCurrency
     const bucket = byCurrency.get(rowCurrency) ?? {
       expensesMinor: 0,
@@ -45,29 +43,37 @@ export function computePreviewSummaryStats(
       bucket.expensesMinor += row.amountMinor
     }
     byCurrency.set(rowCurrency, bucket)
-
-    if (row.dateDisplay) {
-      if (!minDate || row.dateDisplay < minDate) minDate = row.dateDisplay
-      if (!maxDate || row.dateDisplay > maxDate) maxDate = row.dateDisplay
-    }
   }
 
-  const totals =
-    byCurrency.size > 0
-      ? Array.from(byCurrency.entries()).map(([curr, values]) => ({
-          currency: curr,
-          ...values,
-        }))
-      : [{ currency: fallbackCurrency, expensesMinor: 0, incomeMinor: 0 }]
+  if (byCurrency.size === 0) {
+    return [{ currency: fallbackCurrency, expensesMinor: 0, incomeMinor: 0 }]
+  }
 
+  return Array.from(byCurrency.entries(), ([currency, values]) => ({
+    currency,
+    ...values,
+  }))
+}
+
+function computeDateSpan(rows: ParsedManualImportRow[]): string | null {
+  const dates = rows
+    .map((row) => row.dateDisplay)
+    .filter(Boolean)
+    .sort()
+
+  if (dates.length === 0) return null
+  const first = dates[0]
+  const last = dates[dates.length - 1]
+  return first === last ? first : `${first} – ${last}`
+}
+
+export function computePreviewSummaryStats(
+  selectedValidRows: ParsedManualImportRow[],
+  fallbackCurrency: string
+): PreviewSummaryStats {
   return {
-    totals,
-    dateSpan:
-      minDate && maxDate
-        ? minDate === maxDate
-          ? minDate
-          : `${minDate} – ${maxDate}`
-        : null,
+    totals: computeCurrencyTotals(selectedValidRows, fallbackCurrency),
+    dateSpan: computeDateSpan(selectedValidRows),
   }
 }
 

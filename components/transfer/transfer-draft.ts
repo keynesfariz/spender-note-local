@@ -65,37 +65,63 @@ function toUtc(
   return dateTimeInputToUtcIso(value.date, value.time, timezone)
 }
 
+function formatMinorOrEmpty(
+  amount: number | null | undefined,
+  currency: string | null | undefined,
+  allowZero = false
+): string {
+  if (amount == null || !currency) return ""
+  if (!allowZero && amount === 0) return ""
+  return minorToDecimalInput(amount, currency)
+}
+
+function initialDateTime(
+  instant: string | null | undefined,
+  timezone?: string | null
+): LocalDateTime {
+  const original = localInput(instant, timezone)
+  return original.date
+    ? original
+    : { date: getTodayDateString(timezone), time: "00:00" }
+}
+
 export function initialDraft(
   target: TransferTarget,
   timezone?: string | null
 ): Draft {
   const tx = target.transaction
-  const original = localInput(
-    tx?.occurred_at_utc ?? target.occurredAtUtc,
-    timezone
-  )
-  const amount = tx?.amount_minor ?? target.amountMinor
-  const currency = tx?.currency ?? target.currency
-  return {
+  const base: Draft = {
     requestId: crypto.randomUUID(),
     mode: "record",
-    from: tx?.account_id ?? "",
-    to: tx?.destination_account_id ?? "",
-    amount: amount && currency ? minorToDecimalInput(amount, currency) : "",
-    received:
-      tx?.destination_amount_minor != null && tx.destination_currency
-        ? minorToDecimalInput(
-            tx.destination_amount_minor,
-            tx.destination_currency
-          )
-        : "",
-    dateTime: original.date
-      ? original
-      : { date: getTodayDateString(timezone), time: "00:00" },
-    sourcePosted: localInput(tx?.source_posted_at_utc, timezone),
-    destinationPosted: localInput(tx?.destination_posted_at_utc, timezone),
-    note: tx?.note ?? "",
+    from: "",
+    to: "",
+    amount: formatMinorOrEmpty(target.amountMinor, target.currency),
+    received: "",
+    dateTime: initialDateTime(target.occurredAtUtc, timezone),
+    sourcePosted: { date: "", time: "" },
+    destinationPosted: { date: "", time: "" },
+    note: "",
     matchId: "",
+  }
+  if (!tx) return base
+
+  return {
+    ...base,
+    from: tx.account_id ?? "",
+    to: tx.destination_account_id ?? "",
+    amount: formatMinorOrEmpty(
+      tx.amount_minor ?? target.amountMinor,
+      tx.currency ?? target.currency
+    ),
+    received: formatMinorOrEmpty(
+      tx.destination_amount_minor,
+      tx.destination_currency,
+      true
+    ),
+    dateTime: initialDateTime(tx.occurred_at_utc, timezone),
+    sourcePosted: localInput(tx.source_posted_at_utc, timezone),
+    destinationPosted: localInput(tx.destination_posted_at_utc, timezone),
+    note: tx.note ?? "",
   }
 }
 
@@ -107,53 +133,25 @@ function optionalPostingUtc(
   return value.date || value.time ? toUtc(value, original, timezone) : undefined
 }
 
-export function buildTransferItem(
-  target: TransferTarget,
-  draft: Draft,
+function resolveTransferAccounts(
   accounts: AccountSummary[] | undefined,
-  emailIds: string[] | undefined,
-  timezone?: string | null
-): TransferMutationItem {
-  const tx = target.transaction
-  const editing = tx?.kind === "transfer"
-  if (tx && !editing && !emailIds?.length) {
-    throw new Error("This transaction has no attached email.")
-  }
-  const common = {
-    email_ids: emailIds,
-    expected_transaction_id: emailIds?.length ? tx?.id : undefined,
-    card_payment: target.cardPayment || undefined,
-  }
-  if (draft.mode === "match") {
-    if (!draft.matchId) throw new Error("Select the transfer to match.")
-    return {
-      ...common,
-      action: "match",
-      match_transaction_id: draft.matchId,
-    }
-  }
-  const from = accounts?.find((account) => account.id === draft.from)
-  const to = accounts?.find((account) => account.id === draft.to)
-  if (!from || !to || from.id === to.id)
+  fromId: string,
+  toId: string
+): { from: AccountSummary; to: AccountSummary } {
+  const from = accounts?.find((account) => account.id === fromId)
+  const to = accounts?.find((account) => account.id === toId)
+  if (!from || !to || from.id === to.id) {
     throw new Error("Choose two different accounts.")
-  const amount = parseDecimalToMinorClient(draft.amount, from.currency)
+  }
+  return { from, to }
+}
+
+function buildPostingFields(
+  draft: Draft,
+  tx: TransactionListItem | undefined,
+  timezone?: string | null
+) {
   return {
-    ...common,
-    action: "record",
-    id: editing ? tx.id : undefined,
-    request_id: !editing && !emailIds?.length ? draft.requestId : undefined,
-    account_id: from.id,
-    destination_account_id: to.id,
-    amount_minor: amount,
-    destination_amount_minor:
-      from.currency === to.currency
-        ? amount
-        : parseDecimalToMinorClient(draft.received, to.currency),
-    occurred_at_utc: toUtc(
-      draft.dateTime,
-      tx?.occurred_at_utc ?? target.occurredAtUtc,
-      timezone
-    ),
     source_posted_at_utc: optionalPostingUtc(
       draft.sourcePosted,
       tx?.source_posted_at_utc,
@@ -164,6 +162,87 @@ export function buildTransferItem(
       tx?.destination_posted_at_utc,
       timezone
     ),
+  }
+}
+
+function buildCommonTransferFields(
+  target: TransferTarget,
+  emailIds: string[] | undefined,
+  hasEmails: boolean
+) {
+  return {
+    email_ids: emailIds,
+    expected_transaction_id: hasEmails ? target.transaction?.id : undefined,
+    card_payment: target.cardPayment || undefined,
+  }
+}
+
+function buildRecordTransferItem(
+  target: TransferTarget,
+  draft: Draft,
+  accounts: AccountSummary[] | undefined,
+  editing: boolean,
+  hasEmails: boolean,
+  common: Pick<
+    TransferMutationItem,
+    "email_ids" | "expected_transaction_id" | "card_payment"
+  >,
+  timezone?: string | null
+): TransferMutationItem {
+  const tx = target.transaction
+  const { from, to } = resolveTransferAccounts(accounts, draft.from, draft.to)
+  const amount = parseDecimalToMinorClient(draft.amount, from.currency)
+  const destinationAmount =
+    from.currency === to.currency
+      ? amount
+      : parseDecimalToMinorClient(draft.received, to.currency)
+  const originalOccurredAt = tx ? tx.occurred_at_utc : target.occurredAtUtc
+  const id = editing && tx ? tx.id : undefined
+
+  return {
+    ...common,
+    action: "record",
+    id,
+    request_id: id || hasEmails ? undefined : draft.requestId,
+    account_id: from.id,
+    destination_account_id: to.id,
+    amount_minor: amount,
+    destination_amount_minor: destinationAmount,
+    occurred_at_utc: toUtc(draft.dateTime, originalOccurredAt, timezone),
+    ...buildPostingFields(draft, tx, timezone),
     note: draft.note.trim() || null,
   }
+}
+
+export function buildTransferItem(
+  target: TransferTarget,
+  draft: Draft,
+  accounts: AccountSummary[] | undefined,
+  emailIds: string[] | undefined,
+  timezone?: string | null
+): TransferMutationItem {
+  const tx = target.transaction
+  const editing = tx?.kind === "transfer"
+  const hasEmails = Boolean(emailIds?.length)
+  if (tx && !editing && !hasEmails) {
+    throw new Error("This transaction has no attached email.")
+  }
+  const common = buildCommonTransferFields(target, emailIds, hasEmails)
+  if (draft.mode === "match") {
+    if (!draft.matchId) throw new Error("Select the transfer to match.")
+    return {
+      ...common,
+      action: "match",
+      match_transaction_id: draft.matchId,
+    }
+  }
+  return buildRecordTransferItem(
+    target,
+    draft,
+    accounts,
+    editing,
+    hasEmails,
+    common,
+    timezone
+  )
 }

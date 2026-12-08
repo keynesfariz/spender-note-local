@@ -1,6 +1,6 @@
 "use client"
 
-import { useQueryClient } from "@tanstack/react-query"
+import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import {
   useCallback,
   useEffect,
@@ -14,6 +14,7 @@ import {
 import { patchTagsQueryCache, tagsQuery } from "@/lib/api/tags"
 import { enrichTransactionsApi } from "@/lib/api/transactions"
 import type { TagSummary, TransactionListItem } from "@/lib/api/types.generated"
+import { getErrorMessage } from "@/lib/errors"
 import {
   canStartMagicEnrich,
   createEmptyDraft,
@@ -25,6 +26,25 @@ import {
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError"
+}
+
+function syncPreviewTagsToCache(
+  queryClient: QueryClient,
+  existingTags: Parameters<typeof patchTagsQueryCache>[1] | undefined
+): TagSummary[] {
+  const queryKey = tagsQuery().queryKey
+  const knownTags = queryClient.getQueryData<TagSummary[]>(queryKey) ?? []
+  if (!existingTags?.length) return knownTags
+
+  const addedToCache = patchTagsQueryCache(
+    queryClient,
+    existingTags,
+    new Date().toISOString()
+  )
+  if (addedToCache) {
+    void queryClient.invalidateQueries({ queryKey })
+  }
+  return knownTags
 }
 
 export function useTransactionDraft(
@@ -155,28 +175,19 @@ export function useTransactionDraft(
       onStart?.()
       setIsEnriching(true)
 
+      const isStale = () =>
+        reqSeq !== seqRef.current || controller.signal.aborted
+
       try {
         const preview = await enrichTransactionsApi(
           { transactionIds },
           { signal: controller.signal }
         )
-        if (reqSeq !== seqRef.current || controller.signal.aborted) {
-          return
-        }
-        const knownTags =
-          queryClient.getQueryData<TagSummary[]>(tagsQuery().queryKey) ?? []
-        if (preview.existing_tags?.length) {
-          const addedToCache = patchTagsQueryCache(
-            queryClient,
-            preview.existing_tags,
-            new Date().toISOString()
-          )
-          if (addedToCache) {
-            void queryClient.invalidateQueries({
-              queryKey: tagsQuery().queryKey,
-            })
-          }
-        }
+        if (isStale()) return
+        const knownTags = syncPreviewTagsToCache(
+          queryClient,
+          preview.existing_tags
+        )
         dispatch({
           type: "magic_apply",
           preview,
@@ -184,18 +195,10 @@ export function useTransactionDraft(
           timezone,
         })
       } catch (err) {
-        if (
-          reqSeq !== seqRef.current ||
-          controller.signal.aborted ||
-          isAbortError(err)
-        ) {
-          return
-        }
+        if (isStale() || isAbortError(err)) return
         dispatch({ type: "magic_clear" })
         onError?.(
-          err instanceof Error && err.message
-            ? err.message
-            : "Failed to enrich transaction with Magic LLM."
+          getErrorMessage(err, "Failed to enrich transaction with Magic LLM.")
         )
       } finally {
         if (reqSeq === seqRef.current) {

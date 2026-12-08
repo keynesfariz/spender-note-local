@@ -6,6 +6,7 @@ import {
   type TransactionInspectorScope,
 } from "@/lib/api/transaction-inspector"
 import type { transactionsQuery } from "@/lib/api/transactions"
+import { getErrorMessage } from "@/lib/errors"
 
 export type ReviewDirection = "previous" | "next"
 
@@ -16,6 +17,48 @@ type ReviewSession = {
   scope: string
   pending: boolean
   error?: string
+}
+
+function patchReviewSession(
+  id: string,
+  patch: Partial<ReviewSession>
+): (prev: ReviewSession | null) => ReviewSession | null {
+  return (prev) => (prev?.id === id ? { ...prev, ...patch } : prev)
+}
+
+function canStartReviewWrite(
+  currentId: string | null,
+  openId: string | null,
+  pendingId: string | null
+): currentId is string {
+  return Boolean(currentId && openId === currentId && pendingId !== currentId)
+}
+
+function deriveReviewState(
+  session: ReviewSession | null,
+  neighbors:
+    | { previous_id?: string | null; next_id?: string | null }
+    | null
+    | undefined
+) {
+  const previousId = neighbors?.previous_id ?? null
+  const nextId = neighbors?.next_id ?? null
+  if (!session) {
+    return {
+      sessionId: null,
+      previousId,
+      nextId,
+      pending: false,
+      error: undefined,
+    }
+  }
+  return {
+    sessionId: session.id,
+    previousId,
+    nextId,
+    pending: session.pending,
+    error: session.error,
+  }
 }
 
 export function useTransactionReview({
@@ -65,11 +108,13 @@ export function useTransactionReview({
 
   const neighborsQuery = useQuery({
     ...transactionInspectorQuery(session?.id ?? "", neighborScope),
-    enabled: Boolean(session?.id && session.scope === scope),
+    enabled: Boolean(session && session.scope === scope),
   })
 
-  const previousId = neighborsQuery.data?.neighbors?.previous_id ?? null
-  const nextId = neighborsQuery.data?.neighbors?.next_id ?? null
+  const { sessionId, previousId, nextId, pending, error } = deriveReviewState(
+    session,
+    neighborsQuery.data?.neighbors
+  )
 
   const open = useCallback(
     (id: string) => {
@@ -89,37 +134,30 @@ export function useTransactionReview({
 
   const navigate = useCallback(
     async (direction: ReviewDirection) => {
-      if (!session || openId.current !== session.id) return
+      if (!sessionId || openId.current !== sessionId) return
       const targetId = direction === "previous" ? previousId : nextId
       if (!targetId) return
       open(targetId)
     },
-    [nextId, open, previousId, session]
+    [nextId, open, previousId, sessionId]
   )
 
   const write = useCallback(
     async (runWrite: () => Promise<unknown>, advance: boolean) => {
-      if (
-        !session ||
-        openId.current !== session.id ||
-        pendingId.current === session.id
-      ) {
+      if (!canStartReviewWrite(sessionId, openId.current, pendingId.current)) {
         return
       }
-      const currentId = session.id
+      const currentId = sessionId
       const capturedNextId = nextId
+      const isCurrent = () =>
+        openId.current === currentId && activeScope.current === scope
+
       pendingId.current = currentId
-      setSession((prev) =>
-        prev?.id === currentId
-          ? { ...prev, pending: true, error: undefined }
-          : prev
-      )
+      setSession(patchReviewSession(currentId, { pending: true, error: undefined }))
 
       try {
         await runWrite()
-        if (openId.current !== currentId || activeScope.current !== scope) {
-          return
-        }
+        if (!isCurrent()) return
         if (advance && capturedNextId) {
           open(capturedNextId)
           return
@@ -128,39 +166,29 @@ export function useTransactionReview({
           queryKey: ["transactions", "inspector", currentId],
         })
       } catch (err) {
-        if (openId.current !== currentId || activeScope.current !== scope) {
-          return
-        }
-        setSession((prev) =>
-          prev?.id === currentId
-            ? {
-                ...prev,
-                error:
-                  err instanceof Error
-                    ? err.message
-                    : "Failed to save transaction.",
-              }
-            : prev
+        if (!isCurrent()) return
+        setSession(
+          patchReviewSession(currentId, {
+            error: getErrorMessage(err, "Failed to save transaction."),
+          })
         )
       } finally {
         if (pendingId.current === currentId) {
           pendingId.current = null
-          setSession((prev) =>
-            prev?.id === currentId ? { ...prev, pending: false } : prev
-          )
+          setSession(patchReviewSession(currentId, { pending: false }))
         }
       }
     },
-    [nextId, open, queryClient, scope, session]
+    [nextId, open, queryClient, scope, sessionId]
   )
 
   return {
-    transactionId: session?.id ?? null,
+    transactionId: sessionId,
     neighborScope,
     previous: Boolean(previousId),
     next: Boolean(nextId),
-    pending: session?.pending ?? false,
-    error: session?.error,
+    pending,
+    error,
     open,
     close,
     navigate,

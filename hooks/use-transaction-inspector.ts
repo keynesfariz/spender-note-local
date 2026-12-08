@@ -40,6 +40,24 @@ import {
 export type Review = ReturnType<typeof useTransactionReview>
 export type NavigationGuard = { hasDraft: boolean; busy: boolean }
 
+function resolveAmountCurrency({
+  tx,
+  isIncome,
+  receivingCurrency,
+  convertToLocalCurrency,
+  localCurrency,
+}: {
+  tx: TransactionListItem
+  isIncome: boolean
+  receivingCurrency: string
+  convertToLocalCurrency: boolean
+  localCurrency: string
+}): string {
+  if (isIncome) return receivingCurrency
+  if (tx.isForeignCurrency && !convertToLocalCurrency) return tx.currency
+  return localCurrency
+}
+
 export function useTransactionInspector({
   detail,
   accounts,
@@ -81,11 +99,13 @@ export function useTransactionInspector({
   const receivingCurrency =
     accounts.find((account) => account.id === accountId)?.currency ??
     tx.currency
-  const amountCurrency = isIncome
-    ? receivingCurrency
-    : tx.isForeignCurrency && !draft.convertToLocalCurrency
-      ? tx.currency
-      : localCurrency
+  const amountCurrency = resolveAmountCurrency({
+    tx,
+    isIncome,
+    receivingCurrency,
+    convertToLocalCurrency: draft.convertToLocalCurrency,
+    localCurrency,
+  })
 
   const [formError, setFormError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -189,14 +209,15 @@ export function useTransactionInspector({
     onError: handleMutationError("Failed to mark transaction reviewed."),
   })
 
-  const saveDisabled =
-    review.pending ||
-    isEnriching ||
-    draft.tagCreatePending ||
-    deleteMutation.isPending ||
-    splitMutation.isPending ||
-    dispositionMutation.isPending ||
-    transferEditorOpen
+  const saveDisabled = [
+    review.pending,
+    isEnriching,
+    draft.tagCreatePending,
+    deleteMutation.isPending,
+    splitMutation.isPending,
+    dispositionMutation.isPending,
+    transferEditorOpen,
+  ].some(Boolean)
 
   useImperativeHandle(
     navigationGuard,

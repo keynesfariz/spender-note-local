@@ -7,6 +7,7 @@ import {
 import { openaiCompatible } from "@tanstack/ai-openai/compatible"
 
 import type { AssistantToolArtifact } from "@/lib/api/assistant"
+import type { SavedSettingsView } from "@/lib/api/types.generated"
 import {
   buildAssistantSystemPrompt,
   extractLatestUserPrompt,
@@ -14,13 +15,6 @@ import {
   normalizeLocalOpenAIBaseUrl,
 } from "@/lib/assistant/chat-helpers"
 import { createAssistantTools } from "@/lib/assistant/tools"
-
-type SettingsPayload = {
-  llmBaseUrl?: string
-  llmModel?: string
-  llmAssistantModel?: string
-  timezone?: string
-}
 
 type IncomingChatMessage = {
   role: "user" | "assistant" | "system"
@@ -53,13 +47,13 @@ async function parseChatRequest(request: Request) {
   return { threadId, messages, latestPrompt }
 }
 
-function pickPreferredModel(settings: SettingsPayload): string {
-  const raw = settings.llmAssistantModel || settings.llmModel || ""
+function pickPreferredModel(settings: SavedSettingsView): string {
+  const raw = settings.llm_assistant_model || settings.llm_model || ""
   return raw.trim()
 }
 
-function resolveRuntimeConfig(settings: SettingsPayload) {
-  const baseURL = normalizeLocalOpenAIBaseUrl(settings.llmBaseUrl ?? "")
+function resolveRuntimeConfig(settings: SavedSettingsView) {
+  const baseURL = normalizeLocalOpenAIBaseUrl(settings.llm_base_url ?? "")
   const model = pickPreferredModel(settings)
   const missing = [baseURL, model].some((v) => !v)
   if (missing) {
@@ -71,11 +65,13 @@ function resolveRuntimeConfig(settings: SettingsPayload) {
 }
 
 async function loadAssistantRuntime(origin: string) {
-  const response = await fetch(`${origin}/api/settings`, { cache: "no-store" })
+  const response = await fetch(`${origin}/api/settings?view=saved`, {
+    cache: "no-store",
+  })
   if (!response.ok) {
     throw new Error("Failed to load Local LLM settings.")
   }
-  const settings = (await response.json()) as SettingsPayload
+  const settings = (await response.json()) as SavedSettingsView
   return resolveRuntimeConfig(settings)
 }
 

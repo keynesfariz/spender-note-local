@@ -38,19 +38,24 @@ export function AssistantView() {
   const [error, setError] = useState<string | null>(null)
   const [liveArtifacts, setLiveArtifacts] = useState<AssistantToolArtifact[]>([])
   const abortRef = useRef<AbortController | null>(null)
+  const activeIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     void listAssistantThreads().then((items) => {
       setThreads(items)
       if (items[0]) {
         setActiveId(items[0].id)
+        activeIdRef.current = items[0].id
         void getAssistantThread(items[0].id).then((thread) => setMessages(thread.messages ?? []))
       }
     }).catch((err) => setError(err instanceof Error ? err.message : "Failed to load threads"))
   }, [])
 
   async function selectThread(id: string) {
+    abortRef.current?.abort()
+    setStreaming(false)
     setActiveId(id)
+    activeIdRef.current = id
     setError(null)
     try {
       const thread = await getAssistantThread(id)
@@ -65,6 +70,7 @@ export function AssistantView() {
       const thread = await createAssistantThread()
       setThreads((prev) => [thread, ...prev])
       setActiveId(thread.id)
+      activeIdRef.current = thread.id
       setMessages([])
       setError(null)
     } catch (err) {
@@ -79,6 +85,7 @@ export function AssistantView() {
       setThreads(remaining)
       if (activeId === id) {
         setActiveId(remaining[0]?.id ?? null)
+        activeIdRef.current = remaining[0]?.id ?? null
         setMessages([])
         if (remaining[0]) await selectThread(remaining[0].id)
       }
@@ -95,6 +102,7 @@ export function AssistantView() {
         threadId = thread.id
         setThreads((prev) => [thread, ...prev])
         setActiveId(thread.id)
+          activeIdRef.current = thread.id
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to create thread")
         return
@@ -129,7 +137,9 @@ export function AssistantView() {
           setError(event.data.message ?? "Assistant request failed")
         } else if (event.type === "done") {
           setStreaming(false)
-          void getAssistantThread(threadId).then((thread) => setMessages(thread.messages ?? []))
+          if (activeIdRef.current === threadId) {
+            void getAssistantThread(threadId).then((thread) => setMessages(thread.messages ?? []))
+          }
         }
       }, controller.signal)
     } catch (err) {

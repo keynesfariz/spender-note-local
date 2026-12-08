@@ -17,6 +17,7 @@ type AssistantSSEEvent struct {
 func RunAssistantTurn(gdb *gorm.DB, threadID, prompt string, onEvent func(eventType string, data any)) (*AssistantMessageView, error) {
 	runtime, err := LoadAssistantLLMRuntime(gdb)
 	if err != nil {
+		onEvent("error", map[string]string{"message": err.Error()})
 		return nil, err
 	}
 	thread, err := GetAssistantThread(gdb, threadID)

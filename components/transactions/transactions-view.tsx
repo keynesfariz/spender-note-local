@@ -204,7 +204,7 @@ function useConfiguredTransactionsController({
       tag: null,
       accountId: null,
       source: null,
-      unreviewed: null,
+      unreviewed: null, untagged: null, uncategorized: null, type: null, minAmount: null, maxAmount: null,
     })
   }
 

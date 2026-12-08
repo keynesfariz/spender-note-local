@@ -60,6 +60,11 @@ export function hasActiveTransactionFilters(filters: {
   accountId: string
   source: TransactionSourceFilter
   unreviewed: boolean
+  untagged?: boolean
+  uncategorized?: boolean
+  type?: "expense" | "income" | "transfer" | null
+  minAmount?: string | null
+  maxAmount?: string | null
 }): boolean {
   return Boolean(
     filters.search ||
@@ -67,7 +72,12 @@ export function hasActiveTransactionFilters(filters: {
       filters.tag ||
       filters.accountId !== "all" ||
       filters.source !== "all" ||
-      filters.unreviewed
+      filters.unreviewed ||
+      filters.untagged ||
+      filters.uncategorized ||
+      filters.type ||
+      filters.minAmount ||
+      filters.maxAmount
   )
 }
 

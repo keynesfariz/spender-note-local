@@ -1,12 +1,25 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react"
 import {
   fetchServerSentEvents,
   useChat,
   type UIMessage,
 } from "@tanstack/ai-react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 
 import {
   assistantThreadQuery,
@@ -32,6 +45,14 @@ const assistantChatConnection = fetchServerSentEvents(
   })
 )
 
+function resolveTimestamp(
+  saved: AssistantMessage | undefined,
+  live: UIMessage
+): string {
+  if (saved?.createdAt) return saved.createdAt
+  return live.createdAt?.toISOString() ?? ""
+}
+
 function toDisplayMessage(
   live: UIMessage,
   saved: AssistantMessage | undefined,
@@ -43,7 +64,7 @@ function toDisplayMessage(
     role: live.role as "user" | "assistant",
     content: extractUIMessageText(live),
     artifacts: saved?.artifacts ?? [],
-    createdAt: saved?.createdAt ?? live.createdAt?.toISOString() ?? "",
+    createdAt: resolveTimestamp(saved, live),
   }
 }
 
@@ -58,21 +79,67 @@ function mergeDisplayMessages(
     .map((m) => toDisplayMessage(m, persistedById.get(m.id), threadId))
 }
 
+function buildPersistedKey(
+  activeId: string | null,
+  messages: AssistantMessage[]
+): string {
+  const lastId = messages.at(-1)?.id ?? ""
+  return `${activeId ?? ""}:${messages.length}:${lastId}`
+}
+
+function useThreadMutations(
+  queryClient: QueryClient,
+  activeId: string | null,
+  threads: AssistantThread[],
+  setSelectedId: Dispatch<SetStateAction<string | null>>
+) {
+  const createMutation = useMutation(createAssistantThreadMutation(queryClient))
+  const deleteMutation = useMutation(deleteAssistantThreadMutation(queryClient))
+
+  const createNewThread = useCallback(async () => {
+    const created = await createMutation.mutateAsync()
+    currentThreadId = created.id
+    setSelectedId(created.id)
+    return created.id
+  }, [createMutation, setSelectedId])
+
+  const removeThread = useCallback(
+    async (id: string) => {
+      await deleteMutation.mutateAsync(id)
+      if (activeId !== id) return
+      const fallback = threads.find((t) => t.id !== id)?.id ?? null
+      currentThreadId = fallback
+      setSelectedId(fallback)
+    },
+    [activeId, deleteMutation, setSelectedId, threads]
+  )
+
+  return { createNewThread, removeThread }
+}
+
+function resolveActiveThreadId(
+  selectedId: string | null,
+  threads: AssistantThread[]
+): string | null {
+  if (selectedId) return selectedId
+  return threads[0]?.id ?? null
+}
+
+function useActiveThreadMessages(activeId: string | null): AssistantMessage[] {
+  const query = useQuery({
+    ...assistantThreadQuery(activeId ?? ""),
+    enabled: activeId !== null,
+  })
+  return query.data?.messages ?? EMPTY_MESSAGES
+}
+
 function useAssistantThreads() {
   const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const threadsQuery = useQuery(assistantThreadsQuery())
   const threads = threadsQuery.data ?? EMPTY_THREADS
-  const activeId = selectedId ?? threads[0]?.id ?? null
-
-  const activeThreadQuery = useQuery({
-    ...assistantThreadQuery(activeId ?? ""),
-    enabled: activeId !== null,
-  })
-  const persistedMessages = activeThreadQuery.data?.messages ?? EMPTY_MESSAGES
-
-  const createMutation = useMutation(createAssistantThreadMutation(queryClient))
-  const deleteMutation = useMutation(deleteAssistantThreadMutation(queryClient))
+  const activeId = resolveActiveThreadId(selectedId, threads)
+  const persistedMessages = useActiveThreadMessages(activeId)
 
   useEffect(() => {
     currentThreadId = activeId
@@ -87,22 +154,11 @@ function useAssistantThreads() {
     ])
   }, [queryClient])
 
-  const createNewThread = useCallback(async () => {
-    const created = await createMutation.mutateAsync()
-    currentThreadId = created.id
-    setSelectedId(created.id)
-    return created.id
-  }, [createMutation])
-
-  const removeThread = useCallback(
-    async (id: string) => {
-      await deleteMutation.mutateAsync(id)
-      if (activeId !== id) return
-      const fallback = threads.find((t) => t.id !== id)?.id ?? null
-      currentThreadId = fallback
-      setSelectedId(fallback)
-    },
-    [activeId, deleteMutation, threads]
+  const mutations = useThreadMutations(
+    queryClient,
+    activeId,
+    threads,
+    setSelectedId
   )
 
   return {
@@ -111,8 +167,7 @@ function useAssistantThreads() {
     setSelectedId,
     persistedMessages,
     refreshActiveThread,
-    createNewThread,
-    removeThread,
+    ...mutations,
   }
 }
 
@@ -121,23 +176,17 @@ export function useAssistantChat() {
   const { activeId, persistedMessages, refreshActiveThread, createNewThread } =
     threadState
 
-  const {
-    messages: liveMessages,
-    isLoading,
-    error,
-    sendMessage,
-    stop,
-    setMessages,
-  } = useChat({
+  const chat = useChat({
     threadId: activeId ?? "new",
     connection: assistantChatConnection,
     onFinish: () => {
       void refreshActiveThread()
     },
   })
+  const { isLoading, setMessages, sendMessage } = chat
 
   const lastHydratedKeyRef = useRef<string>("")
-  const persistedKey = `${activeId ?? ""}:${persistedMessages.length}:${persistedMessages.at(-1)?.id ?? ""}`
+  const persistedKey = buildPersistedKey(activeId, persistedMessages)
 
   useEffect(() => {
     if (isLoading || lastHydratedKeyRef.current === persistedKey) return
@@ -146,17 +195,16 @@ export function useAssistantChat() {
   }, [persistedKey, persistedMessages, isLoading, setMessages])
 
   const displayMessages = useMemo(
-    () => mergeDisplayMessages(liveMessages, persistedMessages, activeId ?? ""),
-    [liveMessages, persistedMessages, activeId]
+    () =>
+      mergeDisplayMessages(chat.messages, persistedMessages, activeId ?? ""),
+    [chat.messages, persistedMessages, activeId]
   )
 
   const sendPrompt = useCallback(
     async (rawPrompt: string) => {
       const trimmed = rawPrompt.trim()
       if (!trimmed || isLoading) return
-      if (!currentThreadId) {
-        await createNewThread()
-      }
+      if (!currentThreadId) await createNewThread()
       await sendMessage(trimmed)
     },
     [createNewThread, isLoading, sendMessage]
@@ -166,8 +214,8 @@ export function useAssistantChat() {
     ...threadState,
     displayMessages,
     isLoading,
-    error: error?.message ?? null,
+    error: chat.error?.message ?? null,
     sendPrompt,
-    stop,
+    stop: chat.stop,
   }
 }

@@ -40,17 +40,24 @@ const DEFAULT_LLM_SETTINGS = {
   llm_timeout_ms: 60000,
 } as const
 
+function isSavedBaseUrlMatch(
+  draftBaseUrl: string | null,
+  savedBaseUrl: string | undefined
+): boolean {
+  if (!draftBaseUrl) return true
+  return draftBaseUrl.trim() === savedBaseUrl
+}
+
 export function resolveProbeState(
   draft: LlmDraftState,
   baseUrl: string,
   savedBaseUrl: string | undefined,
   modelsData: LlmProbeResult | undefined
 ): LlmProbeResult {
-  if (draft.probed && draft.probed.baseUrl === baseUrl.trim()) {
+  if (draft.probed?.baseUrl === baseUrl.trim()) {
     return draft.probed
   }
-  const matchesSaved = !draft.baseUrl || draft.baseUrl.trim() === savedBaseUrl
-  if (matchesSaved && modelsData) {
+  if (modelsData && isSavedBaseUrlMatch(draft.baseUrl, savedBaseUrl)) {
     return modelsData
   }
   return EMPTY_PROBE
@@ -75,16 +82,20 @@ function resolveSavedLlmDefaults(settings: SavedSettingsView | undefined) {
   }
 }
 
+function pickDraftValue<T>(draftValue: T | null, savedValue: T): T {
+  return draftValue ?? savedValue
+}
+
 export function resolveLlmFormValues(
   draft: LlmDraftState,
   settings: SavedSettingsView | undefined
 ) {
   const saved = resolveSavedLlmDefaults(settings)
   return {
-    baseUrl: draft.baseUrl ?? saved.baseUrl,
-    llmModel: draft.model ?? saved.llmModel,
-    assistantModel: draft.assistantModel ?? saved.assistantModel,
-    timeoutMs: draft.timeoutMs ?? saved.timeoutMs,
+    baseUrl: pickDraftValue(draft.baseUrl, saved.baseUrl),
+    llmModel: pickDraftValue(draft.model, saved.llmModel),
+    assistantModel: pickDraftValue(draft.assistantModel, saved.assistantModel),
+    timeoutMs: pickDraftValue(draft.timeoutMs, saved.timeoutMs),
     savedBaseUrl: saved.savedBaseUrl,
   }
 }

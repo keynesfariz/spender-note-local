@@ -34,18 +34,40 @@ type ChatBody = {
   messages?: IncomingChatMessage[]
 }
 
+function readThreadId(body: ChatBody): string {
+  const raw = body.threadId ?? body.data?.threadId ?? ""
+  return raw.trim()
+}
+
 async function parseChatRequest(request: Request) {
   const body = (await request.json()) as ChatBody
-  const threadId = (body.threadId ?? body.data?.threadId ?? "").trim()
-  const messages = body.messages ?? []
-  const latestPrompt = extractLatestUserPrompt(messages)
+  const threadId = readThreadId(body)
   if (!threadId) {
     return { error: "Assistant threadId is required." as const }
   }
+  const messages = body.messages ?? []
+  const latestPrompt = extractLatestUserPrompt(messages)
   if (!latestPrompt) {
     return { error: "A user prompt is required." as const }
   }
   return { threadId, messages, latestPrompt }
+}
+
+function pickPreferredModel(settings: SettingsPayload): string {
+  const raw = settings.llmAssistantModel || settings.llmModel || ""
+  return raw.trim()
+}
+
+function resolveRuntimeConfig(settings: SettingsPayload) {
+  const baseURL = normalizeLocalOpenAIBaseUrl(settings.llmBaseUrl ?? "")
+  const model = pickPreferredModel(settings)
+  const missing = [baseURL, model].some((v) => !v)
+  if (missing) {
+    throw new Error(
+      "Configure a Local LLM server URL and model in Settings -> Local LLM first."
+    )
+  }
+  return { baseURL, model, timezone: settings.timezone ?? "UTC" }
 }
 
 async function loadAssistantRuntime(origin: string) {
@@ -54,14 +76,7 @@ async function loadAssistantRuntime(origin: string) {
     throw new Error("Failed to load Local LLM settings.")
   }
   const settings = (await response.json()) as SettingsPayload
-  const baseURL = normalizeLocalOpenAIBaseUrl(settings.llmBaseUrl ?? "")
-  const model = (settings.llmAssistantModel || settings.llmModel || "").trim()
-  if (!baseURL || !model) {
-    throw new Error(
-      "Configure a Local LLM server URL and model in Settings -> Local LLM first."
-    )
-  }
-  return { baseURL, model, timezone: settings.timezone ?? "UTC" }
+  return resolveRuntimeConfig(settings)
 }
 
 async function persistThreadMessage(
@@ -87,6 +102,26 @@ async function persistThreadMessage(
   }
 }
 
+function readChunkDelta(chunk: StreamChunk): string {
+  if (chunk.type === "TEXT_MESSAGE_CONTENT" && "delta" in chunk) {
+    return chunk.delta
+  }
+  return ""
+}
+
+function normalizeStreamChunk(chunk: StreamChunk): StreamChunk {
+  if (chunk.type === "RUN_ERROR" && "error" in chunk && chunk.error) {
+    return {
+      ...chunk,
+      error: {
+        ...chunk.error,
+        message: formatAssistantError(chunk.error.message),
+      },
+    }
+  }
+  return chunk
+}
+
 async function* trackAndPersistStream(
   source: AsyncIterable<StreamChunk>,
   origin: string,
@@ -95,20 +130,8 @@ async function* trackAndPersistStream(
 ): AsyncIterable<StreamChunk> {
   let assistantText = ""
   for await (const chunk of source) {
-    if (chunk.type === "TEXT_MESSAGE_CONTENT" && "delta" in chunk) {
-      assistantText += chunk.delta
-    }
-    if (chunk.type === "RUN_ERROR" && "error" in chunk && chunk.error) {
-      yield {
-        ...chunk,
-        error: {
-          ...chunk.error,
-          message: formatAssistantError(chunk.error.message),
-        },
-      }
-      continue
-    }
-    yield chunk
+    assistantText += readChunkDelta(chunk)
+    yield normalizeStreamChunk(chunk)
   }
   const finalContent = assistantText.trim()
   if (finalContent) {

@@ -8,6 +8,15 @@ type GoToolResponse = {
   error?: string
 }
 
+function recordToolArtifact(
+  artifact: AssistantToolArtifact | undefined,
+  collectedArtifacts: AssistantToolArtifact[]
+) {
+  if (artifact?.toolSummary) {
+    collectedArtifacts.push(artifact)
+  }
+}
+
 async function callGoAssistantTool(
   origin: string,
   name: string,
@@ -23,9 +32,7 @@ async function callGoAssistantTool(
   if (!response.ok) {
     throw new Error(payload.error || `Tool ${name} failed (${response.status})`)
   }
-  if (payload.artifact?.toolSummary) {
-    collectedArtifacts.push(payload.artifact)
-  }
+  recordToolArtifact(payload.artifact, collectedArtifacts)
   return payload.data
 }
 

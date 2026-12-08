@@ -1,0 +1,114 @@
+import { type SavedSettingsView } from "@/lib/api/types.generated"
+import { type SelectOption } from "./settings-select-field"
+
+export const DEFAULT_LLM_BASE_URL = "http://localhost:9931/v1"
+
+export type LlmProbeResult = {
+  availableModels: readonly string[]
+  serverReachable: boolean
+  serverError: string | null
+}
+
+const EMPTY_PROBE: LlmProbeResult = {
+  availableModels: [],
+  serverReachable: false,
+  serverError: null,
+}
+
+export type LlmDraftState = {
+  baseUrl: string | null
+  model: string | null
+  customModelMode: boolean
+  timeoutMs: number | null
+  probed: (LlmProbeResult & { baseUrl: string }) | null
+}
+
+export const INITIAL_DRAFT: LlmDraftState = {
+  baseUrl: null,
+  model: null,
+  customModelMode: false,
+  timeoutMs: null,
+  probed: null,
+}
+
+const DEFAULT_LLM_SETTINGS = {
+  llm_base_url: DEFAULT_LLM_BASE_URL,
+  llm_model: "",
+  llm_timeout_ms: 60000,
+} as const
+
+export function resolveProbeState(
+  draft: LlmDraftState,
+  baseUrl: string,
+  savedBaseUrl: string | undefined,
+  modelsData: LlmProbeResult | undefined
+): LlmProbeResult {
+  if (draft.probed && draft.probed.baseUrl === baseUrl.trim()) {
+    return draft.probed
+  }
+  const matchesSaved = !draft.baseUrl || draft.baseUrl.trim() === savedBaseUrl
+  if (matchesSaved && modelsData) {
+    return modelsData
+  }
+  return EMPTY_PROBE
+}
+
+function resolveSavedLlmDefaults(settings: SavedSettingsView | undefined) {
+  if (!settings) {
+    return {
+      baseUrl: DEFAULT_LLM_SETTINGS.llm_base_url,
+      llmModel: DEFAULT_LLM_SETTINGS.llm_model,
+      timeoutMs: DEFAULT_LLM_SETTINGS.llm_timeout_ms,
+      savedBaseUrl: undefined,
+    }
+  }
+  return {
+    baseUrl: settings.llm_base_url,
+    llmModel: settings.llm_model ?? "",
+    timeoutMs: settings.llm_timeout_ms,
+    savedBaseUrl: settings.llm_base_url,
+  }
+}
+
+export function resolveLlmFormValues(
+  draft: LlmDraftState,
+  settings: SavedSettingsView | undefined
+) {
+  const saved = resolveSavedLlmDefaults(settings)
+  return {
+    baseUrl: draft.baseUrl ?? saved.baseUrl,
+    llmModel: draft.model ?? saved.llmModel,
+    timeoutMs: draft.timeoutMs ?? saved.timeoutMs,
+    savedBaseUrl: saved.savedBaseUrl,
+  }
+}
+
+export function resolveSyncQueueProps(
+  data:
+    | {
+        isRunning: boolean
+        pendingEmailCount: number
+        failedEmailCount: number
+      }
+    | undefined
+) {
+  if (!data) {
+    return { isRunning: false, pendingCount: 0, failedCount: 0 }
+  }
+  return {
+    isRunning: data.isRunning,
+    pendingCount: data.pendingEmailCount,
+    failedCount: data.failedEmailCount,
+  }
+}
+
+export function buildModelItems(
+  availableModels: readonly string[],
+  llmModel: string
+): SelectOption[] {
+  const base = availableModels.map((id) => ({ value: id, label: id }))
+  if (llmModel && !base.some((item) => item.value === llmModel)) {
+    base.push({ value: llmModel, label: llmModel })
+  }
+  return base
+}

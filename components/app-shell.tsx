@@ -37,7 +37,7 @@ import type { SyncStatusView } from "@/lib/api/types.generated"
 
 const NAV_ITEMS = [
   { href: "/transactions", label: "Transactions" },
-  { href: "/assistant", label: "Assistant" },
+  // { href: "/assistant", label: "Assistant" },
   { href: "/accounts", label: "Accounts" },
   { href: "/categories", label: "Categories & Tags" },
   { href: "/settings", label: "Settings" },

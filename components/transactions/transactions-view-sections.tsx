@@ -4,7 +4,10 @@ import { CheckCircle2Icon, Clock3Icon } from "lucide-react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
 
-import { ThisMonthButton } from "@/components/transactions/transaction-date-navigation"
+import {
+  AllDatesButton,
+  ThisMonthButton,
+} from "@/components/transactions/transaction-date-navigation"
 import { preloadAddTransactionDialog } from "@/components/transactions/transaction-ledger-dialogs"
 import {
   getQueryErrorMessage,
@@ -97,14 +100,12 @@ export function EmptyLedgerActions({
         />
       )}
       {!isAllDates && (
-        <Button
-          type="button"
+        <AllDatesButton
+          onToggle={onToggleAllDates}
           variant="outline"
           size="sm"
-          onClick={onToggleAllDates}
-        >
-          Show all dates
-        </Button>
+          label="Show all dates"
+        />
       )}
       {hasActiveFilters && (
         <Button

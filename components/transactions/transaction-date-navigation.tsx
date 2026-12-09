@@ -49,6 +49,34 @@ export function ThisMonthButton({
   )
 }
 
+export function AllDatesButton({
+  onToggle,
+  isActive,
+  variant,
+  size,
+  label = "All dates",
+}: {
+  onToggle: () => void
+  isActive?: boolean
+  variant?: ComponentProps<typeof Button>["variant"]
+  size?: ComponentProps<typeof Button>["size"]
+  label?: string
+}) {
+  const resolvedVariant = variant ?? (isActive ? "secondary" : "ghost")
+
+  return (
+    <Button
+      type="button"
+      variant={resolvedVariant}
+      size={size}
+      aria-pressed={isActive}
+      onClick={onToggle}
+    >
+      {label}
+    </Button>
+  )
+}
+
 export function TransactionDateNavigation({
   isAllDates,
   todayStr,
@@ -109,14 +137,10 @@ export function TransactionDateNavigation({
           isActive={isThisMonth}
         />
 
-        <Button
-          type="button"
-          variant={isAllDates ? "secondary" : "ghost"}
-          aria-pressed={isAllDates}
-          onClick={handleToggleAllDates}
-        >
-          All dates
-        </Button>
+        <AllDatesButton
+          isActive={isAllDates}
+          onToggle={handleToggleAllDates}
+        />
       </div>
     </div>
   )

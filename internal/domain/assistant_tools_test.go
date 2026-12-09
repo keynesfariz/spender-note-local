@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
+	"time"
 
 	"portspendernote/internal/db"
 )
@@ -30,31 +32,38 @@ func TestExecuteQueryTransactionsReturnsExactCurrencyTotals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, _, err := ExecuteAssistantTool(gdb, "query_transactions", `{}`)
+	result, artifact, err := ExecuteAssistantTool(gdb, "query_transactions", `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	totals, ok := result["totalsByCurrency"].(map[string]map[string]int64)
+	assertNoMinorUnitKeys(t, result)
+	totals, ok := result["totalsByCurrency"].(map[string]map[string]string)
 	if !ok {
 		t.Fatalf("missing totalsByCurrency: %+v", result)
 	}
-	if got := totals["IDR"]; got["expenseMinor"] != 21000 || got["incomeMinor"] != 500 || got["netMinor"] != 20500 {
+	if got := totals["IDR"]; got["expense"] != "IDR 21,000" || got["income"] != "IDR 500" || got["netSpending"] != "IDR 20,500" {
 		t.Fatalf("unexpected full transaction totals: %+v", got)
 	}
 	if result["count"] != int64(7) {
 		t.Fatalf("expected all 7 matching rows, got count=%v", result["count"])
 	}
-	preview, ok := result["items"].([]AssistantPreviewRow)
-	if !ok || len(preview) != 5 {
+	if period := result["period"].(map[string]any); period["label"] != "all_time" {
+		t.Fatalf("expected all-time period label, got %+v", period)
+	}
+	items, ok := result["items"].([]map[string]any)
+	if !ok || len(items) != 5 {
 		t.Fatalf("expected a 5-row preview independent of totals, got %+v", result["items"])
+	}
+	if len(artifact.PreviewRows) != 5 || artifact.PreviewRows[0].Amount <= 0 {
+		t.Fatalf("artifact preview rows must keep minor-unit amounts for the UI: %+v", artifact.PreviewRows)
 	}
 	filtered, _, err := ExecuteAssistantTool(gdb, "query_transactions", `{"minAmount":6000}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	filteredTotals := filtered["totalsByCurrency"].(map[string]map[string]int64)["IDR"]
-	if filtered["count"] != int64(1) || filteredTotals["expenseMinor"] != 6000 ||
-		filteredTotals["netMinor"] != 6000 {
+	filteredTotals := filtered["totalsByCurrency"].(map[string]map[string]string)["IDR"]
+	if filtered["count"] != int64(1) || filteredTotals["expense"] != "IDR 6,000" ||
+		filteredTotals["netSpending"] != "IDR 6,000" {
 		t.Fatalf("transaction totals did not respect the amount filter: %+v", filtered)
 	}
 	zeroAmount, artifact, err := ExecuteAssistantTool(gdb, "query_transactions", `{"maxAmount":0}`)
@@ -340,8 +349,158 @@ func TestExecuteQueryTransactionsIncludesUnreviewedFilterAndLink(t *testing.T) {
 	if result["count"] != int64(1) || artifact.DeepLink != "/transactions?unreviewed=true" {
 		t.Fatalf("unreviewed filter or deep link mismatch: result=%+v artifact=%+v", result, artifact)
 	}
-	preview := result["items"].([]AssistantPreviewRow)
+	preview := artifact.PreviewRows
 	if len(preview) != 1 || preview[0].ID != unreviewed.ID || preview[0].ID == reviewed.ID {
 		t.Fatalf("unreviewed filter returned the wrong preview: %+v", preview)
+	}
+}
+
+func assertNoMinorUnitKeys(t *testing.T, payload map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(string(raw)), "minor") {
+		t.Fatalf("assistant payload leaks minor-unit fields: %s", raw)
+	}
+}
+
+// jakartaMonthDay returns a UTC timestamp at noon on the given day of the
+// month offset from the current month in the test database's timezone.
+func jakartaMonthDay(t *testing.T, monthOffset, day int) string {
+	t.Helper()
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(loc)
+	return ToUtcIsoSeconds(time.Date(now.Year(), now.Month()+time.Month(monthOffset), day, 12, 0, 0, 0, loc))
+}
+
+func TestExecuteQueryTransactionsResolvesPeriodPresetAndCaseInsensitiveCategory(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	housing := "Housing" // seeded default category
+	for _, input := range []CreateManualTransactionInput{
+		{AmountMinor: 150000, OccurredAtUtc: jakartaMonthDay(t, 0, 1), Remark: "Rent", Category: &housing},
+		{AmountMinor: 90000, OccurredAtUtc: jakartaMonthDay(t, -1, 15), Remark: "Old rent", Category: &housing},
+		{AmountMinor: 5000, OccurredAtUtc: jakartaMonthDay(t, 0, 1), Remark: "Snack"},
+	} {
+		if _, err := CreateManualTransaction(gdb, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, artifact, err := ExecuteAssistantTool(gdb, "query_transactions", `{"period":"this_month","category":"housing"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoMinorUnitKeys(t, result)
+	if result["count"] != int64(1) {
+		t.Fatalf("expected only the current-month Housing row, got %+v", result)
+	}
+	totals := result["totalsByCurrency"].(map[string]map[string]string)["IDR"]
+	if totals["expense"] != "IDR 150,000" {
+		t.Fatalf("unexpected formatted totals: %+v", totals)
+	}
+	items := result["items"].([]map[string]any)
+	if len(items) != 1 || items[0]["amount"] != "IDR 150,000" || items[0]["category"] != "Housing" {
+		t.Fatalf("unexpected formatted items: %+v", items)
+	}
+	period := result["period"].(map[string]any)
+	thisMonthStart := jakartaMonthDay(t, 0, 1)[:8] + "01"
+	if period["from"] != thisMonthStart || period["to"] == nil {
+		t.Fatalf("expected the applied period to start on %s, got %+v", thisMonthStart, period)
+	}
+	if !strings.Contains(artifact.DeepLink, "category=Housing") || !strings.Contains(artifact.DeepLink, "from="+thisMonthStart) {
+		t.Fatalf("deep link should use the canonical category and resolved dates: %s", artifact.DeepLink)
+	}
+}
+
+func TestExecuteQueryTransactionsRejectsUnknownPeriod(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	if _, _, err := ExecuteAssistantTool(gdb, "query_transactions", `{"period":"next_decade"}`); err == nil {
+		t.Fatal("expected an unknown period preset to fail validation")
+	}
+}
+
+func TestExecuteQueryTransactionsFiltersByAccountNameOrID(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	checking, err := CreateAccount(gdb, CreateAccountInput{Name: "Checking", Type: "debit_card"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	savings, err := CreateAccount(gdb, CreateAccountInput{Name: "Savings", Type: "debit_card"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []CreateManualTransactionInput{
+		{AmountMinor: 1000, OccurredAtUtc: "2026-11-20T08:00:00Z", Remark: "Groceries", AccountID: &checking.ID},
+		{AmountMinor: 2000, OccurredAtUtc: "2026-11-21T08:00:00Z", Remark: "Fuel", AccountID: &checking.ID},
+		{AmountMinor: 3000, OccurredAtUtc: "2026-11-22T08:00:00Z", Remark: "Gift", AccountID: &savings.ID},
+	} {
+		if _, err := CreateManualTransaction(gdb, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	byName, _, err := ExecuteAssistantTool(gdb, "query_transactions", `{"account":"checking"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if byName["count"] != int64(2) ||
+		byName["totalsByCurrency"].(map[string]map[string]string)["IDR"]["expense"] != "IDR 3,000" {
+		t.Fatalf("account name filter returned wrong rows: %+v", byName)
+	}
+	byID, _, err := ExecuteAssistantTool(gdb, "query_transactions", fmt.Sprintf(`{"accountId":%q}`, savings.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if byID["count"] != int64(1) {
+		t.Fatalf("accountId filter should still work for non-LLM callers: %+v", byID)
+	}
+	if _, _, err := ExecuteAssistantTool(gdb, "query_transactions", `{"account":"Brokerage"}`); err == nil {
+		t.Fatal("expected an unknown account name to fail with a clear error")
+	}
+}
+
+func TestExecuteQueryTransactionsMatchesTagCaseInsensitively(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	tag, err := CreateTag(gdb, CreateTagInput{Name: "Travel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 4000, OccurredAtUtc: "2026-11-20T08:00:00Z", Remark: "Train", TagIDs: []string{tag.ID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := ExecuteAssistantTool(gdb, "query_transactions", `{"tag":"TRAVEL"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result["count"] != int64(1) {
+		t.Fatalf("tag filter should match case-insensitively: %+v", result)
+	}
+}
+
+func TestFormatMinorAmountUsesCurrencyDecimals(t *testing.T) {
+	cases := []struct {
+		minor    int64
+		currency string
+		want     string
+	}{
+		{150000, "IDR", "IDR 150,000"},
+		{-2000, "IDR", "IDR -2,000"},
+		{0, "IDR", "IDR 0"},
+		{4250, "USD", "USD 42.50"},
+		{-123456705, "USD", "USD -1,234,567.05"},
+		{5, "USD", "USD 0.05"},
+		{1500, "JPY", "JPY 1,500"},
+	}
+	for _, tc := range cases {
+		if got := formatMinorAmount(tc.minor, tc.currency); got != tc.want {
+			t.Errorf("formatMinorAmount(%d, %s) = %q, want %q", tc.minor, tc.currency, got, tc.want)
+		}
 	}
 }

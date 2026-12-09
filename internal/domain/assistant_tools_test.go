@@ -167,10 +167,8 @@ func TestExecuteComparePeriodsReturnsInclusiveDaysAndDailyAverages(t *testing.T)
 	for _, input := range []CreateManualTransactionInput{
 		{AmountMinor: 30000, OccurredAtUtc: "2025-11-10T05:00:00Z", Remark: "Groceries"},
 		{Kind: "income", AmountMinor: 3000, OccurredAtUtc: "2025-11-12T05:00:00Z", Remark: "Refund", AccountID: &account.ID},
-		// Noon on the first day after period A, in the Jakarta timezone.
 		{AmountMinor: 6000, OccurredAtUtc: "2025-12-01T05:00:00Z", Remark: "Fuel"},
 		{AmountMinor: 10000, OccurredAtUtc: "2025-12-08T05:00:00Z", Remark: "Dinner"},
-		// Just after period B ends at local midnight.
 		{AmountMinor: 99000, OccurredAtUtc: "2025-12-08T17:30:00Z", Remark: "Late"},
 	} {
 		if _, err := CreateManualTransaction(gdb, input); err != nil {
@@ -228,8 +226,6 @@ func TestExecuteComparePeriodsResolvesMonthPresets(t *testing.T) {
 	if periodA["totals"].(map[string]map[string]string)["IDR"]["expense"] != "IDR 7,000" {
 		t.Fatalf("last_month totals missing: %+v", periodA)
 	}
-	// The current month is still in progress, so its daily average divides by
-	// the days elapsed through today rather than the full calendar month.
 	if periodB["from"] != now.Format("2006-01")+"-01" || periodB["days"] != now.Day() {
 		t.Fatalf("this_month resolved incorrectly: %+v (today %s)", periodB, now.Format(time.DateOnly))
 	}
@@ -550,8 +546,6 @@ func assertNoMinorUnitKeys(t *testing.T, payload map[string]any) {
 	}
 }
 
-// jakartaMonthDay returns a UTC timestamp at noon on the given day of the
-// month offset from the current month in the test database's timezone.
 func jakartaMonthDay(t *testing.T, monthOffset, day int) string {
 	t.Helper()
 	loc, err := time.LoadLocation("Asia/Jakarta")
@@ -564,7 +558,7 @@ func jakartaMonthDay(t *testing.T, monthOffset, day int) string {
 
 func TestExecuteQueryTransactionsResolvesPeriodPresetAndCaseInsensitiveCategory(t *testing.T) {
 	gdb := openDomainTestDB(t)
-	housing := "Housing" // seeded default category
+	housing := "Housing"
 	for _, input := range []CreateManualTransactionInput{
 		{AmountMinor: 150000, OccurredAtUtc: jakartaMonthDay(t, 0, 1), Remark: "Rent", Category: &housing},
 		{AmountMinor: 90000, OccurredAtUtc: jakartaMonthDay(t, -1, 15), Remark: "Old rent", Category: &housing},

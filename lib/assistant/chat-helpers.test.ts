@@ -22,7 +22,6 @@ describe("assistant chat helpers", () => {
   })
 
   test("includes configured IANA timezone, resolved dates, and behavioral rules in system prompt", () => {
-    // 2026-01-01T18:00:00Z is 2026-01-02 in Asia/Jakarta (+07:00), testing timezone + year rollover
     const prompt = buildAssistantSystemPrompt({
       timezone: "Asia/Jakarta",
       now: new Date("2026-01-01T18:00:00Z"),

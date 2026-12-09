@@ -1,3 +1,9 @@
+import {
+  shiftYearMonth,
+  utcToDateInputValue,
+  yearMonthToDateRange,
+} from "@/lib/format"
+
 export function normalizeLocalOpenAIBaseUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, "")
   if (!trimmed) return ""
@@ -11,34 +17,9 @@ type AssistantPromptContext = {
   accounts?: string[]
 }
 
-function formatLocalDateParts(now: Date, tz: string): {
-  year: number
-  month: number
-  day: number
-} {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })
-  const parts = formatter.formatToParts(now)
-  const read = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((part) => part.type === type)?.value ?? "0")
-  return {
-    year: read("year"),
-    month: read("month"),
-    day: read("day"),
-  }
-}
-
-function pad2(value: number): string {
-  return String(value).padStart(2, "0")
-}
-
-function monthRange(year: number, month: number): string {
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  return `${year}-${pad2(month)}-01 to ${year}-${pad2(month)}-${pad2(lastDay)}`
+function formatYearMonthRange(yearMonth: string): string {
+  const range = yearMonthToDateRange(yearMonth)
+  return range ? `${range.from} to ${range.to}` : yearMonth
 }
 
 export function buildAssistantSystemPrompt(
@@ -46,12 +27,10 @@ export function buildAssistantSystemPrompt(
 ): string {
   const tz = context.timezone.trim() || "UTC"
   const now = context.now ?? new Date()
-  const { year, month, day } = formatLocalDateParts(now, tz)
-  const today = `${year}-${pad2(month)}-${pad2(day)}`
-  const currentRange = monthRange(year, month)
-  const prevYear = month === 1 ? year - 1 : year
-  const prevMonth = month === 1 ? 12 : month - 1
-  const lastRange = monthRange(prevYear, prevMonth)
+  const today = utcToDateInputValue(now.toISOString(), tz)
+  const currentMonth = today.slice(0, 7)
+  const currentRange = formatYearMonthRange(currentMonth)
+  const lastRange = formatYearMonthRange(shiftYearMonth(currentMonth, -1))
 
   const lines = [
     "You are a strictly read-only personal finance assistant for Spender Note.",

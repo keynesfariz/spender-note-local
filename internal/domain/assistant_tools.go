@@ -60,11 +60,11 @@ func ExecuteAssistantTool(gdb *gorm.DB, name string, rawArgs string) (map[string
 }
 
 func executeQueryTransactions(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
-	tz, err := assistantTimezone(gdb)
+	_, loc, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	params, err := parseAssistantTransactionParams(gdb, args, tz, now)
+	params, err := parseAssistantTransactionParams(gdb, args, loc, now)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
@@ -85,7 +85,7 @@ func executeQueryTransactions(gdb *gorm.DB, args map[string]any, now time.Time) 
 		})
 		items = append(items, map[string]any{
 			"remark": item.Remark, "amount": formatMinorAmount(item.AmountMinor, item.Currency),
-			"date": assistantLocalDate(item.OccurredAtUtc, tz), "category": item.Category,
+			"date": assistantLocalDate(item.OccurredAtUtc, loc), "category": item.Category,
 			"type": item.Kind,
 		})
 	}
@@ -131,19 +131,7 @@ func aggregateAssistantTransactionTotals(
 		return nil, err
 	}
 	for _, row := range rows {
-		if row.Kind != "expense" && row.Kind != "income" {
-			continue
-		}
-		if totals[row.Currency] == nil {
-			totals[row.Currency] = map[string]int64{}
-		}
-		if row.Kind == "expense" {
-			totals[row.Currency]["expense"] = row.Total
-			totals[row.Currency]["netSpending"] += row.Total
-		} else {
-			totals[row.Currency]["income"] = row.Total
-			totals[row.Currency]["netSpending"] -= row.Total
-		}
+		addAssistantTotal(totals, row.Currency, row.Kind, row.Total)
 	}
 	return totals, nil
 }
@@ -192,7 +180,7 @@ func assistantTransactionsDeepLink(params ListTransactionsParams) string {
 	return "/transactions"
 }
 
-func parseAssistantTransactionParams(gdb *gorm.DB, args map[string]any, tz string, now time.Time) (ListTransactionsParams, error) {
+func parseAssistantTransactionParams(gdb *gorm.DB, args map[string]any, loc *time.Location, now time.Time) (ListTransactionsParams, error) {
 	params := ListTransactionsParams{LedgerRange: "all", Page: 1, PageSize: 5}
 	category, _ := args["category"].(string)
 	canonicalCategory, err := resolveAssistantCategoryName(gdb, category)
@@ -210,7 +198,7 @@ func parseAssistantTransactionParams(gdb *gorm.DB, args map[string]any, tz strin
 		params.AccountID = accountID
 	}
 	params.Search, _ = args["search"].(string)
-	params.StartDate, params.EndDate, err = resolveAssistantRange(args, "period", "from", "to", tz, now)
+	params.StartDate, params.EndDate, err = resolveAssistantRange(args, "period", "from", "to", loc, now)
 	if err != nil {
 		return params, err
 	}
@@ -231,8 +219,6 @@ func parseAssistantTransactionParams(gdb *gorm.DB, args map[string]any, tz strin
 	return params, nil
 }
 
-// resolveAssistantCategoryName maps a case-insensitive category name to its
-// stored spelling; unknown names pass through and simply match nothing.
 func resolveAssistantCategoryName(gdb *gorm.DB, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -261,26 +247,25 @@ func resolveAssistantAccountID(gdb *gorm.DB, name string) (string, error) {
 	return ids[0], nil
 }
 
-func assistantTimezone(gdb *gorm.DB) (string, error) {
+func assistantTimezone(gdb *gorm.DB) (string, *time.Location, error) {
 	tzPtr, _, err := getLocaleConfig(gdb)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	tz := "UTC"
 	if tzPtr != nil && *tzPtr != "" {
-		return *tzPtr, nil
+		tz = *tzPtr
 	}
-	return "UTC", nil
+	loc, err := LoadTimezone(tz)
+	if err != nil {
+		return "", nil, err
+	}
+	return tz, loc, nil
 }
 
 const assistantPeriodPresets = "current_cycle, last_cycle, this_month, last_month"
 
-// assistantPresetDates resolves a named period to inclusive calendar-month
-// dates in the configured timezone. The Spending cycle is the calendar month.
-func assistantPresetDates(period, tz string, now time.Time) (string, string, error) {
-	loc, err := LoadTimezone(tz)
-	if err != nil {
-		return "", "", err
-	}
+func assistantPresetDates(period string, loc *time.Location, now time.Time) (string, string, error) {
 	local := now.In(loc)
 	monthOffset := 0
 	switch period {
@@ -295,9 +280,7 @@ func assistantPresetDates(period, tz string, now time.Time) (string, string, err
 	return first.Format(time.DateOnly), last.Format(time.DateOnly), nil
 }
 
-// resolveAssistantRange returns inclusive from/to dates. Explicit dates win
-// over a named period; both empty means all time.
-func resolveAssistantRange(args map[string]any, periodKey, fromKey, toKey, tz string, now time.Time) (string, string, error) {
+func resolveAssistantRange(args map[string]any, periodKey, fromKey, toKey string, loc *time.Location, now time.Time) (string, string, error) {
 	from, _ := args[fromKey].(string)
 	to, _ := args[toKey].(string)
 	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
@@ -314,7 +297,7 @@ func resolveAssistantRange(args map[string]any, periodKey, fromKey, toKey, tz st
 	if period = strings.TrimSpace(period); period == "" {
 		return "", "", nil
 	}
-	return assistantPresetDates(period, tz, now)
+	return assistantPresetDates(period, loc, now)
 }
 
 func assistantPeriodPayload(from, to string) map[string]any {
@@ -324,21 +307,14 @@ func assistantPeriodPayload(from, to string) map[string]any {
 	return map[string]any{"from": from, "to": to}
 }
 
-func assistantLocalDate(utcIso, tz string) string {
+func assistantLocalDate(utcIso string, loc *time.Location) string {
 	parsed, err := time.Parse(time.RFC3339, utcIso)
 	if err != nil {
 		return utcIso
 	}
-	loc, err := LoadTimezone(tz)
-	if err != nil {
-		return parsed.Format(time.DateOnly)
-	}
 	return parsed.In(loc).Format(time.DateOnly)
 }
 
-// formatMinorAmount renders minor units as a display string with thousand
-// separators and the currency's decimal places, e.g. "IDR 150,000" or
-// "USD 42.50", so the model never has to scale raw integers.
 func formatMinorAmount(minor int64, currency string) string {
 	currency = strings.ToUpper(strings.TrimSpace(currency))
 	exponent := money.CurrencyExponent(currency)
@@ -370,8 +346,6 @@ func formatMinorAmount(minor int64, currency string) string {
 	return currency + " " + sign + amount
 }
 
-// formatAssistantTotals converts per-currency minor-unit totals into display
-// strings under expense/income/netSpending keys.
 func formatAssistantTotals(totals map[string]map[string]int64) map[string]map[string]string {
 	formatted := make(map[string]map[string]string, len(totals))
 	for currency, values := range totals {
@@ -384,16 +358,14 @@ func formatAssistantTotals(totals map[string]map[string]int64) map[string]map[st
 	return formatted
 }
 
-// assistantRange is an inclusive local-date range with its UTC bounds. The
-// zero value means all time.
 type assistantRange struct {
 	from, to, startUtc, endUtc string
 }
 
 func resolveAssistantUtcRange(
-	args map[string]any, periodKey, fromKey, toKey, tz string, now time.Time,
+	args map[string]any, periodKey, fromKey, toKey, tz string, loc *time.Location, now time.Time,
 ) (assistantRange, error) {
-	from, to, err := resolveAssistantRange(args, periodKey, fromKey, toKey, tz, now)
+	from, to, err := resolveAssistantRange(args, periodKey, fromKey, toKey, loc, now)
 	if err != nil || from == "" {
 		return assistantRange{}, err
 	}
@@ -404,8 +376,6 @@ func resolveAssistantUtcRange(
 	return assistantRange{from: from, to: to, startUtc: startUtc, endUtc: endUtc}, nil
 }
 
-// and returns an SQL fragment that limits column to the range, or nothing
-// for all time.
 func (r assistantRange) and(column string) (string, []any) {
 	if r.startUtc == "" {
 		return "", nil
@@ -417,19 +387,12 @@ func (r assistantRange) payload() map[string]any {
 	return assistantPeriodPayload(r.from, r.to)
 }
 
-// days counts the inclusive days in the range. A range that contains today
-// counts only through today, so daily averages for an in-progress month are
-// not diluted by days that have not happened yet.
-func (r assistantRange) days(tz string, now time.Time) (int, error) {
+func (r assistantRange) days(loc *time.Location, now time.Time) (int, error) {
 	start, err := time.Parse(time.DateOnly, r.from)
 	if err != nil {
 		return 0, err
 	}
 	end, err := time.Parse(time.DateOnly, r.to)
-	if err != nil {
-		return 0, err
-	}
-	loc, err := LoadTimezone(tz)
 	if err != nil {
 		return 0, err
 	}
@@ -442,6 +405,9 @@ func (r assistantRange) days(tz string, now time.Time) (int, error) {
 }
 
 func addAssistantTotal(totals map[string]map[string]int64, currency, kind string, amount int64) {
+	if kind != "expense" && kind != "income" {
+		return
+	}
 	if totals[currency] == nil {
 		totals[currency] = map[string]int64{}
 	}
@@ -475,15 +441,15 @@ func assistantComparePeriodPayload(
 }
 
 func executeComparePeriods(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
-	tz, err := assistantTimezone(gdb)
+	tz, loc, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	rangeA, err := resolveAssistantUtcRange(args, "periodA", "fromA", "toA", tz, now)
+	rangeA, err := resolveAssistantUtcRange(args, "periodA", "fromA", "toA", tz, loc, now)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	rangeB, err := resolveAssistantUtcRange(args, "periodB", "fromB", "toB", tz, now)
+	rangeB, err := resolveAssistantUtcRange(args, "periodB", "fromB", "toB", tz, loc, now)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
@@ -563,11 +529,11 @@ func executeComparePeriods(gdb *gorm.DB, args map[string]any, now time.Time) (ma
 			"deltaExpense":   formatMinorAmount(delta.b-delta.a, delta.currency),
 		})
 	}
-	daysA, err := rangeA.days(tz, now)
+	daysA, err := rangeA.days(loc, now)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	daysB, err := rangeB.days(tz, now)
+	daysB, err := rangeB.days(loc, now)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
@@ -578,9 +544,6 @@ func executeComparePeriods(gdb *gorm.DB, args map[string]any, now time.Time) (ma
 	}, AssistantToolArtifact{ToolSummary: "Compared two periods"}, nil
 }
 
-// assistantUsageRanking ranks categories or tags from fewest to most
-// transactions. countSQL returns id, name, transaction_count; totalsSQL
-// returns id, currency, total_minor for expenses. Both take args.
 func assistantUsageRanking(gdb *gorm.DB, countSQL, totalsSQL string, args []any) ([]map[string]any, error) {
 	var counts []struct {
 		ID    string `gorm:"column:id"`
@@ -625,11 +588,11 @@ func assistantUsageRanking(gdb *gorm.DB, countSQL, totalsSQL string, args []any)
 }
 
 func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
-	tz, err := assistantTimezone(gdb)
+	tz, loc, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	r, err := resolveAssistantUtcRange(args, "period", "from", "to", tz, now)
+	r, err := resolveAssistantUtcRange(args, "period", "from", "to", tz, loc, now)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
@@ -662,17 +625,21 @@ func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time
 		return nil, AssistantToolArtifact{}, err
 	}
 	untagged := ListTransactionsParams{
-		LedgerRange: "all", StartDate: r.from, EndDate: r.to, UntaggedOnly: true, Page: 1, PageSize: 1,
+		LedgerRange: "all", StartDate: r.from, EndDate: r.to, UntaggedOnly: true,
 	}
 	uncategorized := ListTransactionsParams{
-		LedgerRange: "all", StartDate: r.from, EndDate: r.to, UncategorizedOnly: true, Page: 1, PageSize: 1,
+		LedgerRange: "all", StartDate: r.from, EndDate: r.to, UncategorizedOnly: true,
 	}
-	untaggedCount, err := countAssistantTransactions(gdb, untagged)
-	if err != nil {
-		return nil, AssistantToolArtifact{}, err
+	var unclassified struct {
+		UntaggedCount      int64 `gorm:"column:untagged_count"`
+		UncategorizedCount int64 `gorm:"column:uncategorized_count"`
 	}
-	uncategorizedCount, err := countAssistantTransactions(gdb, uncategorized)
-	if err != nil {
+	if err := gdb.Raw(`
+		SELECT
+			COALESCE(SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM transaction_tags tt WHERE tt.transaction_id = t.id) THEN 1 ELSE 0 END), 0) AS untagged_count,
+			COALESCE(SUM(CASE WHEN TRIM(COALESCE(t.category_id, '')) = '' OR NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = t.category_id) THEN 1 ELSE 0 END), 0) AS uncategorized_count
+		FROM transactions t
+		WHERE 1=1`+rangeSQL, rangeArgs...).Scan(&unclassified).Error; err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
 	return map[string]any{
@@ -680,30 +647,22 @@ func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time
 		"categories": categories,
 		"tags":       tags,
 		"untagged": map[string]any{
-			"count":    untaggedCount,
+			"count":    unclassified.UntaggedCount,
 			"deepLink": assistantTransactionsDeepLink(untagged),
 		},
 		"uncategorized": map[string]any{
-			"count":    uncategorizedCount,
+			"count":    unclassified.UncategorizedCount,
 			"deepLink": assistantTransactionsDeepLink(uncategorized),
 		},
 	}, AssistantToolArtifact{ToolSummary: "Ranked category and tag usage"}, nil
 }
 
-func countAssistantTransactions(gdb *gorm.DB, params ListTransactionsParams) (int64, error) {
-	result, err := ListTransactions(gdb, params)
-	if err != nil {
-		return 0, err
-	}
-	return result.TotalCount, nil
-}
-
 func executeSpendingDrivers(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
-	tz, err := assistantTimezone(gdb)
+	tz, loc, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	r, err := resolveAssistantUtcRange(args, "period", "from", "to", tz, now)
+	r, err := resolveAssistantUtcRange(args, "period", "from", "to", tz, loc, now)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}

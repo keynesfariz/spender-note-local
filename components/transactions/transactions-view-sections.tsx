@@ -4,6 +4,7 @@ import { CheckCircle2Icon, Clock3Icon } from "lucide-react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
 
+import { ThisMonthButton } from "@/components/transactions/transaction-date-navigation"
 import { preloadAddTransactionDialog } from "@/components/transactions/transaction-ledger-dialogs"
 import {
   getQueryErrorMessage,
@@ -13,7 +14,6 @@ import type { TransferTarget } from "@/components/transfer/transfer-draft"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { useTriageVerdict } from "@/hooks/use-triage-verdict"
-import { yearMonthToDateRange } from "@/lib/format"
 import { clampPage } from "@/lib/transaction-ledger"
 
 const SkippedTransactionsList = dynamic(
@@ -89,17 +89,12 @@ export function EmptyLedgerActions({
   return (
     <>
       {!isAllDates && (
-        <Button
-          type="button"
+        <ThisMonthButton
+          todayStr={todayStr}
+          onSelectRange={onSelectRange}
           variant="outline"
           size="sm"
-          onClick={() => {
-            const range = yearMonthToDateRange(todayStr.slice(0, 7))
-            if (range) onSelectRange(range)
-          }}
-        >
-          View this month
-        </Button>
+        />
       )}
       {!isAllDates && (
         <Button

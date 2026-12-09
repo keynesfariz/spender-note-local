@@ -277,6 +277,7 @@ function TransactionsLedgerTabPanel({
     <TabsContent value="transactions" className="space-y-4">
       <TransactionDateNavigation
         isAllDates={queryState.isAllDates}
+        todayStr={queryState.todayStr}
         handleShiftRange={(direction) =>
           controller.updateRange(
             shiftDateRange(

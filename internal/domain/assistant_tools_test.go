@@ -128,12 +128,13 @@ func TestExecuteComparePeriodsReturnsNetAndCategoryDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	periodA := result["periodA"].(map[string]map[string]int64)["IDR"]
-	periodB := result["periodB"].(map[string]map[string]int64)["IDR"]
-	if periodA["expenseMinor"] != 3000 || periodA["incomeMinor"] != 5000 || periodA["netMinor"] != -2000 {
+	assertNoMinorUnitKeys(t, result)
+	periodA := result["periodA"].(map[string]any)["totals"].(map[string]map[string]string)["IDR"]
+	periodB := result["periodB"].(map[string]any)["totals"].(map[string]map[string]string)["IDR"]
+	if periodA["expense"] != "IDR 3,000" || periodA["income"] != "IDR 5,000" || periodA["netSpending"] != "IDR -2,000" {
 		t.Fatalf("unexpected period A totals: %+v", periodA)
 	}
-	if periodB["expenseMinor"] != 4000 || periodB["incomeMinor"] != 0 || periodB["netMinor"] != 4000 {
+	if periodB["expense"] != "IDR 4,000" || periodB["income"] != "IDR 0" || periodB["netSpending"] != "IDR 4,000" {
 		t.Fatalf("unexpected period B totals: %+v", periodB)
 	}
 	rawDeltas, err := json.Marshal(result["categoryDeltas"])
@@ -141,19 +142,99 @@ func TestExecuteComparePeriodsReturnsNetAndCategoryDeltas(t *testing.T) {
 		t.Fatal(err)
 	}
 	var deltas []struct {
-		Currency            string `json:"currency"`
-		Category            string `json:"category"`
-		PeriodAExpenseMinor int64  `json:"periodAExpenseMinor"`
-		PeriodBExpenseMinor int64  `json:"periodBExpenseMinor"`
-		DeltaExpenseMinor   int64  `json:"deltaExpenseMinor"`
+		Currency       string `json:"currency"`
+		Category       string `json:"category"`
+		PeriodAExpense string `json:"periodAExpense"`
+		PeriodBExpense string `json:"periodBExpense"`
+		DeltaExpense   string `json:"deltaExpense"`
 	}
 	if err := json.Unmarshal(rawDeltas, &deltas); err != nil {
 		t.Fatal(err)
 	}
-	if len(deltas) != 2 || deltas[0].Category != "Assistant Food" || deltas[0].PeriodAExpenseMinor != 1000 ||
-		deltas[0].PeriodBExpenseMinor != 4000 || deltas[0].DeltaExpenseMinor != 3000 ||
-		deltas[1].Category != "Assistant Housing" || deltas[1].DeltaExpenseMinor != -2000 {
+	if len(deltas) != 2 || deltas[0].Category != "Assistant Food" || deltas[0].PeriodAExpense != "IDR 1,000" ||
+		deltas[0].PeriodBExpense != "IDR 4,000" || deltas[0].DeltaExpense != "IDR 3,000" ||
+		deltas[1].Category != "Assistant Housing" || deltas[1].DeltaExpense != "IDR -2,000" {
 		t.Fatalf("unexpected category deltas: %+v", deltas)
+	}
+}
+
+func TestExecuteComparePeriodsReturnsInclusiveDaysAndDailyAverages(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	account, err := CreateAccount(gdb, CreateAccountInput{Name: "Payroll", Type: "debit_card"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []CreateManualTransactionInput{
+		{AmountMinor: 30000, OccurredAtUtc: "2025-11-10T05:00:00Z", Remark: "Groceries"},
+		{Kind: "income", AmountMinor: 3000, OccurredAtUtc: "2025-11-12T05:00:00Z", Remark: "Refund", AccountID: &account.ID},
+		// Noon on the first day after period A, in the Jakarta timezone.
+		{AmountMinor: 6000, OccurredAtUtc: "2025-12-01T05:00:00Z", Remark: "Fuel"},
+		{AmountMinor: 10000, OccurredAtUtc: "2025-12-08T05:00:00Z", Remark: "Dinner"},
+		// Just after period B ends at local midnight.
+		{AmountMinor: 99000, OccurredAtUtc: "2025-12-08T17:30:00Z", Remark: "Late"},
+	} {
+		if _, err := CreateManualTransaction(gdb, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, _, err := ExecuteAssistantTool(gdb, "compare_periods",
+		`{"fromA":"2025-11-01","toA":"2025-11-30","fromB":"2025-12-01","toB":"2025-12-08"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoMinorUnitKeys(t, result)
+	periodA := result["periodA"].(map[string]any)
+	periodB := result["periodB"].(map[string]any)
+	if periodA["days"] != 30 || periodB["days"] != 8 {
+		t.Fatalf("expected 30 and 8 inclusive days, got %v and %v", periodA["days"], periodB["days"])
+	}
+	totalsA := periodA["totals"].(map[string]map[string]string)["IDR"]
+	totalsB := periodB["totals"].(map[string]map[string]string)["IDR"]
+	if totalsA["expense"] != "IDR 30,000" || totalsB["expense"] != "IDR 16,000" {
+		t.Fatalf("date bounds must be inclusive of the last day only: A=%+v B=%+v", totalsA, totalsB)
+	}
+	avgA := periodA["dailyAverage"].(map[string]map[string]string)["IDR"]
+	avgB := periodB["dailyAverage"].(map[string]map[string]string)["IDR"]
+	if avgA["expense"] != "IDR 1,000" || avgA["income"] != "IDR 100" || avgA["netSpending"] != "IDR 900" {
+		t.Fatalf("unexpected period A daily averages: %+v", avgA)
+	}
+	if avgB["expense"] != "IDR 2,000" || avgB["income"] != "IDR 0" || avgB["netSpending"] != "IDR 2,000" {
+		t.Fatalf("unexpected period B daily averages: %+v", avgB)
+	}
+}
+
+func TestExecuteComparePeriodsResolvesMonthPresets(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	if _, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 7000, OccurredAtUtc: jakartaMonthDay(t, -1, 10), Remark: "Books",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := ExecuteAssistantTool(gdb, "compare_periods", `{"periodA":"last_month","periodB":"this_month"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("Asia/Jakarta")
+	now := time.Now().In(loc)
+	lastMonthStart := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, time.UTC)
+	lastMonthEnd := lastMonthStart.AddDate(0, 1, -1)
+	periodA := result["periodA"].(map[string]any)
+	periodB := result["periodB"].(map[string]any)
+	if periodA["from"] != lastMonthStart.Format(time.DateOnly) || periodA["to"] != lastMonthEnd.Format(time.DateOnly) ||
+		periodA["days"] != lastMonthEnd.Day() {
+		t.Fatalf("last_month resolved incorrectly: %+v", periodA)
+	}
+	if periodA["totals"].(map[string]map[string]string)["IDR"]["expense"] != "IDR 7,000" {
+		t.Fatalf("last_month totals missing: %+v", periodA)
+	}
+	// The current month is still in progress, so its daily average divides by
+	// the days elapsed through today rather than the full calendar month.
+	if periodB["from"] != now.Format("2006-01")+"-01" || periodB["days"] != now.Day() {
+		t.Fatalf("this_month resolved incorrectly: %+v (today %s)", periodB, now.Format(time.DateOnly))
+	}
+	if _, _, err := ExecuteAssistantTool(gdb, "compare_periods", `{"periodA":"last_month"}`); err == nil {
+		t.Fatal("expected a missing second period to fail")
 	}
 }
 
@@ -187,13 +268,17 @@ func TestExecuteCategoryAndTagUsageReturnsTotalsAndUnclassifiedLinks(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertNoMinorUnitKeys(t, result)
+	if period := result["period"].(map[string]any); period["label"] != "all_time" {
+		t.Fatalf("expected all-time period label, got %+v", period)
+	}
 	categories := result["categories"].([]map[string]any)
 	categoryFound, zeroUseFound := false, false
 	for _, category := range categories {
 		switch category["name"] {
 		case "Assistant Cafe":
 			categoryFound = category["count"] == int64(1) &&
-				category["expenseTotalsByCurrency"].(map[string]int64)["IDR"] == 1250
+				category["expenseTotalsByCurrency"].(map[string]string)["IDR"] == "IDR 1,250"
 		case "Assistant Unused":
 			zeroUseFound = category["count"] == int64(0)
 		}
@@ -203,7 +288,7 @@ func TestExecuteCategoryAndTagUsageReturnsTotalsAndUnclassifiedLinks(t *testing.
 	}
 	tags := result["tags"].([]map[string]any)
 	if len(tags) != 1 || tags[0]["name"] != "Coffee" || tags[0]["count"] != int64(1) ||
-		tags[0]["expenseTotalsByCurrency"].(map[string]int64)["IDR"] != 1250 {
+		tags[0]["expenseTotalsByCurrency"].(map[string]string)["IDR"] != "IDR 1,250" {
 		t.Fatalf("tag count or totals missing: %+v", tags)
 	}
 	untagged := result["untagged"].(map[string]any)
@@ -213,6 +298,56 @@ func TestExecuteCategoryAndTagUsageReturnsTotalsAndUnclassifiedLinks(t *testing.
 	}
 	if uncategorizedResult["count"] != int64(0) || uncategorizedResult["deepLink"] != "/transactions?uncategorized=true" {
 		t.Fatalf("uncategorized count or link incorrect: %+v", uncategorizedResult)
+	}
+}
+
+func TestExecuteCategoryAndTagUsageScopesToDateRange(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	cafe, err := CreateCategory(gdb, CreateCategoryInput{Name: "Assistant Cafe"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag, err := CreateTag(gdb, CreateTagInput{Name: "Coffee"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []CreateManualTransactionInput{
+		{AmountMinor: 1250, OccurredAtUtc: "2026-11-20T08:00:00Z", Remark: "Cafe visit", Category: &cafe.Name, TagIDs: []string{tag.ID}},
+		{AmountMinor: 3000, OccurredAtUtc: "2026-10-05T08:00:00Z", Remark: "Old cafe", Category: &cafe.Name, TagIDs: []string{tag.ID}},
+		{AmountMinor: 800, OccurredAtUtc: "2026-11-21T08:00:00Z", Remark: "Unsorted"},
+		{AmountMinor: 900, OccurredAtUtc: "2026-10-06T08:00:00Z", Remark: "Old unsorted"},
+	} {
+		if _, err := CreateManualTransaction(gdb, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, _, err := ExecuteAssistantTool(gdb, "category_and_tag_usage", `{"from":"2026-11-01","to":"2026-11-30"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoMinorUnitKeys(t, result)
+	if period := result["period"].(map[string]any); period["from"] != "2026-11-01" || period["to"] != "2026-11-30" {
+		t.Fatalf("expected applied period bounds, got %+v", period)
+	}
+	var cafeRow map[string]any
+	for _, category := range result["categories"].([]map[string]any) {
+		if category["name"] == "Assistant Cafe" {
+			cafeRow = category
+		}
+	}
+	if cafeRow == nil || cafeRow["count"] != int64(1) ||
+		cafeRow["expenseTotalsByCurrency"].(map[string]string)["IDR"] != "IDR 1,250" {
+		t.Fatalf("category usage was not scoped to the range: %+v", cafeRow)
+	}
+	tags := result["tags"].([]map[string]any)
+	if len(tags) != 1 || tags[0]["count"] != int64(1) ||
+		tags[0]["expenseTotalsByCurrency"].(map[string]string)["IDR"] != "IDR 1,250" {
+		t.Fatalf("tag usage was not scoped to the range: %+v", tags)
+	}
+	untagged := result["untagged"].(map[string]any)
+	if untagged["count"] != int64(1) || untagged["deepLink"] != "/transactions?from=2026-11-01&to=2026-11-30&untagged=true" {
+		t.Fatalf("untagged count or link not scoped: %+v", untagged)
 	}
 }
 
@@ -241,16 +376,20 @@ func TestExecuteSpendingDriversReturnsRecurringConcentrationAndCashflow(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertNoMinorUnitKeys(t, result)
+	if period := result["period"].(map[string]any); period["label"] != "all_time" {
+		t.Fatalf("expected all-time period label, got %+v", period)
+	}
 	recurring := result["recurringCharges"].([]map[string]any)
 	if len(recurring) != 1 || recurring[0]["transactionCount"] != int64(2) ||
-		recurring[0]["totalMinor"] != int64(2200) || recurring[0]["averageMinor"] != int64(1100) {
+		recurring[0]["total"] != "IDR 2,200" || recurring[0]["average"] != "IDR 1,100" {
 		t.Fatalf("recurring charge summary incorrect: %+v", recurring)
 	}
 	concentration := result["categoryConcentration"].([]map[string]any)
 	foundCafe := false
 	for _, category := range concentration {
 		if category["category"] == "Assistant Cafe" {
-			foundCafe = category["totalMinor"] == int64(2200) &&
+			foundCafe = category["total"] == "IDR 2,200" &&
 				math.Abs(category["sharePercent"].(float64)-2200.0/7200.0*100) < 0.0001
 		}
 	}
@@ -259,11 +398,56 @@ func TestExecuteSpendingDriversReturnsRecurringConcentrationAndCashflow(t *testi
 	}
 	cashflow := result["accountCashflow"].([]map[string]any)
 	if len(cashflow) != 1 || cashflow[0]["account"] != "Daily account" ||
-		cashflow[0]["netCashflowMinor"] != int64(-7200) {
+		cashflow[0]["netCashflow"] != "IDR -7,200" {
 		t.Fatalf("account cashflow incorrect: %+v", cashflow)
 	}
 	if len(result["topDescriptions"].([]map[string]any)) == 0 {
 		t.Fatal("expected top spending descriptions")
+	}
+}
+
+func TestExecuteSpendingDriversScopesToPeriodPreset(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	account, err := CreateAccount(gdb, CreateAccountInput{Name: "Daily account", Type: "debit_card"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []CreateManualTransactionInput{
+		{AmountMinor: 1000, OccurredAtUtc: jakartaMonthDay(t, 0, 1), Remark: "Coffee", AccountID: &account.ID},
+		{AmountMinor: 1500, OccurredAtUtc: jakartaMonthDay(t, 0, 1), Remark: "coffee", AccountID: &account.ID},
+		{AmountMinor: 80000, OccurredAtUtc: jakartaMonthDay(t, -1, 20), Remark: "Coffee", AccountID: &account.ID},
+		{AmountMinor: 50000, OccurredAtUtc: jakartaMonthDay(t, -1, 21), Remark: "Laptop", AccountID: &account.ID},
+	} {
+		if _, err := CreateManualTransaction(gdb, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, _, err := ExecuteAssistantTool(gdb, "spending_drivers", `{"period":"this_month"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoMinorUnitKeys(t, result)
+	period := result["period"].(map[string]any)
+	if period["from"] != jakartaMonthDay(t, 0, 1)[:8]+"01" || period["to"] == nil {
+		t.Fatalf("expected the current month bounds, got %+v", period)
+	}
+	for _, row := range result["topDescriptions"].([]map[string]any) {
+		if row["remark"] == "Laptop" {
+			t.Fatalf("prior-month spending leaked into the current month: %+v", row)
+		}
+	}
+	recurring := result["recurringCharges"].([]map[string]any)
+	if len(recurring) != 1 || recurring[0]["total"] != "IDR 2,500" {
+		t.Fatalf("recurring charges were not scoped to the month: %+v", recurring)
+	}
+	concentration := result["categoryConcentration"].([]map[string]any)
+	if len(concentration) != 1 || concentration[0]["total"] != "IDR 2,500" || concentration[0]["sharePercent"] != 100.0 {
+		t.Fatalf("category concentration was not scoped to the month: %+v", concentration)
+	}
+	cashflow := result["accountCashflow"].([]map[string]any)
+	if len(cashflow) != 1 || cashflow[0]["netCashflow"] != "IDR -2,500" {
+		t.Fatalf("account cashflow was not scoped to the month: %+v", cashflow)
 	}
 }
 
@@ -315,11 +499,11 @@ func TestExecuteSpendingDriversUsesAccountMovementSignsForTransfers(t *testing.T
 		t.Fatal(err)
 	}
 	cashflows := result["accountCashflow"].([]map[string]any)
-	got := map[string]int64{}
+	got := map[string]string{}
 	for _, row := range cashflows {
-		got[row["account"].(string)] = row["netCashflowMinor"].(int64)
+		got[row["account"].(string)] = row["netCashflow"].(string)
 	}
-	if got["Sending"] != -2400 || got["Receiving"] != 2400 {
+	if got["Sending"] != "IDR -2,400" || got["Receiving"] != "IDR 2,400" {
 		t.Fatalf("transfer cashflow signs are incorrect: %+v", cashflows)
 	}
 }

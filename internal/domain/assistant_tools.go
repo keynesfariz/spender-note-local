@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"sort"
 	"strconv"
@@ -46,11 +47,11 @@ func ExecuteAssistantTool(gdb *gorm.DB, name string, rawArgs string) (map[string
 	case "query_transactions":
 		return executeQueryTransactions(gdb, args, now)
 	case "compare_periods":
-		return executeComparePeriods(gdb, args)
+		return executeComparePeriods(gdb, args, now)
 	case "category_and_tag_usage":
-		return executeCategoryAndTagUsage(gdb, args)
+		return executeCategoryAndTagUsage(gdb, args, now)
 	case "spending_drivers":
-		return executeSpendingDrivers(gdb, args)
+		return executeSpendingDrivers(gdb, args, now)
 	default:
 		return map[string]any{"error": "This tool is outside the curated read-only tool set."}, AssistantToolArtifact{
 			ToolSummary: "Tool unavailable",
@@ -383,31 +384,112 @@ func formatAssistantTotals(totals map[string]map[string]int64) map[string]map[st
 	return formatted
 }
 
-func executeComparePeriods(gdb *gorm.DB, args map[string]any) (map[string]any, AssistantToolArtifact, error) {
-	fromA, _ := args["fromA"].(string)
-	toA, _ := args["toA"].(string)
-	fromB, _ := args["fromB"].(string)
-	toB, _ := args["toB"].(string)
-	for name, value := range map[string]string{"fromA": fromA, "toA": toA, "fromB": fromB, "toB": toB} {
-		if value == "" {
-			return nil, AssistantToolArtifact{}, fmt.Errorf("%s is required", name)
+// assistantRange is an inclusive local-date range with its UTC bounds. The
+// zero value means all time.
+type assistantRange struct {
+	from, to, startUtc, endUtc string
+}
+
+func resolveAssistantUtcRange(
+	args map[string]any, periodKey, fromKey, toKey, tz string, now time.Time,
+) (assistantRange, error) {
+	from, to, err := resolveAssistantRange(args, periodKey, fromKey, toKey, tz, now)
+	if err != nil || from == "" {
+		return assistantRange{}, err
+	}
+	startUtc, endUtc, err := GetDateRangeUtcBounds(from, to, tz)
+	if err != nil {
+		return assistantRange{}, err
+	}
+	return assistantRange{from: from, to: to, startUtc: startUtc, endUtc: endUtc}, nil
+}
+
+// and returns an SQL fragment that limits column to the range, or nothing
+// for all time.
+func (r assistantRange) and(column string) (string, []any) {
+	if r.startUtc == "" {
+		return "", nil
+	}
+	return " AND " + column + " >= ? AND " + column + " < ?", []any{r.startUtc, r.endUtc}
+}
+
+func (r assistantRange) payload() map[string]any {
+	return assistantPeriodPayload(r.from, r.to)
+}
+
+// days counts the inclusive days in the range. A range that contains today
+// counts only through today, so daily averages for an in-progress month are
+// not diluted by days that have not happened yet.
+func (r assistantRange) days(tz string, now time.Time) (int, error) {
+	start, err := time.Parse(time.DateOnly, r.from)
+	if err != nil {
+		return 0, err
+	}
+	end, err := time.Parse(time.DateOnly, r.to)
+	if err != nil {
+		return 0, err
+	}
+	loc, err := LoadTimezone(tz)
+	if err != nil {
+		return 0, err
+	}
+	local := now.In(loc)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+	if !today.Before(start) && today.Before(end) {
+		end = today
+	}
+	return int(end.Sub(start).Hours()/24) + 1, nil
+}
+
+func addAssistantTotal(totals map[string]map[string]int64, currency, kind string, amount int64) {
+	if totals[currency] == nil {
+		totals[currency] = map[string]int64{}
+	}
+	switch kind {
+	case "expense":
+		totals[currency]["expense"] += amount
+		totals[currency]["netSpending"] += amount
+	case "income":
+		totals[currency]["income"] += amount
+		totals[currency]["netSpending"] -= amount
+	}
+}
+
+func assistantComparePeriodPayload(
+	r assistantRange, days int, totals map[string]map[string]int64,
+) map[string]any {
+	averages := make(map[string]map[string]int64, len(totals))
+	for currency, values := range totals {
+		averages[currency] = map[string]int64{}
+		for key, value := range values {
+			averages[currency][key] = int64(math.Round(float64(value) / float64(days)))
 		}
 	}
-	tzPtr, _, err := getLocaleConfig(gdb)
+	return map[string]any{
+		"from":         r.from,
+		"to":           r.to,
+		"days":         days,
+		"totals":       formatAssistantTotals(totals),
+		"dailyAverage": formatAssistantTotals(averages),
+	}
+}
+
+func executeComparePeriods(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
+	tz, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	tz := "UTC"
-	if tzPtr != nil && *tzPtr != "" {
-		tz = *tzPtr
-	}
-	startA, endA, err := inclusiveDateBounds(fromA, toA, tz)
+	rangeA, err := resolveAssistantUtcRange(args, "periodA", "fromA", "toA", tz, now)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	startB, endB, err := inclusiveDateBounds(fromB, toB, tz)
+	rangeB, err := resolveAssistantUtcRange(args, "periodB", "fromB", "toB", tz, now)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
+	}
+	if rangeA.from == "" || rangeB.from == "" {
+		return nil, AssistantToolArtifact{}, errors.New(
+			"Provide two periods: periodA and periodB presets, or fromA/toA and fromB/toB dates.")
 	}
 	var rows []struct {
 		Currency string `gorm:"column:currency"`
@@ -428,198 +510,182 @@ func executeComparePeriods(gdb *gorm.DB, args map[string]any) (map[string]any, A
 		FROM transactions t LEFT JOIN categories c ON c.id=t.category_id
 		WHERE t.kind IN ('expense','income') AND t.occurred_at_utc>=? AND t.occurred_at_utc<?
 		GROUP BY t.currency, t.kind, category`,
-		startA, endA, startB, endB,
+		rangeA.startUtc, rangeA.endUtc, rangeB.startUtc, rangeB.endUtc,
 	).Scan(&rows).Error
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	periodA := map[string]map[string]int64{}
-	periodB := map[string]map[string]int64{}
+	totalsA := map[string]map[string]int64{}
+	totalsB := map[string]map[string]int64{}
 	type categoryDelta struct {
-		Currency            string `json:"currency"`
-		Category            string `json:"category"`
-		PeriodAExpenseMinor int64  `json:"periodAExpenseMinor"`
-		PeriodBExpenseMinor int64  `json:"periodBExpenseMinor"`
-		DeltaExpenseMinor   int64  `json:"deltaExpenseMinor"`
+		currency, category string
+		a, b               int64
 	}
 	categoryDeltas := map[string]*categoryDelta{}
 	for _, row := range rows {
-		target := periodA
+		target := totalsA
 		if row.Period == "B" {
-			target = periodB
+			target = totalsB
 		}
-		if target[row.Currency] == nil {
-			target[row.Currency] = map[string]int64{
-				"expenseMinor": 0,
-				"incomeMinor":  0,
-				"netMinor":     0,
-			}
+		addAssistantTotal(target, row.Currency, row.Kind, row.Total)
+		if row.Kind != "expense" {
+			continue
 		}
-		if row.Kind == "expense" {
-			target[row.Currency]["expenseMinor"] += row.Total
-			target[row.Currency]["netMinor"] += row.Total
-			key := row.Currency + "\x00" + row.Category
-			delta := categoryDeltas[key]
-			if delta == nil {
-				delta = &categoryDelta{Currency: row.Currency, Category: row.Category}
-				categoryDeltas[key] = delta
-			}
-			if row.Period == "A" {
-				delta.PeriodAExpenseMinor += row.Total
-			} else {
-				delta.PeriodBExpenseMinor += row.Total
-			}
+		key := row.Currency + "\x00" + row.Category
+		delta := categoryDeltas[key]
+		if delta == nil {
+			delta = &categoryDelta{currency: row.Currency, category: row.Category}
+			categoryDeltas[key] = delta
 		}
-		if row.Kind == "income" {
-			target[row.Currency]["incomeMinor"] += row.Total
-			target[row.Currency]["netMinor"] -= row.Total
+		if row.Period == "A" {
+			delta.a += row.Total
+		} else {
+			delta.b += row.Total
 		}
 	}
-	deltas := make([]categoryDelta, 0, len(categoryDeltas))
+	sorted := make([]*categoryDelta, 0, len(categoryDeltas))
 	for _, delta := range categoryDeltas {
-		delta.DeltaExpenseMinor = delta.PeriodBExpenseMinor - delta.PeriodAExpenseMinor
-		deltas = append(deltas, *delta)
+		sorted = append(sorted, delta)
 	}
-	sort.Slice(deltas, func(i, j int) bool {
-		if deltas[i].Currency != deltas[j].Currency {
-			return deltas[i].Currency < deltas[j].Currency
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].currency != sorted[j].currency {
+			return sorted[i].currency < sorted[j].currency
 		}
-		return deltas[i].Category < deltas[j].Category
+		return sorted[i].category < sorted[j].category
 	})
+	deltas := make([]map[string]any, 0, len(sorted))
+	for _, delta := range sorted {
+		deltas = append(deltas, map[string]any{
+			"currency":       delta.currency,
+			"category":       delta.category,
+			"periodAExpense": formatMinorAmount(delta.a, delta.currency),
+			"periodBExpense": formatMinorAmount(delta.b, delta.currency),
+			"deltaExpense":   formatMinorAmount(delta.b-delta.a, delta.currency),
+		})
+	}
+	daysA, err := rangeA.days(tz, now)
+	if err != nil {
+		return nil, AssistantToolArtifact{}, err
+	}
+	daysB, err := rangeB.days(tz, now)
+	if err != nil {
+		return nil, AssistantToolArtifact{}, err
+	}
 	return map[string]any{
-		"periodA":        periodA,
-		"periodB":        periodB,
+		"periodA":        assistantComparePeriodPayload(rangeA, daysA, totalsA),
+		"periodB":        assistantComparePeriodPayload(rangeB, daysB, totalsB),
 		"categoryDeltas": deltas,
 	}, AssistantToolArtifact{ToolSummary: "Compared two periods"}, nil
 }
 
-func inclusiveDateBounds(from, to, tz string) (string, string, error) {
-	startDate, err := time.Parse("2006-01-02", from)
-	if err != nil {
-		return "", "", errors.New("Invalid from date; use YYYY-MM-DD.")
+// assistantUsageRanking ranks categories or tags from fewest to most
+// transactions. countSQL returns id, name, transaction_count; totalsSQL
+// returns id, currency, total_minor for expenses. Both take args.
+func assistantUsageRanking(gdb *gorm.DB, countSQL, totalsSQL string, args []any) ([]map[string]any, error) {
+	var counts []struct {
+		ID    string `gorm:"column:id"`
+		Name  string `gorm:"column:name"`
+		Count int64  `gorm:"column:transaction_count"`
 	}
-	endDate, err := time.Parse("2006-01-02", to)
-	if err != nil {
-		return "", "", errors.New("Invalid to date; use YYYY-MM-DD.")
+	if err := gdb.Raw(countSQL, args...).Scan(&counts).Error; err != nil {
+		return nil, err
 	}
-	if endDate.Before(startDate) {
-		return "", "", errors.New("The end date must not precede the start date.")
-	}
-	nextEnd := endDate.AddDate(0, 0, 1)
-	startUtc, endUtc, err := GetDateRangeUtcBounds(from, nextEnd.Format("2006-01-02"), tz)
-	if err != nil {
-		return "", "", err
-	}
-	return startUtc, endUtc, nil
-}
-
-func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any) (map[string]any, AssistantToolArtifact, error) {
-	categories, err := ListCategories(gdb)
-	if err != nil {
-		return nil, AssistantToolArtifact{}, err
-	}
-	sort.SliceStable(categories, func(i, j int) bool {
-		if categories[i].TransactionCount != categories[j].TransactionCount {
-			return categories[i].TransactionCount < categories[j].TransactionCount
+	sort.SliceStable(counts, func(i, j int) bool {
+		if counts[i].Count != counts[j].Count {
+			return counts[i].Count < counts[j].Count
 		}
-		return strings.ToLower(categories[i].Name) < strings.ToLower(categories[j].Name)
+		return strings.ToLower(counts[i].Name) < strings.ToLower(counts[j].Name)
 	})
-	var categoryTotals []struct {
+	var totals []struct {
 		ID       string `gorm:"column:id"`
 		Currency string `gorm:"column:currency"`
 		Total    int64  `gorm:"column:total_minor"`
 	}
-	if err := gdb.Raw(`
-		SELECT c.id, t.currency, SUM(t.amount_minor) AS total_minor
-		FROM categories c JOIN transactions t ON t.category_id=c.id
-		WHERE t.kind='expense'
-		GROUP BY c.id, t.currency`).Scan(&categoryTotals).Error; err != nil {
-		return nil, AssistantToolArtifact{}, err
+	if err := gdb.Raw(totalsSQL, args...).Scan(&totals).Error; err != nil {
+		return nil, err
 	}
-	categoryTotalsByID := map[string]map[string]int64{}
-	for _, row := range categoryTotals {
-		if categoryTotalsByID[row.ID] == nil {
-			categoryTotalsByID[row.ID] = map[string]int64{}
+	totalsByID := map[string]map[string]string{}
+	for _, row := range totals {
+		if totalsByID[row.ID] == nil {
+			totalsByID[row.ID] = map[string]string{}
 		}
-		categoryTotalsByID[row.ID][row.Currency] = row.Total
+		totalsByID[row.ID][row.Currency] = formatMinorAmount(row.Total, row.Currency)
 	}
-	values := make([]map[string]any, 0, len(categories))
-	for _, category := range categories {
-		totals := categoryTotalsByID[category.ID]
-		if totals == nil {
-			totals = map[string]int64{}
+	ranking := make([]map[string]any, 0, len(counts))
+	for _, row := range counts {
+		rowTotals := totalsByID[row.ID]
+		if rowTotals == nil {
+			rowTotals = map[string]string{}
 		}
-		values = append(values, map[string]any{
-			"name": category.Name, "count": category.TransactionCount, "expenseTotalsByCurrency": totals,
+		ranking = append(ranking, map[string]any{
+			"name": row.Name, "count": row.Count, "expenseTotalsByCurrency": rowTotals,
 		})
 	}
-	tags, err := ListTags(gdb)
+	return ranking, nil
+}
+
+func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
+	tz, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	sort.SliceStable(tags, func(i, j int) bool {
-		if tags[i].TransactionCount != tags[j].TransactionCount {
-			return tags[i].TransactionCount < tags[j].TransactionCount
-		}
-		return strings.ToLower(tags[i].Name) < strings.ToLower(tags[j].Name)
-	})
-	var tagTotals []struct {
-		ID       string `gorm:"column:id"`
-		Currency string `gorm:"column:currency"`
-		Total    int64  `gorm:"column:total_minor"`
+	r, err := resolveAssistantUtcRange(args, "period", "from", "to", tz, now)
+	if err != nil {
+		return nil, AssistantToolArtifact{}, err
 	}
-	if err := gdb.Raw(`
+	rangeSQL, rangeArgs := r.and("t.occurred_at_utc")
+	categories, err := assistantUsageRanking(gdb, `
+		SELECT c.id, c.name, COUNT(t.id) AS transaction_count
+		FROM categories c
+		LEFT JOIN transactions t ON t.category_id=c.id`+rangeSQL+`
+		GROUP BY c.id`, `
+		SELECT c.id, t.currency, SUM(t.amount_minor) AS total_minor
+		FROM categories c JOIN transactions t ON t.category_id=c.id
+		WHERE t.kind='expense'`+rangeSQL+`
+		GROUP BY c.id, t.currency`, rangeArgs)
+	if err != nil {
+		return nil, AssistantToolArtifact{}, err
+	}
+	tags, err := assistantUsageRanking(gdb, `
+		SELECT tg.id, tg.name, COUNT(t.id) AS transaction_count
+		FROM tags tg
+		LEFT JOIN transaction_tags tt ON tt.tag_id=tg.id
+		LEFT JOIN transactions t ON t.id=tt.transaction_id`+rangeSQL+`
+		GROUP BY tg.id`, `
 		SELECT tg.id, t.currency, SUM(t.amount_minor) AS total_minor
 		FROM tags tg
 		JOIN transaction_tags tt ON tt.tag_id=tg.id
 		JOIN transactions t ON t.id=tt.transaction_id
-		WHERE t.kind='expense'
-		GROUP BY tg.id, t.currency`).Scan(&tagTotals).Error; err != nil {
-		return nil, AssistantToolArtifact{}, err
-	}
-	tagTotalsByID := map[string]map[string]int64{}
-	for _, row := range tagTotals {
-		if tagTotalsByID[row.ID] == nil {
-			tagTotalsByID[row.ID] = map[string]int64{}
-		}
-		tagTotalsByID[row.ID][row.Currency] = row.Total
-	}
-	tagValues := make([]map[string]any, 0, len(tags))
-	for _, tag := range tags {
-		totals := tagTotalsByID[tag.ID]
-		if totals == nil {
-			totals = map[string]int64{}
-		}
-		tagValues = append(tagValues, map[string]any{
-			"name": tag.Name, "count": tag.TransactionCount, "expenseTotalsByCurrency": totals,
-		})
-	}
-	untaggedCount, err := countAssistantTransactions(gdb, ListTransactionsParams{
-		LedgerRange: "all", UntaggedOnly: true, Page: 1, PageSize: 1,
-	})
+		WHERE t.kind='expense'`+rangeSQL+`
+		GROUP BY tg.id, t.currency`, rangeArgs)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
-	uncategorizedCount, err := countAssistantTransactions(gdb, ListTransactionsParams{
-		LedgerRange: "all", UncategorizedOnly: true, Page: 1, PageSize: 1,
-	})
+	untagged := ListTransactionsParams{
+		LedgerRange: "all", StartDate: r.from, EndDate: r.to, UntaggedOnly: true, Page: 1, PageSize: 1,
+	}
+	uncategorized := ListTransactionsParams{
+		LedgerRange: "all", StartDate: r.from, EndDate: r.to, UncategorizedOnly: true, Page: 1, PageSize: 1,
+	}
+	untaggedCount, err := countAssistantTransactions(gdb, untagged)
+	if err != nil {
+		return nil, AssistantToolArtifact{}, err
+	}
+	uncategorizedCount, err := countAssistantTransactions(gdb, uncategorized)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
 	return map[string]any{
-		"categories": values,
-		"tags":       tagValues,
+		"period":     r.payload(),
+		"categories": categories,
+		"tags":       tags,
 		"untagged": map[string]any{
-			"count": untaggedCount,
-			"deepLink": assistantTransactionsDeepLink(ListTransactionsParams{
-				UntaggedOnly: true,
-			}),
+			"count":    untaggedCount,
+			"deepLink": assistantTransactionsDeepLink(untagged),
 		},
 		"uncategorized": map[string]any{
-			"count": uncategorizedCount,
-			"deepLink": assistantTransactionsDeepLink(ListTransactionsParams{
-				UncategorizedOnly: true,
-			}),
+			"count":    uncategorizedCount,
+			"deepLink": assistantTransactionsDeepLink(uncategorized),
 		},
 	}, AssistantToolArtifact{ToolSummary: "Ranked category and tag usage"}, nil
 }
@@ -632,7 +698,16 @@ func countAssistantTransactions(gdb *gorm.DB, params ListTransactionsParams) (in
 	return result.TotalCount, nil
 }
 
-func executeSpendingDrivers(gdb *gorm.DB, args map[string]any) (map[string]any, AssistantToolArtifact, error) {
+func executeSpendingDrivers(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
+	tz, err := assistantTimezone(gdb)
+	if err != nil {
+		return nil, AssistantToolArtifact{}, err
+	}
+	r, err := resolveAssistantUtcRange(args, "period", "from", "to", tz, now)
+	if err != nil {
+		return nil, AssistantToolArtifact{}, err
+	}
+	rangeSQL, rangeArgs := r.and("occurred_at_utc")
 	var descriptions []struct {
 		Remark   string `gorm:"column:remark"`
 		Total    int64  `gorm:"column:total_minor"`
@@ -643,7 +718,7 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any) (map[string]any, 
 		WITH grouped_descriptions AS (
 			SELECT remark, currency, SUM(amount_minor) AS total_minor, COUNT(*) AS count
 			FROM transactions
-			WHERE kind='expense'
+			WHERE kind='expense'`+rangeSQL+`
 			GROUP BY remark, currency
 		),
 		ranked_descriptions AS (
@@ -657,14 +732,14 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any) (map[string]any, 
 		SELECT remark, currency, total_minor, count
 		FROM ranked_descriptions
 		WHERE description_rank <= 10
-		ORDER BY currency, total_minor DESC, LOWER(remark) ASC`).Scan(&descriptions).Error; err != nil {
+		ORDER BY currency, total_minor DESC, LOWER(remark) ASC`, rangeArgs...).Scan(&descriptions).Error; err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
 	topDescriptions := make([]map[string]any, 0, len(descriptions))
 	for _, row := range descriptions {
 		topDescriptions = append(topDescriptions, map[string]any{
 			"remark": row.Remark, "currency": row.Currency,
-			"totalMinor": row.Total, "count": row.Count,
+			"total": formatMinorAmount(row.Total, row.Currency), "count": row.Count,
 		})
 	}
 
@@ -679,21 +754,22 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any) (map[string]any, 
 		SELECT MIN(remark) AS remark, currency, SUM(amount_minor) AS total_minor,
 		       COUNT(*) AS count, CAST(AVG(amount_minor) AS INTEGER) AS average_minor
 		FROM transactions
-		WHERE kind='expense'
+		WHERE kind='expense'`+rangeSQL+`
 		GROUP BY LOWER(TRIM(remark)), currency
 		HAVING COUNT(*) >= 2
-		ORDER BY currency, total_minor DESC, LOWER(MIN(remark)) ASC`).Scan(&recurringRows).Error; err != nil {
+		ORDER BY currency, total_minor DESC, LOWER(MIN(remark)) ASC`, rangeArgs...).Scan(&recurringRows).Error; err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
 	recurringCharges := make([]map[string]any, 0, len(recurringRows))
 	for _, row := range recurringRows {
 		recurringCharges = append(recurringCharges, map[string]any{
 			"remark": row.Remark, "currency": row.Currency,
-			"totalMinor": row.Total, "transactionCount": row.Count,
-			"averageMinor": row.Average,
+			"total": formatMinorAmount(row.Total, row.Currency), "transactionCount": row.Count,
+			"average": formatMinorAmount(row.Average, row.Currency),
 		})
 	}
 
+	categoryRangeSQL, _ := r.and("t.occurred_at_utc")
 	var categoryRows []struct {
 		Category string `gorm:"column:category"`
 		Currency string `gorm:"column:currency"`
@@ -704,9 +780,9 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any) (map[string]any, 
 		SELECT COALESCE(c.name, 'Uncategorized') AS category, t.currency,
 		       SUM(t.amount_minor) AS total_minor, COUNT(*) AS count
 		FROM transactions t LEFT JOIN categories c ON c.id=t.category_id
-		WHERE t.kind='expense'
+		WHERE t.kind='expense'`+categoryRangeSQL+`
 		GROUP BY category, t.currency
-		ORDER BY t.currency, total_minor DESC, category ASC`).Scan(&categoryRows).Error; err != nil {
+		ORDER BY t.currency, total_minor DESC, category ASC`, rangeArgs...).Scan(&categoryRows).Error; err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
 	expensesByCurrency := map[string]int64{}
@@ -721,35 +797,37 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any) (map[string]any, 
 		}
 		categoryConcentration = append(categoryConcentration, map[string]any{
 			"category": row.Category, "currency": row.Currency,
-			"totalMinor": row.Total, "count": row.Count,
+			"total": formatMinorAmount(row.Total, row.Currency), "count": row.Count,
 			"sharePercent": share,
 		})
 	}
 
+	movementRangeSQL, _ := r.and("movements.posted_at_utc")
 	var accountRows []struct {
-		AccountID   string `gorm:"column:account_id"`
 		AccountName string `gorm:"column:account_name"`
 		Currency    string `gorm:"column:currency"`
 		NetMinor    int64  `gorm:"column:net_minor"`
 	}
 	if err := gdb.Raw(`
-		SELECT movements.account_id, a.name AS account_name, movements.currency,
+		SELECT a.name AS account_name, movements.currency,
 		       -SUM(movements.signed_outflow_minor) AS net_minor
-		FROM (` + accountMovementsSQL + `) AS movements
+		FROM (`+accountMovementsSQL+`) AS movements
 		JOIN accounts a ON a.id=movements.account_id
+		WHERE 1=1`+movementRangeSQL+`
 		GROUP BY movements.account_id, a.name, movements.currency
-		ORDER BY a.name, movements.currency`).Scan(&accountRows).Error; err != nil {
+		ORDER BY a.name, movements.currency`, rangeArgs...).Scan(&accountRows).Error; err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
 	accountCashflow := make([]map[string]any, 0, len(accountRows))
 	for _, row := range accountRows {
 		accountCashflow = append(accountCashflow, map[string]any{
-			"accountId": row.AccountID, "account": row.AccountName,
-			"currency": row.Currency, "netCashflowMinor": row.NetMinor,
+			"account": row.AccountName, "currency": row.Currency,
+			"netCashflow": formatMinorAmount(row.NetMinor, row.Currency),
 		})
 	}
 
 	return map[string]any{
+		"period":                r.payload(),
 		"topDescriptions":       topDescriptions,
 		"recurringCharges":      recurringCharges,
 		"categoryConcentration": categoryConcentration,

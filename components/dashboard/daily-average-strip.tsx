@@ -19,6 +19,7 @@ import {
   formatSignedMinor,
 } from "@/lib/format"
 import {
+  DASHBOARD_FLOW_MODES,
   DEFAULT_DASHBOARD_FLOW_MODE,
   formatDayTick,
   formatFilterSuffix,
@@ -196,10 +197,111 @@ const FLOW_SERIES_CONFIG: Record<
   },
 }
 
-const KPI_ORDER: readonly DashboardFlowMode[] = ["expenses", "incomes", "net"]
+const KPI_ORDER: readonly DashboardFlowMode[] = DASHBOARD_FLOW_MODES.map(
+  (mode) => mode.value
+)
 const CHART_MARGIN = { top: 8, right: 8, left: 0, bottom: 0 } as const
 const SINGLE_DAY_DOT = { r: 3 } as const
 const ACTIVE_DOT = { r: 4 } as const
+
+const CHART_CONFIG: ChartConfig = {
+  cumAvgExpenseMinor: {
+    label: FLOW_SERIES_CONFIG.expenses.avgLabel,
+    color: FLOW_SERIES_CONFIG.expenses.color,
+  },
+  cumAvgIncomeMinor: {
+    label: FLOW_SERIES_CONFIG.incomes.avgLabel,
+    color: FLOW_SERIES_CONFIG.incomes.color,
+  },
+  cumAvgNetMinor: {
+    label: FLOW_SERIES_CONFIG.net.avgLabel,
+    color: FLOW_SERIES_CONFIG.net.color,
+  },
+}
+
+interface DailyAverageLineSpec {
+  mode: DashboardFlowMode
+  avgKey: "cumAvgExpenseMinor" | "cumAvgIncomeMinor" | "cumAvgNetMinor"
+  color: string
+  isActive: boolean
+  strokeWidth: number
+  strokeOpacity: number
+}
+
+export function getDailyAverageLineSpecs(
+  activeFlowMode: DashboardFlowMode
+): DailyAverageLineSpec[] {
+  const orderedModes: DashboardFlowMode[] = [
+    ...KPI_ORDER.filter((mode) => mode !== activeFlowMode),
+    activeFlowMode,
+  ]
+
+  return orderedModes.map((mode) => {
+    const cfg = FLOW_SERIES_CONFIG[mode]
+    const isActive = mode === activeFlowMode
+    return {
+      mode,
+      avgKey: cfg.avgKey,
+      color: cfg.color,
+      isActive,
+      strokeWidth: isActive ? 2.5 : 2,
+      strokeOpacity: isActive ? 1 : 0.5,
+    }
+  })
+}
+
+interface DailyAverageTooltipRow {
+  mode: DashboardFlowMode
+  label: string
+  formattedValue: string
+  dotClass: string
+  isActive: boolean
+}
+
+interface DailyAverageTooltipModel {
+  date: string
+  rows: DailyAverageTooltipRow[]
+  deltaText: string | null
+  dayLabel: string
+  formattedDayAmount: string
+}
+
+export function buildDailyAverageTooltipModel(
+  point: DailyAveragePoint,
+  flowMode: DashboardFlowMode,
+  currency: string
+): DailyAverageTooltipModel | null {
+  if (
+    point.cumAvgExpenseMinor === null ||
+    point.cumAvgIncomeMinor === null ||
+    point.cumAvgNetMinor === null
+  ) {
+    return null
+  }
+
+  const activeCfg = FLOW_SERIES_CONFIG[flowMode]
+  const rows: DailyAverageTooltipRow[] = KPI_ORDER.map((mode) => {
+    const cfg = FLOW_SERIES_CONFIG[mode]
+    return {
+      mode,
+      label: cfg.avgLabel,
+      formattedValue: formatMinorCurrency(
+        point[cfg.avgKey] as number,
+        currency
+      ),
+      dotClass: cfg.dotClass,
+      isActive: mode === flowMode,
+    }
+  })
+
+  return {
+    date: point.date,
+    rows,
+    deltaText: formatDailyAverageDelta(point[activeCfg.deltaKey], currency),
+    dayLabel: activeCfg.dayLabel,
+    formattedDayAmount: formatMinorCurrency(point[activeCfg.dayKey], currency),
+  }
+}
 
 function DailyAverageTooltip({
   active,
@@ -220,37 +322,49 @@ function DailyAverageTooltip({
     return null
   }
 
-  const cfg = FLOW_SERIES_CONFIG[flowMode]
-  const avgValue = point[cfg.avgKey]
-  if (avgValue === null) {
+  const model = buildDailyAverageTooltipModel(point, flowMode, currency)
+  if (!model) {
     return null
   }
 
-  const deltaText = formatDailyAverageDelta(point[cfg.deltaKey], currency)
-  const dayAmount = point[cfg.dayKey]
-
   return (
-    <div className="grid min-w-44 gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
-      <div className="font-medium text-foreground">{point.date}</div>
+    <div className="grid min-w-48 gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
+      <div className="font-medium text-foreground">{model.date}</div>
       <div className="grid gap-1">
-        <div className="flex items-center justify-between gap-4">
-          <span className="text-muted-foreground">{cfg.avgLabel}</span>
-          <span className="font-mono font-medium tabular-nums">
-            {formatMinorCurrency(avgValue, currency)}
-          </span>
-        </div>
-        {deltaText !== null && (
-          <div className="flex items-center justify-between gap-4">
+        {model.rows.map((row) => {
+          const tone = row.isActive
+            ? "font-medium text-foreground"
+            : "text-muted-foreground"
+          return (
+            <div
+              key={row.mode}
+              className="flex items-center justify-between gap-4"
+            >
+              <span className={`flex items-center gap-1.5 ${tone}`}>
+                <span
+                  aria-hidden="true"
+                  className={`size-2 shrink-0 rounded-full ${row.dotClass}`}
+                />
+                <span>{row.label}</span>
+              </span>
+              <span className={`font-mono tabular-nums ${tone}`}>
+                {row.formattedValue}
+              </span>
+            </div>
+          )
+        })}
+        {model.deltaText !== null && (
+          <div className="flex items-center justify-between gap-4 border-t border-border/50 pt-1">
             <span className="text-muted-foreground">vs prev day</span>
-            <span className="font-mono tabular-nums text-muted-foreground">
-              {deltaText}
+            <span className="font-mono text-muted-foreground tabular-nums">
+              {model.deltaText}
             </span>
           </div>
         )}
         <div className="flex items-center justify-between gap-4 border-t border-border/50 pt-1">
-          <span className="text-muted-foreground">{cfg.dayLabel}</span>
+          <span className="text-muted-foreground">{model.dayLabel}</span>
           <span className="font-mono tabular-nums">
-            {formatMinorCurrency(dayAmount, currency)}
+            {model.formattedDayAmount}
           </span>
         </div>
       </div>
@@ -283,15 +397,9 @@ export const DailyAverageStrip = memo(function DailyAverageStrip({
     [series, summary.settledDays]
   )
 
-  const activeConfig = FLOW_SERIES_CONFIG[flowMode]
-  const chartConfig = useMemo<ChartConfig>(
-    () => ({
-      [activeConfig.avgKey]: {
-        label: activeConfig.avgLabel,
-        color: activeConfig.color,
-      },
-    }),
-    [activeConfig]
+  const lineSpecs = useMemo(
+    () => getDailyAverageLineSpecs(flowMode),
+    [flowMode]
   )
 
   const formatYAxisTick = useCallback(
@@ -348,7 +456,7 @@ export const DailyAverageStrip = memo(function DailyAverageStrip({
         </div>
 
         {summary.settledDays >= 1 && series.length > 0 && (
-          <ChartContainer config={chartConfig} className="h-37 w-full">
+          <ChartContainer config={CHART_CONFIG} className="h-44 w-full">
             <LineChart data={series} margin={CHART_MARGIN}>
               <CartesianGrid vertical={false} />
               <XAxis
@@ -373,16 +481,20 @@ export const DailyAverageStrip = memo(function DailyAverageStrip({
                   />
                 }
               />
-              <Line
-                type="monotone"
-                dataKey={activeConfig.avgKey}
-                stroke={activeConfig.color}
-                strokeWidth={2}
-                connectNulls={false}
-                dot={summary.settledDays === 1 ? SINGLE_DAY_DOT : false}
-                activeDot={ACTIVE_DOT}
-                isAnimationActive={false}
-              />
+              {lineSpecs.map((spec) => (
+                <Line
+                  key={spec.mode}
+                  type="monotone"
+                  dataKey={spec.avgKey}
+                  stroke={spec.color}
+                  strokeWidth={spec.strokeWidth}
+                  strokeOpacity={spec.strokeOpacity}
+                  connectNulls={false}
+                  dot={summary.settledDays === 1 ? SINGLE_DAY_DOT : false}
+                  activeDot={spec.isActive ? ACTIVE_DOT : false}
+                  isAnimationActive={false}
+                />
+              ))}
             </LineChart>
           </ChartContainer>
         )}

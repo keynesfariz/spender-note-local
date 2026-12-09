@@ -3,9 +3,11 @@ import test from "node:test"
 
 import {
   buildDailyAverageSeries,
+  buildDailyAverageTooltipModel,
   formatDailyAverageDelta,
   formatDailyAverageValue,
   formatSettledRangeLabel,
+  getDailyAverageLineSpecs,
   getLatestDailyAvgIncomeMinor,
 } from "./daily-average-strip"
 
@@ -135,4 +137,67 @@ test("formatDailyAverageDelta formats signed deltas and returns null for null", 
   assert.equal(formatDailyAverageDelta(310, "USD"), "+$3.10/day")
   assert.equal(formatDailyAverageDelta(-125, "USD"), "-$1.25/day")
   assert.equal(formatDailyAverageDelta(0, "USD"), "$0.00/day")
+})
+
+test("getDailyAverageLineSpecs orders active mode last and emphasizes it over inactive lines", () => {
+  for (const activeMode of ["net", "expenses", "incomes"] as const) {
+    const specs = getDailyAverageLineSpecs(activeMode)
+    assert.equal(specs.length, 3)
+
+    const activeSpec = specs[specs.length - 1]!
+    const inactiveSpecs = specs.slice(0, -1)
+
+    assert.equal(activeSpec.mode, activeMode)
+    assert.equal(activeSpec.isActive, true)
+    assert.equal(
+      new Set(specs.map((spec) => spec.mode)).size,
+      3
+    )
+
+    for (const inactive of inactiveSpecs) {
+      assert.equal(inactive.isActive, false)
+      assert.ok(activeSpec.strokeWidth > inactive.strokeWidth)
+      assert.ok(activeSpec.strokeOpacity > inactive.strokeOpacity)
+    }
+  }
+})
+
+test("buildDailyAverageTooltipModel returns all 3 averages, active delta, and handles day 1 / unsettled / negative net", () => {
+  const series = buildDailyAverageSeries(
+    [
+      { date: "2026-12-01", expense_minor: 1000, income_minor: 2000, net_minor: -1000 },
+      { date: "2026-12-02", expense_minor: 2000, income_minor: 500, net_minor: 1500 },
+      { date: "2026-12-03", expense_minor: 500, income_minor: 0, net_minor: 500 },
+    ],
+    2
+  )
+
+  const day1 = buildDailyAverageTooltipModel(series[0]!, "net", "USD")
+  assert.ok(day1)
+  assert.equal(day1.date, "2026-12-01")
+  assert.equal(day1.deltaText, null)
+  assert.equal(day1.dayLabel, "Day's net")
+  assert.equal(day1.formattedDayAmount, "-$10.00")
+  assert.deepEqual(
+    day1.rows.map((row) => ({
+      mode: row.mode,
+      formattedValue: row.formattedValue,
+      isActive: row.isActive,
+    })),
+    [
+      { mode: "net", formattedValue: "-$10.00", isActive: true },
+      { mode: "expenses", formattedValue: "$10.00", isActive: false },
+      { mode: "incomes", formattedValue: "$20.00", isActive: false },
+    ]
+  )
+
+  const day2 = buildDailyAverageTooltipModel(series[1]!, "expenses", "USD")
+  assert.ok(day2)
+  assert.equal(day2.deltaText, "+$5.00/day")
+  assert.equal(day2.dayLabel, "Day's expenses")
+  assert.equal(day2.formattedDayAmount, "$20.00")
+  assert.equal(day2.rows.find((row) => row.mode === "expenses")?.isActive, true)
+  assert.equal(day2.rows.find((row) => row.mode === "net")?.isActive, false)
+
+  assert.equal(buildDailyAverageTooltipModel(series[2]!, "net", "USD"), null)
 })

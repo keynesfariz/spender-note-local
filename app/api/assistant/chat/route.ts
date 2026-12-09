@@ -64,15 +64,35 @@ function resolveRuntimeConfig(settings: SavedSettingsView) {
   return { baseURL, model, timezone: settings.timezone ?? "UTC" }
 }
 
+async function loadNamedList(url: string): Promise<string[]> {
+  try {
+    const response = await fetch(url, { cache: "no-store" })
+    if (!response.ok) return []
+    const items = (await response.json()) as Array<{ name?: string }>
+    if (!Array.isArray(items)) return []
+    return items
+      .map((item) => (typeof item.name === "string" ? item.name.trim() : ""))
+      .filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
 async function loadAssistantRuntime(origin: string) {
-  const response = await fetch(`${origin}/api/settings?view=saved`, {
-    cache: "no-store",
-  })
-  if (!response.ok) {
+  const [settingsResponse, categories, accounts] = await Promise.all([
+    fetch(`${origin}/api/settings?view=saved`, { cache: "no-store" }),
+    loadNamedList(`${origin}/api/categories`),
+    loadNamedList(`${origin}/api/accounts?view=options`),
+  ])
+  if (!settingsResponse.ok) {
     throw new Error("Failed to load Local LLM settings.")
   }
-  const settings = (await response.json()) as SavedSettingsView
-  return resolveRuntimeConfig(settings)
+  const settings = (await settingsResponse.json()) as SavedSettingsView
+  return {
+    ...resolveRuntimeConfig(settings),
+    categories,
+    accounts,
+  }
 }
 
 async function persistThreadMessage(
@@ -170,7 +190,13 @@ export async function POST(request: Request) {
       adapter: provider(runtime.model),
       threadId: parsed.threadId,
       messages: parsed.messages as never,
-      systemPrompts: [buildAssistantSystemPrompt(runtime.timezone)],
+      systemPrompts: [
+        buildAssistantSystemPrompt({
+          timezone: runtime.timezone,
+          categories: runtime.categories,
+          accounts: runtime.accounts,
+        }),
+      ],
       tools: createAssistantTools(origin, collectedArtifacts),
       agentLoopStrategy: maxIterations(5),
     })

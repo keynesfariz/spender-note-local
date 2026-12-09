@@ -21,11 +21,40 @@ describe("assistant chat helpers", () => {
     assert.equal(normalizeLocalOpenAIBaseUrl(""), "")
   })
 
-  test("includes configured IANA timezone and read-only rules in system prompt", () => {
-    const prompt = buildAssistantSystemPrompt("Asia/Jakarta")
+  test("includes configured IANA timezone, resolved dates, and behavioral rules in system prompt", () => {
+    // 2026-01-01T18:00:00Z is 2026-01-02 in Asia/Jakarta (+07:00), testing timezone + year rollover
+    const prompt = buildAssistantSystemPrompt({
+      timezone: "Asia/Jakarta",
+      now: new Date("2026-01-01T18:00:00Z"),
+      categories: ["Food", "Housing"],
+      accounts: ["Checking", "Savings"],
+    })
     assert.match(prompt, /Asia\/Jakarta/)
     assert.match(prompt, /read-only/)
     assert.match(prompt, /exclude transfers/)
+    assert.match(prompt, /2026-01-02/)
+    assert.match(prompt, /2026-01-01 to 2026-01-31/)
+    assert.match(prompt, /2025-12-01 to 2025-12-31/)
+    assert.match(prompt, /Categories: Food, Housing/)
+    assert.match(prompt, /Accounts: Checking, Savings/)
+    assert.match(prompt, /optional/i)
+    assert.match(prompt, /internal tool names/i)
+    assert.match(prompt, /spending_drivers/)
+    assert.match(prompt, /formal financial advice/i)
+  })
+
+  test("omits empty category and account lists cleanly from system prompt", () => {
+    const prompt = buildAssistantSystemPrompt({
+      timezone: "UTC",
+      now: new Date("2026-05-15T12:00:00Z"),
+      categories: [],
+      accounts: [],
+    })
+    assert.match(prompt, /2026-05-15/)
+    assert.match(prompt, /2026-05-01 to 2026-05-31/)
+    assert.match(prompt, /2026-04-01 to 2026-04-30/)
+    assert.doesNotMatch(prompt, /Categories:/)
+    assert.doesNotMatch(prompt, /Accounts:/)
   })
 
   test("maps unsupported tool errors to actionable Settings guidance", () => {

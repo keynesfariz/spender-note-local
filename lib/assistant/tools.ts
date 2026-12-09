@@ -36,60 +36,163 @@ async function callGoAssistantTool(
   return payload.data
 }
 
+const PERIOD_PRESETS = [
+  "current_cycle",
+  "last_cycle",
+  "this_month",
+  "last_month",
+] as const
+
+const OPTIONAL_PERIOD_PROPERTIES = {
+  period: {
+    type: "string",
+    enum: [...PERIOD_PRESETS],
+    description:
+      "Optional named period preset. Omit unless the user asks for a specific period.",
+  },
+  from: {
+    type: "string",
+    format: "date",
+    description:
+      "Optional inclusive start date (YYYY-MM-DD). Omit unless a custom range is requested.",
+  },
+  to: {
+    type: "string",
+    format: "date",
+    description:
+      "Optional inclusive end date (YYYY-MM-DD). Omit unless a custom range is requested.",
+  },
+}
+
 const ASSISTANT_TOOL_DEFS = [
   toolDefinition({
     name: "query_transactions",
     description:
-      "Filter transactions and return exact count, per-currency expense/income/net-spending totals, top rows, and a verified transaction link.",
+      "Filter transactions and return exact count, formatted per-currency expense/income/net-spending totals, top rows, and a verified transaction link. Every filter is optional; omit any filter the user did not ask for.",
     inputSchema: {
       type: "object",
+      required: [],
       properties: {
-        category: { type: "string" },
-        tag: { type: "string" },
-        accountId: { type: "string" },
-        search: { type: "string" },
-        untagged: { type: "boolean" },
-        uncategorized: { type: "boolean" },
-        unreviewed: { type: "boolean" },
-        type: { type: "string", enum: ["expense", "income", "transfer"] },
-        from: { type: "string", format: "date" },
-        to: { type: "string", format: "date" },
-        minAmount: { type: "integer" },
-        maxAmount: { type: "integer" },
+        ...OPTIONAL_PERIOD_PROPERTIES,
+        category: {
+          type: "string",
+          description:
+            "Optional category name (case-insensitive). Omit unless requested.",
+        },
+        tag: {
+          type: "string",
+          description:
+            "Optional tag name (case-insensitive). Omit unless requested.",
+        },
+        account: {
+          type: "string",
+          description:
+            "Optional human-readable account name (case-insensitive). Omit unless requested.",
+        },
+        search: {
+          type: "string",
+          description:
+            "Optional keyword to match description or note. Omit unless requested.",
+        },
+        untagged: {
+          type: "boolean",
+          description:
+            "Optional. Set true only when asked for untagged transactions.",
+        },
+        uncategorized: {
+          type: "boolean",
+          description:
+            "Optional. Set true only when asked for uncategorized transactions.",
+        },
+        unreviewed: {
+          type: "boolean",
+          description:
+            "Optional. Set true only when asked for unreviewed transactions.",
+        },
+        type: {
+          type: "string",
+          enum: ["expense", "income", "transfer"],
+          description:
+            "Optional transaction type. Omit unless the user asks for expenses, income, or transfers.",
+        },
+        minAmount: {
+          type: "integer",
+          description:
+            "Optional minimum amount in minor units. Omit unless requested.",
+        },
+        maxAmount: {
+          type: "integer",
+          description:
+            "Optional maximum amount in minor units. Omit unless requested.",
+        },
       },
     },
   }),
   toolDefinition({
     name: "compare_periods",
     description:
-      "Compare expense, income, net spending, and per-category expense deltas between two inclusive date ranges.",
+      "Compare expense, income, net spending, daily averages, and per-category expense deltas between two periods. Pass either periodA and periodB presets, or fromA/toA and fromB/toB dates.",
     inputSchema: {
       type: "object",
-      required: ["fromA", "toA", "fromB", "toB"],
+      required: [],
       properties: {
-        fromA: { type: "string", format: "date" },
-        toA: { type: "string", format: "date" },
-        fromB: { type: "string", format: "date" },
-        toB: { type: "string", format: "date" },
+        periodA: {
+          type: "string",
+          enum: [...PERIOD_PRESETS],
+          description:
+            "Optional preset for period A (alternative to fromA/toA).",
+        },
+        periodB: {
+          type: "string",
+          enum: [...PERIOD_PRESETS],
+          description:
+            "Optional preset for period B (alternative to fromB/toB).",
+        },
+        fromA: {
+          type: "string",
+          format: "date",
+          description: "Optional inclusive start date for period A (YYYY-MM-DD).",
+        },
+        toA: {
+          type: "string",
+          format: "date",
+          description: "Optional inclusive end date for period A (YYYY-MM-DD).",
+        },
+        fromB: {
+          type: "string",
+          format: "date",
+          description: "Optional inclusive start date for period B (YYYY-MM-DD).",
+        },
+        toB: {
+          type: "string",
+          format: "date",
+          description: "Optional inclusive end date for period B (YYYY-MM-DD).",
+        },
       },
     },
   }),
   toolDefinition({
     name: "category_and_tag_usage",
     description:
-      "Rank categories and tags by transaction count and expense totals by currency; include untagged and uncategorized counts with verified links.",
+      "Rank categories and tags by transaction count and formatted expense totals by currency, with untagged and uncategorized counts. Optionally scope with period or from/to; omit for all-time.",
     inputSchema: {
       type: "object",
-      properties: {},
+      required: [],
+      properties: {
+        ...OPTIONAL_PERIOD_PROPERTIES,
+      },
     },
   }),
   toolDefinition({
     name: "spending_drivers",
     description:
-      "Summarize all-time top expense descriptions, repeated-description charge patterns, category concentration, and per-account cashflow by currency.",
+      "Summarize top expense descriptions, repeated-description charge patterns, category concentration, and per-account cashflow by currency. Optionally scope with period or from/to; omit for all-time.",
     inputSchema: {
       type: "object",
-      properties: {},
+      required: [],
+      properties: {
+        ...OPTIONAL_PERIOD_PROPERTIES,
+      },
     },
   }),
 ] as const

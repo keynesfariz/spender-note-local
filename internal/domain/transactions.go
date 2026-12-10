@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glebarez/go-sqlite"
 	"gorm.io/gorm"
 
 	"portspendernote/internal/db"
@@ -245,26 +246,64 @@ func buildSpendingWindow(month string, loc *time.Location) (spendingWindow, erro
 	}, nil
 }
 
-func fetchSummaryTxRows(gdb *gorm.DB, window spendingWindow, category, tag string) ([]summaryTxRow, error) {
+const summaryTxRowsInRange = `
+	SELECT
+		t.id,
+		t.kind,
+		CASE WHEN t.kind = 'transfer' THEN t.destination_amount_minor ELSE t.amount_minor END AS amount_minor,
+		CASE WHEN t.kind = 'transfer' THEN t.destination_currency ELSE t.currency END AS currency,
+		c.name AS category, t.account_id, a.name AS account_name, t.occurred_at_utc
+	FROM transactions t
+	CROSS JOIN categories c ON c.id = t.category_id
+	LEFT JOIN accounts a ON a.id = t.account_id
+	LEFT JOIN accounts destination ON destination.id = t.destination_account_id
+	WHERE t.occurred_at_utc >= ? AND t.occurred_at_utc < ?`
+
+func fetchSummaryTxRows(gdb *gorm.DB, window spendingWindow, currency, category, tag string) ([]summaryTxRow, error) {
+	if category == "" && strings.TrimSpace(tag) == "" {
+		rows, err := fetchUnfilteredSummaryTxRows(gdb, window, currency)
+		var sqliteErr *sqlite.Error
+		// SQLite rejects a SUM overflow. Keep the original Go accumulation for that case.
+		if !errors.As(err, &sqliteErr) || !strings.Contains(sqliteErr.Error(), "integer overflow") {
+			return rows, err
+		}
+	}
+
 	var rows []summaryTxRow
 	conds, args := transactionTaxonomyFilters(category, tag)
 	entryConditions := append([]string{"t.kind IN ('expense', 'income')"}, conds...)
 	queryArgs := append([]any{window.trendStartUtc, window.endUtc}, args...)
 	queryArgs = append(queryArgs, window.startUtc)
-	if err := gdb.Raw(`
-		SELECT
-			t.id,
-			t.kind,
-			CASE WHEN t.kind = 'transfer' THEN t.destination_amount_minor ELSE t.amount_minor END AS amount_minor,
-			CASE WHEN t.kind = 'transfer' THEN t.destination_currency ELSE t.currency END AS currency,
-			c.name AS category, t.account_id, a.name AS account_name, t.occurred_at_utc
+	if err := gdb.Raw(summaryTxRowsInRange+`
+		AND ((`+strings.Join(entryConditions, " AND ")+`) OR (t.kind = 'transfer' AND destination.type = 'credit_card' AND t.occurred_at_utc >= ?))`,
+		queryArgs...,
+	).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func fetchUnfilteredSummaryTxRows(gdb *gorm.DB, window spendingWindow, currency string) ([]summaryTxRow, error) {
+	// Count crossed month boundaries to give each historical row a month bucket.
+	// MIN(occurred_at_utc) gives Go a timestamp inside the bucket for trend aggregation.
+	monthBounds := window.monthBounds[1 : trendMonths-1]
+	monthBucket := "0" + strings.Repeat(" + (t.occurred_at_utc >= ?)", len(monthBounds))
+	args := []any{window.startUtc, window.endUtc, currency, window.trendStartUtc, window.startUtc, currency}
+	for _, bound := range monthBounds {
+		args = append(args, bound)
+	}
+
+	var rows []summaryTxRow
+	if err := gdb.Raw(summaryTxRowsInRange+`
+		AND (t.kind IN ('expense', 'income') OR (t.kind = 'transfer' AND destination.type = 'credit_card'))
+		UNION ALL
+		SELECT '', t.kind, SUM(t.amount_minor), ?, '', NULL, NULL, MIN(t.occurred_at_utc)
 		FROM transactions t
 		CROSS JOIN categories c ON c.id = t.category_id
-		LEFT JOIN accounts a ON a.id = t.account_id
-		LEFT JOIN accounts destination ON destination.id = t.destination_account_id
 		WHERE t.occurred_at_utc >= ? AND t.occurred_at_utc < ?
-		  AND ((`+strings.Join(entryConditions, " AND ")+`) OR (t.kind = 'transfer' AND destination.type = 'credit_card' AND t.occurred_at_utc >= ?))`,
-		queryArgs...,
+		  AND t.currency = ? AND t.kind IN ('expense', 'income')
+		GROUP BY t.kind, (`+monthBucket+`)`,
+		args...,
 	).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -492,7 +531,7 @@ func getFilteredMonthlySpendingSummaryAt(gdb *gorm.DB, monthParam, category, tag
 		return nil, err
 	}
 
-	rows, err := fetchSummaryTxRows(gdb, window, category, tag)
+	rows, err := fetchSummaryTxRows(gdb, window, currency, category, tag)
 	if err != nil {
 		return nil, err
 	}

@@ -626,3 +626,48 @@ func TestMatchAccountForExtraction_PrefersSenderDefault(t *testing.T) {
 		t.Fatalf("expected sender default despite conflicting model selection, got %v", got)
 	}
 }
+
+func TestListSkippedTransactions_BatchedAccountResolution(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	configureTestLocale(t, gdb, "Asia/Jakarta", "IDR")
+	const received = "2026-10-12T12:00:00Z"
+
+	defaultID := seedTestAccount(t, gdb, "bca", "BCA Debit", "IDR")
+	modelID := seedTestAccount(t, gdb, "jenius", "Jenius CC", "IDR")
+	senderWithDefault := seedSenderWithCursor(t, gdb, "sender-default", "bank@example.com", 0, "auto")
+	if err := gdb.Model(&senderWithDefault).Update("default_account_id", defaultID).Error; err != nil {
+		t.Fatal(err)
+	}
+	senderNoDefault := seedSenderWithCursor(t, gdb, "sender-plain", "wallet@example.com", 0, "auto")
+
+	seed := func(id string, senderID *string, llmAccountID string) {
+		seedSkippedEmail(t, gdb, id, senderID, "merchant@example.com", "Payment receipt", "Paid 100", 10, received, "fixture", "{}")
+		if err := gdb.Exec("UPDATE email_extractions SET triage_state = 'ghost', currency = 'IDR', amount_minor = 100, llm_account_id = ? WHERE email_id = ?", llmAccountID, id).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("wins-default", &senderWithDefault.ID, modelID)
+	seed("trimmed-model", &senderNoDefault.ID, "  "+modelID+"  ")
+	seed("unknown-model", &senderNoDefault.ID, "no-such-account")
+
+	result, err := ListSkippedTransactions(gdb, 1, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.TotalCount != 3 {
+		t.Fatalf("expected 3 skipped rows, got %+v", result)
+	}
+	byEmail := map[string]GhostRowItem{}
+	for _, item := range result.Items {
+		byEmail[item.EmailID] = item
+	}
+	if got := byEmail["wins-default"]; got.AccountID == nil || *got.AccountID != defaultID || got.AccountName == nil || *got.AccountName != "BCA Debit" {
+		t.Errorf("sender default should win over conflicting llm_account_id, got %+v", got)
+	}
+	if got := byEmail["trimmed-model"]; got.AccountID == nil || *got.AccountID != modelID || got.AccountName == nil || *got.AccountName != "Jenius CC" {
+		t.Errorf("trimmed llm_account_id should resolve, got %+v", got)
+	}
+	if got := byEmail["unknown-model"]; got.AccountID != nil || got.AccountName != nil {
+		t.Errorf("unknown llm_account_id should resolve to nil account, got %+v", got)
+	}
+}

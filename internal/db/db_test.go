@@ -42,21 +42,23 @@ func TestOpenDatabase_FreshSchemaDefaultsAndIndexes(t *testing.T) {
 	if err := gdb.Raw(`SELECT version, dirty FROM schema_migrations`).Scan(&mig).Error; err != nil {
 		t.Fatalf("read schema_migrations: %v", err)
 	}
-	if mig.Version != 3 || mig.Dirty {
-		t.Fatalf("expected schema_migrations version=3 dirty=false, got version=%d dirty=%v", mig.Version, mig.Dirty)
+	if mig.Version != 4 || mig.Dirty {
+		t.Fatalf("expected schema_migrations version=4 dirty=false, got version=%d dirty=%v", mig.Version, mig.Dirty)
 	}
 
 	for _, idxName := range []string{
-		"idx_transactions_occurred",
-		"idx_transactions_account_occurred",
 		"idx_transactions_occurred_reviewed",
-		"idx_transactions_destination_account",
 		"idx_transactions_currency_occurred",
 		"idx_transactions_category_occurred",
 		"idx_raw_emails_sender_date",
 		"idx_transaction_tags_tag",
 		"idx_email_extractions_triage_state_occurred",
 		"idx_email_extractions_triage_signature_state",
+		"idx_transactions_page_order",
+		"idx_transactions_account_movements",
+		"idx_transactions_destination_movements",
+		"idx_transactions_category_page",
+		"idx_categories_name",
 	} {
 		var found string
 		if err := gdb.Raw(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&found).Error; err != nil {
@@ -441,12 +443,14 @@ func TestOpenDatabase_MigratesV1RemoveMerchantPreservingForeignKeysAndDown(t *te
 	}
 
 	for _, idxName := range []string{
-		"idx_transactions_occurred",
-		"idx_transactions_account_occurred",
 		"idx_transactions_occurred_reviewed",
-		"idx_transactions_destination_account",
 		"idx_transactions_currency_occurred",
 		"idx_transactions_category_occurred",
+		"idx_transactions_page_order",
+		"idx_transactions_account_movements",
+		"idx_transactions_destination_movements",
+		"idx_transactions_category_page",
+		"idx_categories_name",
 	} {
 		var found string
 		if err := gdb.Raw(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&found).Error; err != nil || found != idxName {
@@ -477,8 +481,23 @@ func TestOpenDatabase_MigratesV1RemoveMerchantPreservingForeignKeysAndDown(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m2.Steps(-2); err != nil {
-		t.Fatalf("down migrations v3->v1 failed: %v", err)
+	if err := m2.Steps(-3); err != nil {
+		t.Fatalf("down migrations v4->v1 failed: %v", err)
+	}
+	for _, idxName := range []string{
+		"idx_transactions_page_order",
+		"idx_transactions_account_movements",
+		"idx_transactions_destination_movements",
+		"idx_transactions_category_page",
+		"idx_categories_name",
+	} {
+		var found string
+		if err := gdb2.Raw(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&found).Error; err != nil {
+			t.Fatalf("check dropped index %s after down: %v", idxName, err)
+		}
+		if found == idxName {
+			t.Fatalf("expected index %s to be dropped after down migration to v1", idxName)
+		}
 	}
 	var restoredMerchant string
 	if err := gdb2.Raw(`SELECT merchant FROM transactions WHERE id = 'tx-edited'`).Scan(&restoredMerchant).Error; err != nil {

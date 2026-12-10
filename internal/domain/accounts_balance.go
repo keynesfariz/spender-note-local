@@ -85,6 +85,39 @@ func movementAggregateQuery() string {
 		)`
 }
 
+// movementAggregateQueryNoCycle is the lean variant of
+// movementAggregateQuery for accounts without cycle bounds: it returns
+// only the 5 non-cycle aggregates, dropping the 4 cycle CASE sums.
+// Placeholder numbering matches movementAggregateQuery (?1..?5 and ?11;
+// ?6..?10 are unused), so movementAggregateArgs can be reused as-is.
+func movementAggregateQueryNoCycle() string {
+	arm := func(signed, posted, currency string) string {
+		inAnchor := "(?2 = 0 OR (?2 = 1 AND " + posted + " > ?3) OR (?2 = 2 AND " + posted + " >= ?3))"
+		return `
+			SELECT
+				COALESCE(SUM(CASE WHEN ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` = ?4 THEN ` + signed + ` ELSE 0 END), 0) AS local_outflow,
+				COALESCE(SUM(CASE WHEN ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` <> ?4 THEN 1 ELSE 0 END), 0) AS foreign_count,
+				COALESCE(SUM(CASE WHEN ` + posted + ` > ?5 THEN 1 ELSE 0 END), 0) AS future_count,
+				COALESCE(SUM(CASE WHEN kind <> 'expense' THEN 1 ELSE 0 END), 0) AS typed_count,
+				COUNT(*) AS movement_count
+			FROM transactions`
+	}
+	sourceArm := arm("CASE WHEN kind = 'income' THEN -amount_minor ELSE amount_minor END", "COALESCE(source_posted_at_utc, occurred_at_utc)", "currency")
+	destinationArm := arm("-destination_amount_minor", "COALESCE(destination_posted_at_utc, occurred_at_utc)", "destination_currency")
+	return `
+		SELECT
+			COALESCE(SUM(local_outflow), 0) AS local_outflow,
+			COALESCE(SUM(foreign_count), 0) AS foreign_count,
+			COALESCE(SUM(future_count), 0) AS future_count,
+			COALESCE(SUM(typed_count), 0) AS typed_count,
+			COALESCE(SUM(movement_count), 0) AS movement_count
+		FROM (` + sourceArm + `
+			WHERE account_id = ?11
+			UNION ALL` + destinationArm + `
+			WHERE kind = 'transfer' AND destination_account_id = ?11
+		)`
+}
+
 func movementAggregateArgs(accountID, accountCurrency, asOfUtc, nowUtc string, anchorMode int, anchorTime string, hasCycle int, curStart, curEnd, lastStart, lastEnd string) []any {
 	return []any{asOfUtc, anchorMode, anchorTime, accountCurrency, nowUtc, hasCycle, curStart, curEnd, lastStart, lastEnd, accountID}
 }
@@ -253,6 +286,7 @@ func projectAccountSummaries(
 	// streaming every movement row into Go. Each query applies that account's
 	// anchor window and credit-card cycle bounds as scalar parameters.
 	query := movementAggregateQuery()
+	queryNoCycle := movementAggregateQueryNoCycle()
 	for _, st := range states {
 		anchorMode := anchorUnrestricted
 		anchorTime := ""
@@ -274,6 +308,25 @@ func projectAccountSummaries(
 			lastEnd = st.cycleBounds.LastCycle.EndExclusiveUtc
 		}
 		args := movementAggregateArgs(st.account.ID, st.account.Currency, asOfUtc, nowUtc, anchorMode, anchorTime, hasCycle, curStart, curEnd, lastStart, lastEnd)
+		if st.cycleBounds == nil {
+			var agg struct {
+				LocalOutflow  int64 `gorm:"column:local_outflow"`
+				ForeignCount  int64 `gorm:"column:foreign_count"`
+				FutureCount   int64 `gorm:"column:future_count"`
+				TypedCount    int64 `gorm:"column:typed_count"`
+				MovementCount int64 `gorm:"column:movement_count"`
+			}
+			if err := gdb.Raw(queryNoCycle, args...).Scan(&agg).Error; err != nil {
+				return nil, err
+			}
+			st.localNetOutflow = agg.LocalOutflow
+			st.foreignCnt = agg.ForeignCount
+			st.futureCnt = agg.FutureCount
+			st.hasTx = agg.MovementCount > 0
+			st.hasTypedTx = agg.TypedCount > 0
+			// Cycle fields stay 0: no cycle bounds for this account.
+			continue
+		}
 		var agg struct {
 			LocalOutflow  int64 `gorm:"column:local_outflow"`
 			ForeignCount  int64 `gorm:"column:foreign_count"`

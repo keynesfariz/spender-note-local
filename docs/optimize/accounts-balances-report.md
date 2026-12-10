@@ -8,7 +8,7 @@ On the 50,000-transaction SQLite fixture, listing account summaries with balance
 2. **Lean no-cycle aggregate** (exp2, −11.5% standalone): accounts without billing-cycle bounds use a five-aggregate variant that drops the four cycle sums. SQLite does not short-circuit the `?6 = 1` cycle conditions enough to make the wasted CASEs free (20.48ms → 18.13ms).
 3. **FILTER-clause aggregates** (exp3, −10.2% standalone): conditional `SUM(CASE WHEN …)` became `SUM(…) FILTER (WHERE …)` in both builders. A probe measured 16.10ms vs 18.00ms for the two shapes with identical results on the checked accounts; the experiment confirmed the transfer (18.13ms → 16.28ms).
 
-Attribution before experimenting put the per-account movement aggregate at ~21.3ms of the ~25.7ms full path (83%); latest-reconciliation lookups and account/identifier loading were negligible. Probed and rejected: a materialized CTE wrapper, prepared-statement reuse, and one grouped scan over all accounts (all slower or equal in probe).
+Attribution before experimenting put the per-account movement aggregate at ~21.3ms of the ~25.7ms full path (83%); latest-reconciliation lookups and account/identifier loading were negligible. Probed and rejected on overlay probe tests against the scaled fixture (best-of-10, eight accounts with cycle bounds forced on): a materialized CTE wrapper (38.2ms vs 34.3ms for the then-current query), prepared-statement reuse (34.4ms, unchanged), and one grouped scan over all accounts (41.5ms).
 
 ## Verification and limits
 

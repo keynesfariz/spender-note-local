@@ -18,7 +18,7 @@ Live balances are computed from the latest anchor on or before the target timest
 
 ### Spending cycle
 
-The calendar month used for personal spending on the dashboard, from the first through the last day in the app's configured timezone. Credit cards can have separate billing cycles.
+The calendar month used for personal spending on the dashboard, from the first through the last day in the app's configured timezone. A credit card's billing cycle is separate: it runs between consecutive statement days — the account's configured statement day, clamped to the month's last day when the month is shorter — in the same timezone.
 
 ### Settled day
 

@@ -610,17 +610,18 @@ func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time
 		return nil, AssistantToolArtifact{}, err
 	}
 	tags, err := assistantUsageRanking(gdb, `
-		SELECT tg.id, tg.name, COUNT(t.id) AS transaction_count
+		SELECT tg.id, tg.name, COUNT(x.id) AS transaction_count
 		FROM tags tg
-		LEFT JOIN transaction_tags tt ON tt.tag_id=tg.id
-		LEFT JOIN transactions t ON t.id=tt.transaction_id`+rangeSQL+`
+		LEFT JOIN (SELECT tt.tag_id AS tag_id, t.id AS id FROM transactions t
+			JOIN transaction_tags tt ON tt.transaction_id=t.id
+			WHERE 1=1`+rangeSQL+`) x ON x.tag_id=tg.id
 		GROUP BY tg.id`, `
-		SELECT tg.id, t.currency, SUM(t.amount_minor) AS total_minor
+		SELECT tg.id, x.currency, SUM(x.amount_minor) AS total_minor
 		FROM tags tg
-		JOIN transaction_tags tt ON tt.tag_id=tg.id
-		JOIN transactions t ON t.id=tt.transaction_id
-		WHERE t.kind='expense'`+rangeSQL+`
-		GROUP BY tg.id, t.currency`, rangeArgs)
+		JOIN (SELECT tt.tag_id AS tag_id, t.currency AS currency, t.amount_minor AS amount_minor FROM transactions t
+			JOIN transaction_tags tt ON tt.transaction_id=t.id
+			WHERE t.kind='expense'`+rangeSQL+`) x ON x.tag_id=tg.id
+		GROUP BY tg.id, x.currency`, rangeArgs)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}

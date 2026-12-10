@@ -76,9 +76,48 @@ func mapSkippedDraftRows(gdb *gorm.DB, rawRows []rawSkippedDraftRow, appCurrency
 		acctNameByID[a.ID] = a.Name
 	}
 
+	// Batch the sender-default lookups that MatchAccountForExtraction would
+	// otherwise run once per row.
+	senderDefaultByID := make(map[string]string)
+	{
+		seen := make(map[string]bool)
+		var senderIDs []string
+		for _, r := range rawRows {
+			if r.SenderID != nil && *r.SenderID != "" && !seen[*r.SenderID] {
+				seen[*r.SenderID] = true
+				senderIDs = append(senderIDs, *r.SenderID)
+			}
+		}
+		if len(senderIDs) > 0 {
+			var senderRows []struct {
+				ID               string  `gorm:"column:id"`
+				DefaultAccountID *string `gorm:"column:default_account_id"`
+			}
+			if err := gdb.Raw(`SELECT id, default_account_id FROM senders WHERE id IN ?`, senderIDs).Scan(&senderRows).Error; err != nil {
+				return nil, err
+			}
+			for _, s := range senderRows {
+				if s.DefaultAccountID != nil && *s.DefaultAccountID != "" {
+					if _, ok := acctNameByID[*s.DefaultAccountID]; ok {
+						senderDefaultByID[s.ID] = *s.DefaultAccountID
+					}
+				}
+			}
+		}
+	}
+
 	out := make([]GhostRowItem, 0, len(rawRows))
 	for _, r := range rawRows {
-		resolvedAcctID := MatchAccountForExtraction(gdb, r.SenderID, r.LlmAccountID)
+		var senderDefaultID *string
+		if r.SenderID != nil {
+			if def, ok := senderDefaultByID[*r.SenderID]; ok {
+				senderDefaultID = &def
+			}
+		}
+		resolvedAcctID := resolveExtractionAccountID(senderDefaultID, r.LlmAccountID, func(id string) bool {
+			_, ok := acctNameByID[id]
+			return ok
+		})
 
 		var resolvedAcctName *string
 		if resolvedAcctID != nil {

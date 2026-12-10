@@ -56,17 +56,26 @@ func SenderDefaultAccountID(gdb *gorm.DB, senderID *string) *string {
 	return nil
 }
 
-func MatchAccountForExtraction(gdb *gorm.DB, senderID, llmAccountID *string) *string {
-	if accountID := SenderDefaultAccountID(gdb, senderID); accountID != nil {
-		return accountID
+// resolveExtractionAccountID walks the account-matching precedence shared by
+// the per-row and batched callers: the sender default wins, then the trimmed
+// LLM-suggested account when it names an existing account.
+func resolveExtractionAccountID(senderDefaultID, llmAccountID *string, accountExists func(string) bool) *string {
+	if senderDefaultID != nil {
+		return senderDefaultID
 	}
-	if llmAccountID != nil && strings.TrimSpace(*llmAccountID) != "" {
-		var acct db.Account
-		if err := gdb.Select("id").Where("id = ?", strings.TrimSpace(*llmAccountID)).First(&acct).Error; err == nil {
-			return &acct.ID
+	if llmAccountID != nil {
+		if trimmed := strings.TrimSpace(*llmAccountID); trimmed != "" && accountExists(trimmed) {
+			return &trimmed
 		}
 	}
 	return nil
+}
+
+func MatchAccountForExtraction(gdb *gorm.DB, senderID, llmAccountID *string) *string {
+	return resolveExtractionAccountID(SenderDefaultAccountID(gdb, senderID), llmAccountID, func(id string) bool {
+		var acct db.Account
+		return gdb.Select("id").Where("id = ?", id).First(&acct).Error == nil
+	})
 }
 
 func deriveSenderLabel(fromAddress string) string {

@@ -259,7 +259,7 @@ func fetchSummaryTxRows(gdb *gorm.DB, window spendingWindow, category, tag strin
 			CASE WHEN t.kind = 'transfer' THEN t.destination_currency ELSE t.currency END AS currency,
 			c.name AS category, t.account_id, a.name AS account_name, t.occurred_at_utc
 		FROM transactions t
-		JOIN categories c ON c.id = t.category_id
+		CROSS JOIN categories c ON c.id = t.category_id
 		LEFT JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN accounts destination ON destination.id = t.destination_account_id
 		WHERE t.occurred_at_utc >= ? AND t.occurred_at_utc < ?
@@ -817,7 +817,7 @@ func fetchTransactionPageRows(gdb *gorm.DB, q transactionListQuery, limit, offse
 			t.*, c.name AS category,
 			a.name AS account_name, destination.name AS destination_account_name
 		FROM transactions t
-		JOIN categories c ON c.id = t.category_id
+		CROSS JOIN categories c ON c.id = t.category_id
 		LEFT JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN accounts destination ON destination.id = t.destination_account_id
 		` + q.whereClause + `

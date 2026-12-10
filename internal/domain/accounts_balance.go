@@ -19,17 +19,59 @@ type accountBalanceInfo struct {
 	LatestReconciliation   *db.AccountReconciliation
 }
 
-const accountMovementsSQL = `
+const (
+	anchorUnrestricted = iota
+	anchorAfterReconciliation
+	anchorAtOrAfterInitialBalance
+)
+
+const sourceMovementsSQL = `
 	SELECT account_id, currency, kind,
 		CASE WHEN kind = 'income' THEN -amount_minor ELSE amount_minor END AS signed_outflow_minor,
 		COALESCE(source_posted_at_utc, occurred_at_utc) AS posted_at_utc
-	FROM transactions
-	WHERE account_id IS NOT NULL
-	UNION ALL
+	FROM transactions`
+
+const destinationMovementsSQL = `
 	SELECT destination_account_id, destination_currency, kind, -destination_amount_minor,
 		COALESCE(destination_posted_at_utc, occurred_at_utc)
-	FROM transactions
+	FROM transactions`
+
+const accountMovementsSQL = sourceMovementsSQL + `
+	WHERE account_id IS NOT NULL
+	UNION ALL` + destinationMovementsSQL + `
 	WHERE kind = 'transfer' AND destination_account_id IS NOT NULL`
+
+// movementAggregateQuery groups one account's movements into the balance
+// aggregates projectAccountSummaries needs. Placeholders are numbered so each
+// value binds once: ?1 asOfUtc, ?2 anchorMode, ?3 anchorTime, ?4 account
+// currency, ?5 nowUtc, ?6 hasCycle, ?7 current-cycle start, ?8 current-cycle
+// end (exclusive), ?9 last-cycle start, ?10 last-cycle end (exclusive),
+// ?11 account ID (both UNION arms).
+func movementAggregateQuery() string {
+	inAnchor := "(?2 = 0 OR (?2 = 1 AND m.posted_at_utc > ?3) OR (?2 = 2 AND m.posted_at_utc >= ?3))"
+	inCycleCur := "(?6 = 1 AND m.kind = 'expense' AND m.currency = ?4 AND m.posted_at_utc >= ?7 AND m.posted_at_utc < ?8 AND m.posted_at_utc <= ?5)"
+	inCycleLast := "(?6 = 1 AND m.kind = 'expense' AND m.currency = ?4 AND m.posted_at_utc >= ?9 AND m.posted_at_utc < ?10)"
+	return `
+		SELECT
+			COALESCE(SUM(CASE WHEN m.posted_at_utc <= ?1 AND ` + inAnchor + ` AND m.currency = ?4 THEN m.signed_outflow_minor ELSE 0 END), 0) AS local_outflow,
+			COALESCE(SUM(CASE WHEN m.posted_at_utc <= ?1 AND ` + inAnchor + ` AND m.currency <> ?4 THEN 1 ELSE 0 END), 0) AS foreign_count,
+			COALESCE(SUM(CASE WHEN m.posted_at_utc > ?5 THEN 1 ELSE 0 END), 0) AS future_count,
+			COALESCE(SUM(CASE WHEN m.kind <> 'expense' THEN 1 ELSE 0 END), 0) AS typed_count,
+			COUNT(*) AS movement_count,
+			COALESCE(SUM(CASE WHEN ` + inCycleCur + ` THEN m.signed_outflow_minor ELSE 0 END), 0) AS cur_spent,
+			COALESCE(SUM(CASE WHEN ` + inCycleCur + ` THEN 1 ELSE 0 END), 0) AS cur_count,
+			COALESCE(SUM(CASE WHEN ` + inCycleLast + ` THEN m.signed_outflow_minor ELSE 0 END), 0) AS last_spent,
+			COALESCE(SUM(CASE WHEN ` + inCycleLast + ` THEN 1 ELSE 0 END), 0) AS last_count
+		FROM (` + sourceMovementsSQL + `
+			WHERE account_id = ?11
+			UNION ALL` + destinationMovementsSQL + `
+			WHERE kind = 'transfer' AND destination_account_id = ?11
+		) m`
+}
+
+func movementAggregateArgs(accountID, accountCurrency, asOfUtc, nowUtc string, anchorMode int, anchorTime string, hasCycle int, curStart, curEnd, lastStart, lastEnd string) []any {
+	return []any{asOfUtc, anchorMode, anchorTime, accountCurrency, nowUtc, hasCycle, curStart, curEnd, lastStart, lastEnd, accountID}
+}
 
 func resolveAccountTimezone(gdb *gorm.DB, targetTimezone string) (string, error) {
 	tz := strings.TrimSpace(targetTimezone)
@@ -133,22 +175,23 @@ func projectAccountSummaries(
 		accountIDs[i] = acct.ID
 	}
 
-	var latestRecRows []db.AccountReconciliation
-	if err := gdb.Raw(`
-		SELECT id, account_id, currency, computed_balance_minor, actual_balance_minor, adjustment_minor, note, recorded_at_utc
-		FROM (
-			SELECT *,
-				ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY recorded_at_utc DESC, rowid DESC) AS rn
+	// One indexed LIMIT 1 lookup per account instead of a window scan over
+	// every reconciliation row for every account.
+	latestRecByAcct := make(map[string]*db.AccountReconciliation, len(accountIDs))
+	for _, accountID := range accountIDs {
+		var recRows []db.AccountReconciliation
+		if err := gdb.Raw(`
+			SELECT id, account_id, currency, computed_balance_minor, actual_balance_minor, adjustment_minor, note, recorded_at_utc
 			FROM account_reconciliations
-			WHERE account_id IN ? AND recorded_at_utc <= ?
-		)
-		WHERE rn = 1`, accountIDs, asOfUtc).Scan(&latestRecRows).Error; err != nil {
-		return nil, err
-	}
-	latestRecByAcct := make(map[string]*db.AccountReconciliation, len(latestRecRows))
-	for i := range latestRecRows {
-		rec := latestRecRows[i]
-		latestRecByAcct[rec.AccountID] = &rec
+			WHERE account_id = ? AND recorded_at_utc <= ?
+			ORDER BY recorded_at_utc DESC, rowid DESC
+			LIMIT 1`, accountID, asOfUtc).Scan(&recRows).Error; err != nil {
+			return nil, err
+		}
+		if len(recRows) > 0 {
+			rec := recRows[0]
+			latestRecByAcct[accountID] = &rec
+		}
 	}
 
 	type acctState struct {
@@ -169,7 +212,6 @@ func projectAccountSummaries(
 	}
 
 	states := make([]*acctState, len(accounts))
-	stateByID := make(map[string]*acctState, len(accounts))
 	for i, acct := range accounts {
 		st := &acctState{
 			account:   acct,
@@ -189,62 +231,56 @@ func projectAccountSummaries(
 			}
 		}
 		states[i] = st
-		stateByID[acct.ID] = st
 	}
 
-	rows, err := gdb.Raw(`SELECT account_id, currency, kind, signed_outflow_minor, posted_at_utc FROM (`+accountMovementsSQL+`) WHERE account_id IN ?`, accountIDs).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	isInAnchorWindow := func(st *acctState, postedAtUtc string) bool {
-		if st.anchorBalance == nil {
-			return true
+	// Aggregate movements in SQL, one grouped query per account, instead of
+	// streaming every movement row into Go. Each query applies that account's
+	// anchor window and credit-card cycle bounds as scalar parameters.
+	query := movementAggregateQuery()
+	for _, st := range states {
+		anchorMode := anchorUnrestricted
+		anchorTime := ""
+		if st.anchorBalance != nil {
+			anchorTime = st.anchorTime
+			if st.latestRec != nil {
+				anchorMode = anchorAfterReconciliation
+			} else {
+				anchorMode = anchorAtOrAfterInitialBalance
+			}
 		}
-		if st.latestRec != nil {
-			return postedAtUtc > st.anchorTime
+		hasCycle := 0
+		curStart, curEnd, lastStart, lastEnd := "", "", "", ""
+		if st.cycleBounds != nil {
+			hasCycle = 1
+			curStart = st.cycleBounds.CurrentCycle.StartUtc
+			curEnd = st.cycleBounds.CurrentCycle.EndExclusiveUtc
+			lastStart = st.cycleBounds.LastCycle.StartUtc
+			lastEnd = st.cycleBounds.LastCycle.EndExclusiveUtc
 		}
-		return postedAtUtc >= st.anchorTime
-	}
-
-	for rows.Next() {
-		var accountID, currency, kind, postedAtUtc string
-		var signedOutflowMinor int64
-		if err := rows.Scan(&accountID, &currency, &kind, &signedOutflowMinor, &postedAtUtc); err != nil {
+		args := movementAggregateArgs(st.account.ID, st.account.Currency, asOfUtc, nowUtc, anchorMode, anchorTime, hasCycle, curStart, curEnd, lastStart, lastEnd)
+		var agg struct {
+			LocalOutflow  int64 `gorm:"column:local_outflow"`
+			ForeignCount  int64 `gorm:"column:foreign_count"`
+			FutureCount   int64 `gorm:"column:future_count"`
+			TypedCount    int64 `gorm:"column:typed_count"`
+			MovementCount int64 `gorm:"column:movement_count"`
+			CurSpent      int64 `gorm:"column:cur_spent"`
+			CurCount      int64 `gorm:"column:cur_count"`
+			LastSpent     int64 `gorm:"column:last_spent"`
+			LastCount     int64 `gorm:"column:last_count"`
+		}
+		if err := gdb.Raw(query, args...).Scan(&agg).Error; err != nil {
 			return nil, err
 		}
-		st, ok := stateByID[accountID]
-		if !ok {
-			continue
-		}
-		st.hasTx = true
-		st.hasTypedTx = st.hasTypedTx || kind != "expense"
-		if postedAtUtc > nowUtc {
-			st.futureCnt++
-		}
-		if postedAtUtc <= asOfUtc && isInAnchorWindow(st, postedAtUtc) {
-			if currency == st.account.Currency {
-				st.localNetOutflow += signedOutflowMinor
-			} else {
-				st.foreignCnt++
-			}
-		}
-
-		if st.cycleBounds != nil && kind == "expense" && currency == st.account.Currency {
-			cb := st.cycleBounds
-			if postedAtUtc >= cb.CurrentCycle.StartUtc && postedAtUtc < cb.CurrentCycle.EndExclusiveUtc && postedAtUtc <= nowUtc {
-				st.curCycleSpent += signedOutflowMinor
-				st.curCycleCount++
-			}
-			if postedAtUtc >= cb.LastCycle.StartUtc && postedAtUtc < cb.LastCycle.EndExclusiveUtc {
-				st.lastCycleSpent += signedOutflowMinor
-				st.lastCycleCount++
-			}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+		st.localNetOutflow = agg.LocalOutflow
+		st.foreignCnt = agg.ForeignCount
+		st.futureCnt = agg.FutureCount
+		st.hasTx = agg.MovementCount > 0
+		st.hasTypedTx = agg.TypedCount > 0
+		st.curCycleSpent = agg.CurSpent
+		st.curCycleCount = agg.CurCount
+		st.lastCycleSpent = agg.LastSpent
+		st.lastCycleCount = agg.LastCount
 	}
 
 	out := make([]AccountSummary, 0, len(accounts))

@@ -582,12 +582,12 @@ func transactionTaxonomyFilters(category, tag string) ([]string, []any) {
 			WHERE tt.transaction_id = t.id
 		)`)
 		} else {
-			conds = append(conds, `EXISTS (
-			SELECT 1
+			conds = append(conds, `t.id IN (
+			SELECT tt.transaction_id
 			FROM transaction_tags tt
-			JOIN tags tg ON tg.id = tt.tag_id
-			WHERE tt.transaction_id = t.id
-			  AND (tg.normalized_name = ? OR tg.id = ?)
+			WHERE tt.tag_id IN (
+				SELECT tg.id FROM tags tg WHERE tg.normalized_name = ? OR tg.id = ?
+			)
 		)`)
 			args = append(args, strings.ToLower(t), t)
 		}

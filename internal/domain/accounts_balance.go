@@ -48,25 +48,41 @@ const accountMovementsSQL = sourceMovementsSQL + `
 // end (exclusive), ?9 last-cycle start, ?10 last-cycle end (exclusive),
 // ?11 account ID (both UNION arms).
 func movementAggregateQuery() string {
-	inAnchor := "(?2 = 0 OR (?2 = 1 AND m.posted_at_utc > ?3) OR (?2 = 2 AND m.posted_at_utc >= ?3))"
-	inCycleCur := "(?6 = 1 AND m.kind = 'expense' AND m.currency = ?4 AND m.posted_at_utc >= ?7 AND m.posted_at_utc < ?8 AND m.posted_at_utc <= ?5)"
-	inCycleLast := "(?6 = 1 AND m.kind = 'expense' AND m.currency = ?4 AND m.posted_at_utc >= ?9 AND m.posted_at_utc < ?10)"
+	arm := func(signed, posted, currency string) string {
+		inAnchor := "(?2 = 0 OR (?2 = 1 AND " + posted + " > ?3) OR (?2 = 2 AND " + posted + " >= ?3))"
+		inCycleCur := "(?6 = 1 AND kind = 'expense' AND " + currency + " = ?4 AND " + posted + " >= ?7 AND " + posted + " < ?8 AND " + posted + " <= ?5)"
+		inCycleLast := "(?6 = 1 AND kind = 'expense' AND " + currency + " = ?4 AND " + posted + " >= ?9 AND " + posted + " < ?10)"
+		return `
+			SELECT
+				COALESCE(SUM(CASE WHEN ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` = ?4 THEN ` + signed + ` ELSE 0 END), 0) AS local_outflow,
+				COALESCE(SUM(CASE WHEN ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` <> ?4 THEN 1 ELSE 0 END), 0) AS foreign_count,
+				COALESCE(SUM(CASE WHEN ` + posted + ` > ?5 THEN 1 ELSE 0 END), 0) AS future_count,
+				COALESCE(SUM(CASE WHEN kind <> 'expense' THEN 1 ELSE 0 END), 0) AS typed_count,
+				COUNT(*) AS movement_count,
+				COALESCE(SUM(CASE WHEN ` + inCycleCur + ` THEN ` + signed + ` ELSE 0 END), 0) AS cur_spent,
+				COALESCE(SUM(CASE WHEN ` + inCycleCur + ` THEN 1 ELSE 0 END), 0) AS cur_count,
+				COALESCE(SUM(CASE WHEN ` + inCycleLast + ` THEN ` + signed + ` ELSE 0 END), 0) AS last_spent,
+				COALESCE(SUM(CASE WHEN ` + inCycleLast + ` THEN 1 ELSE 0 END), 0) AS last_count
+			FROM transactions`
+	}
+	sourceArm := arm("CASE WHEN kind = 'income' THEN -amount_minor ELSE amount_minor END", "COALESCE(source_posted_at_utc, occurred_at_utc)", "currency")
+	destinationArm := arm("-destination_amount_minor", "COALESCE(destination_posted_at_utc, occurred_at_utc)", "destination_currency")
 	return `
 		SELECT
-			COALESCE(SUM(CASE WHEN m.posted_at_utc <= ?1 AND ` + inAnchor + ` AND m.currency = ?4 THEN m.signed_outflow_minor ELSE 0 END), 0) AS local_outflow,
-			COALESCE(SUM(CASE WHEN m.posted_at_utc <= ?1 AND ` + inAnchor + ` AND m.currency <> ?4 THEN 1 ELSE 0 END), 0) AS foreign_count,
-			COALESCE(SUM(CASE WHEN m.posted_at_utc > ?5 THEN 1 ELSE 0 END), 0) AS future_count,
-			COALESCE(SUM(CASE WHEN m.kind <> 'expense' THEN 1 ELSE 0 END), 0) AS typed_count,
-			COUNT(*) AS movement_count,
-			COALESCE(SUM(CASE WHEN ` + inCycleCur + ` THEN m.signed_outflow_minor ELSE 0 END), 0) AS cur_spent,
-			COALESCE(SUM(CASE WHEN ` + inCycleCur + ` THEN 1 ELSE 0 END), 0) AS cur_count,
-			COALESCE(SUM(CASE WHEN ` + inCycleLast + ` THEN m.signed_outflow_minor ELSE 0 END), 0) AS last_spent,
-			COALESCE(SUM(CASE WHEN ` + inCycleLast + ` THEN 1 ELSE 0 END), 0) AS last_count
-		FROM (` + sourceMovementsSQL + `
+			COALESCE(SUM(local_outflow), 0) AS local_outflow,
+			COALESCE(SUM(foreign_count), 0) AS foreign_count,
+			COALESCE(SUM(future_count), 0) AS future_count,
+			COALESCE(SUM(typed_count), 0) AS typed_count,
+			COALESCE(SUM(movement_count), 0) AS movement_count,
+			COALESCE(SUM(cur_spent), 0) AS cur_spent,
+			COALESCE(SUM(cur_count), 0) AS cur_count,
+			COALESCE(SUM(last_spent), 0) AS last_spent,
+			COALESCE(SUM(last_count), 0) AS last_count
+		FROM (` + sourceArm + `
 			WHERE account_id = ?11
-			UNION ALL` + destinationMovementsSQL + `
+			UNION ALL` + destinationArm + `
 			WHERE kind = 'transfer' AND destination_account_id = ?11
-		) m`
+		)`
 }
 
 func movementAggregateArgs(accountID, accountCurrency, asOfUtc, nowUtc string, anchorMode int, anchorTime string, hasCycle int, curStart, curEnd, lastStart, lastEnd string) []any {

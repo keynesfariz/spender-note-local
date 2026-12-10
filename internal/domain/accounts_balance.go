@@ -54,15 +54,15 @@ func movementAggregateQuery() string {
 		inCycleLast := "(?6 = 1 AND kind = 'expense' AND " + currency + " = ?4 AND " + posted + " >= ?9 AND " + posted + " < ?10)"
 		return `
 			SELECT
-				COALESCE(SUM(CASE WHEN ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` = ?4 THEN ` + signed + ` ELSE 0 END), 0) AS local_outflow,
-				COALESCE(SUM(CASE WHEN ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` <> ?4 THEN 1 ELSE 0 END), 0) AS foreign_count,
-				COALESCE(SUM(CASE WHEN ` + posted + ` > ?5 THEN 1 ELSE 0 END), 0) AS future_count,
-				COALESCE(SUM(CASE WHEN kind <> 'expense' THEN 1 ELSE 0 END), 0) AS typed_count,
+				COALESCE(SUM(` + signed + `) FILTER (WHERE ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` = ?4), 0) AS local_outflow,
+				COALESCE(SUM(1) FILTER (WHERE ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` <> ?4), 0) AS foreign_count,
+				COALESCE(SUM(1) FILTER (WHERE ` + posted + ` > ?5), 0) AS future_count,
+				COALESCE(SUM(1) FILTER (WHERE kind <> 'expense'), 0) AS typed_count,
 				COUNT(*) AS movement_count,
-				COALESCE(SUM(CASE WHEN ` + inCycleCur + ` THEN ` + signed + ` ELSE 0 END), 0) AS cur_spent,
-				COALESCE(SUM(CASE WHEN ` + inCycleCur + ` THEN 1 ELSE 0 END), 0) AS cur_count,
-				COALESCE(SUM(CASE WHEN ` + inCycleLast + ` THEN ` + signed + ` ELSE 0 END), 0) AS last_spent,
-				COALESCE(SUM(CASE WHEN ` + inCycleLast + ` THEN 1 ELSE 0 END), 0) AS last_count
+				COALESCE(SUM(` + signed + `) FILTER (WHERE ` + inCycleCur + `), 0) AS cur_spent,
+				COALESCE(SUM(1) FILTER (WHERE ` + inCycleCur + `), 0) AS cur_count,
+				COALESCE(SUM(` + signed + `) FILTER (WHERE ` + inCycleLast + `), 0) AS last_spent,
+				COALESCE(SUM(1) FILTER (WHERE ` + inCycleLast + `), 0) AS last_count
 			FROM transactions`
 	}
 	sourceArm := arm("CASE WHEN kind = 'income' THEN -amount_minor ELSE amount_minor END", "COALESCE(source_posted_at_utc, occurred_at_utc)", "currency")
@@ -95,10 +95,10 @@ func movementAggregateQueryNoCycle() string {
 		inAnchor := "(?2 = 0 OR (?2 = 1 AND " + posted + " > ?3) OR (?2 = 2 AND " + posted + " >= ?3))"
 		return `
 			SELECT
-				COALESCE(SUM(CASE WHEN ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` = ?4 THEN ` + signed + ` ELSE 0 END), 0) AS local_outflow,
-				COALESCE(SUM(CASE WHEN ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` <> ?4 THEN 1 ELSE 0 END), 0) AS foreign_count,
-				COALESCE(SUM(CASE WHEN ` + posted + ` > ?5 THEN 1 ELSE 0 END), 0) AS future_count,
-				COALESCE(SUM(CASE WHEN kind <> 'expense' THEN 1 ELSE 0 END), 0) AS typed_count,
+				COALESCE(SUM(` + signed + `) FILTER (WHERE ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` = ?4), 0) AS local_outflow,
+				COALESCE(SUM(1) FILTER (WHERE ` + posted + ` <= ?1 AND ` + inAnchor + ` AND ` + currency + ` <> ?4), 0) AS foreign_count,
+				COALESCE(SUM(1) FILTER (WHERE ` + posted + ` > ?5), 0) AS future_count,
+				COALESCE(SUM(1) FILTER (WHERE kind <> 'expense'), 0) AS typed_count,
 				COUNT(*) AS movement_count
 			FROM transactions`
 	}

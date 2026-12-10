@@ -104,7 +104,7 @@ function isLedgerStillLoading(
   return isLoading || (!displayLedger && !isError)
 }
 
-function deriveLedgerMetrics(
+export function deriveLedgerMetrics(
   txQuery: ReturnType<typeof useLedgerFreshnessPolling>["txQuery"],
   displayLedger: ReturnType<typeof useLedgerFreshnessPolling>["displayLedger"],
   activePage: number
@@ -114,7 +114,7 @@ function deriveLedgerMetrics(
     txData ?? EMPTY_LEDGER_COUNTS
   const { page: effectivePage, totalPages } = deriveEffectivePage({
     requestedPage: activePage,
-    totalCount: txQuery.isPlaceholderData ? undefined : totalCount,
+    totalCount: txQuery.isPlaceholderData ? undefined : txData?.totalCount,
     pageSize: TRANSACTIONS_PAGE_SIZE,
   })
   const isLedgerLoading = isLedgerStillLoading(

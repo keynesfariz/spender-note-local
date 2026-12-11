@@ -21,12 +21,13 @@ import (
 
 const DefaultLlmBaseURL = "http://localhost:9931/v1"
 
-// defaultDatabasePath is the database opened when DATABASE_PATH is unset.
-// The pre-rename default keeps the filename spender.db in the same
-// directory so an existing ledger stays reachable via DATABASE_PATH.
 const defaultDatabasePath = "data/cashnote.db"
 
 const legacyDatabaseName = "spender.db"
+
+func legacyDatabasePath(path string) string {
+	return filepath.Join(filepath.Dir(path), legacyDatabaseName)
+}
 
 func resolveDatabasePath(envValue string) (string, bool) {
 	path := strings.TrimSpace(envValue)
@@ -36,16 +37,11 @@ func resolveDatabasePath(envValue string) (string, bool) {
 	return path, true
 }
 
-// legacyDatabaseWarning returns the one-time-per-boot operator warning for
-// the rename's fresh-start default: DATABASE_PATH unset (so the brand-new
-// default file was opened) while a pre-rename ledger still sits beside it.
-// It never moves or points at the legacy file; it only names both files
-// and the escape hatch.
 func legacyDatabaseWarning(path string, fromEnv bool, legacyExists bool) string {
 	if fromEnv || !legacyExists {
 		return ""
 	}
-	legacyPath := filepath.Join(filepath.Dir(path), legacyDatabaseName)
+	legacyPath := legacyDatabasePath(path)
 	return fmt.Sprintf("cashnote: opened new database at %s; an older database exists at %s and has not been touched. To keep your existing ledger, set DATABASE_PATH=%s in .env.local and restart.", path, legacyPath, legacyPath)
 }
 
@@ -302,7 +298,7 @@ func openSingletonDB(recoverStaleRuns bool) (*gorm.DB, error) {
 	singletonOnce.Do(func() {
 		dbPath, fromEnv := resolveDatabasePath(os.Getenv("DATABASE_PATH"))
 		if !fromEnv {
-			legacyPath := filepath.Join(filepath.Dir(dbPath), legacyDatabaseName)
+			legacyPath := legacyDatabasePath(dbPath)
 			_, statErr := os.Stat(legacyPath)
 			if warning := legacyDatabaseWarning(dbPath, fromEnv, statErr == nil); warning != "" {
 				fmt.Fprintln(os.Stderr, warning)

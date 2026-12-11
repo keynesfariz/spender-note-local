@@ -101,7 +101,7 @@ function AccountCardBalance({
     account.type === "credit_card" ? "Balance owed" : "Available balance"
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-y py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-y py-2.5">
       <div>
         {hasKnownBalance ? (
           <>
@@ -340,7 +340,7 @@ export function AccountCard({
         <AccountCardBadges account={account} />
       </CardHeader>
 
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-2">
         <AccountCardBalance account={account} timezone={timezone} />
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>

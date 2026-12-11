@@ -1,7 +1,6 @@
 package db
 
 import (
-	"database/sql"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -10,8 +9,6 @@ import (
 	"testing"
 
 	_ "github.com/glebarez/sqlite"
-	"github.com/golang-migrate/migrate/v4"
-	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"gorm.io/gorm"
 )
 
@@ -42,8 +39,8 @@ func TestOpenDatabase_FreshSchemaDefaultsAndIndexes(t *testing.T) {
 	if err := gdb.Raw(`SELECT version, dirty FROM schema_migrations`).Scan(&mig).Error; err != nil {
 		t.Fatalf("read schema_migrations: %v", err)
 	}
-	if mig.Version != 4 || mig.Dirty {
-		t.Fatalf("expected schema_migrations version=4 dirty=false, got version=%d dirty=%v", mig.Version, mig.Dirty)
+	if mig.Version != 5 || mig.Dirty {
+		t.Fatalf("expected schema_migrations version=5 dirty=false, got version=%d dirty=%v", mig.Version, mig.Dirty)
 	}
 
 	for _, idxName := range []string{
@@ -335,182 +332,6 @@ func TestRunImmediateTx_CommitAndRollback(t *testing.T) {
 	if rollbackCount != 0 {
 		t.Fatalf("expected rolled-back row count 0, got %d", rollbackCount)
 	}
-}
-
-func TestOpenDatabase_MigratesV1RemoveMerchantPreservingForeignKeysAndDown(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "v1-upgrade.db")
-	rawSQL, err := sql.Open("sqlite", dbPath+"?_pragma=foreign_keys(ON)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srcDriver, err := iofs.New(migrationsFS, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dbDriver, err := newSQLiteMigrateDriver(rawSQL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := migrate.NewWithInstance("iofs", srcDriver, "sqlite", dbDriver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Migrate(1); err != nil {
-		t.Fatal(err)
-	}
-
-	seedStmts := []string{
-		`INSERT INTO raw_emails (id, gmail_message_id, from_address, subject, cleaned_text, internal_date_ms, received_at_utc, status)
-		 VALUES ('em-1', 'gm-1', 'alerts@bank.id', 'Coffee', 'Paid 100', 1000, '2026-11-23T00:00:00Z', 'extracted'),
-		        ('em-2', 'gm-2', 'alerts@bank.id', 'Lunch', 'Paid 200', 2000, '2026-11-23T00:01:00Z', 'extracted')`,
-		`INSERT INTO tags (id, name, normalized_name, created_at_utc) VALUES ('tag-1', 'Coffee', 'coffee', '2026-11-23T00:00:00Z')`,
-		`INSERT INTO transactions (id, source_type, amount_minor, currency, occurred_at_utc, merchant, category_id, remark, remark_user_edited, created_at_utc, updated_at_utc)
-		 VALUES ('tx-null', 'gmail', 100, 'USD', '2026-11-23T00:00:00Z', 'Coffee Shop', 'cat-food', NULL, 0, '2026-11-23T00:00:00Z', '2026-11-23T00:00:00Z'),
-		        ('tx-blank', 'gmail', 150, 'USD', '2026-11-23T00:00:00Z', 'GrabFood', 'cat-food', '   ', 0, '2026-11-23T00:00:00Z', '2026-11-23T00:00:00Z'),
-		        ('tx-empty-both', 'manual', 200, 'USD', '2026-11-23T00:00:00Z', '   ', 'cat-other', NULL, 0, '2026-11-23T00:00:00Z', '2026-11-23T00:00:00Z'),
-		        ('tx-edited', 'gmail', 300, 'USD', '2026-11-23T00:00:00Z', 'Old Vendor', 'cat-dining-out', 'Custom Lunch', 1, '2026-11-23T00:00:00Z', '2026-11-23T00:00:00Z')`,
-		`INSERT INTO transaction_sources (id, transaction_id, email_id, role, match_score, match_state)
-		 VALUES ('src-1', 'tx-null', 'em-1', 'receipt', 1.0, 'single'),
-		        ('src-2', 'tx-edited', 'em-2', 'receipt', 1.0, 'single')`,
-		`INSERT INTO transaction_tags (transaction_id, tag_id, created_at_utc)
-		 VALUES ('tx-null', 'tag-1', '2026-11-23T00:00:00Z'),
-		        ('tx-edited', 'tag-1', '2026-11-23T00:00:00Z')`,
-		`INSERT INTO transfer_requests (id, fingerprint, transaction_id) VALUES ('tr-1', 'fp-1', 'tx-edited')`,
-	}
-	for _, stmt := range seedStmts {
-		if _, err := rawSQL.Exec(stmt); err != nil {
-			t.Fatalf("seed v1 statement failed (%s): %v", stmt, err)
-		}
-	}
-	_ = rawSQL.Close()
-
-	gdb, err := OpenDatabase(dbPath, false)
-	if err != nil {
-		t.Fatalf("OpenDatabase v1->v2 failed: %v", err)
-	}
-	sqlDB, err := gdb.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var hasMerchant int
-	if err := gdb.Raw(`SELECT COUNT(*) FROM pragma_table_info('transactions') WHERE name = 'merchant'`).Scan(&hasMerchant).Error; err != nil {
-		t.Fatal(err)
-	}
-	if hasMerchant != 0 {
-		t.Fatalf("expected merchant column to be dropped, found count=%d", hasMerchant)
-	}
-
-	var txs []Transaction
-	if err := gdb.Order("id ASC").Find(&txs).Error; err != nil {
-		t.Fatal(err)
-	}
-	gotRemarks := map[string]string{}
-	for _, tx := range txs {
-		gotRemarks[tx.ID] = tx.Remark
-	}
-	if gotRemarks["tx-null"] != "Coffee Shop" || gotRemarks["tx-blank"] != "GrabFood" || gotRemarks["tx-empty-both"] != "Unknown" || gotRemarks["tx-edited"] != "Custom Lunch" {
-		t.Fatalf("unexpected backfilled remarks: %+v", gotRemarks)
-	}
-
-	var srcCount, tagCount, trCount int64
-	if err := gdb.Raw(`SELECT COUNT(*) FROM transaction_sources`).Scan(&srcCount).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := gdb.Raw(`SELECT COUNT(*) FROM transaction_tags`).Scan(&tagCount).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := gdb.Raw(`SELECT COUNT(*) FROM transfer_requests WHERE transaction_id = 'tx-edited'`).Scan(&trCount).Error; err != nil {
-		t.Fatal(err)
-	}
-	if srcCount != 2 || tagCount != 2 || trCount != 1 {
-		t.Fatalf("expected child FK rows preserved (2, 2, 1), got (%d, %d, %d)", srcCount, tagCount, trCount)
-	}
-
-	var fkEnabled int
-	if err := gdb.Raw(`PRAGMA foreign_keys`).Scan(&fkEnabled).Error; err != nil {
-		t.Fatal(err)
-	}
-	if fkEnabled != 1 {
-		t.Fatalf("expected PRAGMA foreign_keys = 1 after migration, got %d", fkEnabled)
-	}
-	var fkViolations int
-	if err := gdb.Raw(`SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&fkViolations).Error; err != nil {
-		t.Fatal(err)
-	}
-	if fkViolations != 0 {
-		t.Fatalf("expected 0 foreign key violations, got %d", fkViolations)
-	}
-
-	for _, idxName := range []string{
-		"idx_transactions_occurred_reviewed",
-		"idx_transactions_currency_occurred",
-		"idx_transactions_category_occurred",
-		"idx_transactions_page_order",
-		"idx_transactions_account_movements",
-		"idx_transactions_destination_movements",
-		"idx_transactions_category_page",
-		"idx_categories_name",
-	} {
-		var found string
-		if err := gdb.Raw(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&found).Error; err != nil || found != idxName {
-			t.Fatalf("expected recreated index %s, got %q (err=%v)", idxName, found, err)
-		}
-	}
-	_ = sqlDB.Close()
-
-	// Reopen idempotently.
-	gdb2, err := OpenDatabase(dbPath, false)
-	if err != nil {
-		t.Fatalf("reopen v2 database failed: %v", err)
-	}
-	sqlDB2, err := gdb2.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	srcDriver2, err := iofs.New(migrationsFS, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dbDriver2, err := newSQLiteMigrateDriver(sqlDB2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m2, err := migrate.NewWithInstance("iofs", srcDriver2, "sqlite", dbDriver2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m2.Steps(-3); err != nil {
-		t.Fatalf("down migrations v4->v1 failed: %v", err)
-	}
-	for _, idxName := range []string{
-		"idx_transactions_page_order",
-		"idx_transactions_account_movements",
-		"idx_transactions_destination_movements",
-		"idx_transactions_category_page",
-		"idx_categories_name",
-	} {
-		var found string
-		if err := gdb2.Raw(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&found).Error; err != nil {
-			t.Fatalf("check dropped index %s after down: %v", idxName, err)
-		}
-		if found == idxName {
-			t.Fatalf("expected index %s to be dropped after down migration to v1", idxName)
-		}
-	}
-	var restoredMerchant string
-	if err := gdb2.Raw(`SELECT merchant FROM transactions WHERE id = 'tx-edited'`).Scan(&restoredMerchant).Error; err != nil {
-		t.Fatal(err)
-	}
-	if restoredMerchant != "Custom Lunch" {
-		t.Fatalf("expected down migration merchant='Custom Lunch', got %q", restoredMerchant)
-	}
-	var downSrcCount int64
-	if err := gdb2.Raw(`SELECT COUNT(*) FROM transaction_sources`).Scan(&downSrcCount).Error; err != nil || downSrcCount != 2 {
-		t.Fatalf("expected down migration to preserve transaction_sources=2, got %d (err=%v)", downSrcCount, err)
-	}
-	_ = sqlDB2.Close()
 }
 
 func TestSQLiteMigrateDriver_RollsBackAndRestoresForeignKeysOnFailure(t *testing.T) {

@@ -9,44 +9,44 @@ Slug rule (Q18=A): `cashnote` everywhere — repo folder, npm package, Go module
 ## 1. Identity layers
 
 - [ ] Repo folder `spender-note-local` → `cashnote` (update any absolute paths in local tooling, grill sessions, and editor configs afterwards).
-- [ ] `package.json` `name: PortSpenderNote` → `cashnote`; check `db:backup` default path (see §3).
-- [ ] `go.mod` `module portspendernote` → `cashnote`; fix all Go imports; re-run `bun run generate:types` and commit regenerated TS contract types.
-- [ ] `countries/country.schema.json` title `PortSpenderNote Country Configuration` → CashNote.
-- [ ] `countries/README.md` prose references.
-- [ ] Root `README.md` replaced wholesale with Appendix A of the design doc (verify every feature claim against live surfaces first; delete the P0–P3 TODO list — disposition of unfinished items is an open thread in the design doc).
-- [ ] `PRODUCT.md`: close the "canonical name undecided" open question; rewrite Users/Positioning/Brand Commitments for CashNote; persona is canonical here (Q11=A), README summarises.
-- [ ] `DESIGN.md`: front-matter `name: Spender (Working Title)` → CashNote; replace wallet-emblem brand-mark description with the post + ledger monogram (Q16=B); token system itself unchanged (Q6=A).
+- [x] `package.json` `name: PortSpenderNote` → `cashnote`; check `db:backup` default path (see §3).
+- [x] `go.mod` `module portspendernote` → `cashnote`; fix all Go imports; re-run `bun run generate:types` and commit regenerated TS contract types.
+- [x] `countries/country.schema.json` title `PortSpenderNote Country Configuration` → CashNote.
+- [x] `countries/README.md` prose references.
+- [x] Root `README.md` replaced wholesale with Appendix A of the design doc (verify every feature claim against live surfaces first; delete the P0–P3 TODO list — disposition of unfinished items is an open thread in the design doc).
+- [x] `PRODUCT.md`: close the "canonical name undecided" open question; rewrite Users/Positioning/Brand Commitments for CashNote; persona is canonical here (Q11=A), README summarises.
+- [x] `DESIGN.md`: front-matter `name: Spender (Working Title)` → CashNote; replace wallet-emblem brand-mark description with the post + ledger monogram (Q16=B); token system itself unchanged (Q6=A).
 
 ## 2. User-facing strings
 
-- [ ] `components/app-shell.tsx` header wordmark `Spender` → `CashNote` + new monogram.
-- [ ] `app/layout.tsx` title `Spender — Monthly Spending` → tagline-bearing CashNote title.
-- [ ] `lib/assistant/chat-helpers.ts` system prompt "…assistant for Spender Note" → CashNote.
-- [ ] `components/settings/gmail-connection-card.tsx` "Spender will stop syncing…" copy.
-- [ ] `app/favicon.ico` and any logo assets → monogram set (full size + favicon).
-- [ ] Search sweep for remaining `Spender` / `SpenderNote` / `PortSpenderNote` / `portspendernote` in app, components, lib, internal, hooks, stores (recipes in §6).
+- [x] `components/app-shell.tsx` header wordmark `Spender` → `CashNote` + new monogram.
+- [x] `app/layout.tsx` title `Spender — Monthly Spending` → tagline-bearing CashNote title.
+- [x] `lib/assistant/chat-helpers.ts` system prompt "…assistant for Spender Note" → CashNote.
+- [x] `components/settings/gmail-connection-card.tsx` "Spender will stop syncing…" copy.
+- [x] `app/favicon.ico` and any logo assets → monogram set (full size + favicon).
+- [x] Search sweep for remaining `Spender` / `SpenderNote` / `PortSpenderNote` / `portspendernote` in app, components, lib, internal, hooks, stores (recipes in §6).
 
 ## 3. Database path (Q9=B full sweep + Q12=C fresh-start)
 
-- [ ] Default DB path `data/spender.db` → `data/cashnote.db` in `internal/db` defaults, `package.json` `db:backup`, `.env.example` comments.
-- [ ] **No automatic move, no rename instructions machinery** (Q12=C): the new default starts an empty ledger. README upgrade note (already in Appendix A) must ship in the same change: existing users set `DATABASE_PATH=data/spender.db` to keep their ledger.
-- [ ] Go test fixtures using `spender.db` filenames (`internal/domain/sql_bench_fixture_test.go` etc.) → fixture-local names; these are throwaway, not the live-path rule.
+- [x] Default DB path `data/spender.db` → `data/cashnote.db` in `internal/db` defaults, `package.json` `db:backup`, `.env.example` comments.
+- [x] **No automatic move, no rename instructions machinery** (Q12=C): the new default starts an empty ledger. README upgrade note (already in Appendix A) must ship in the same change: existing users set `DATABASE_PATH=data/spender.db` to keep their ledger.
+- [x] Go test fixtures using `spender.db` filenames (`internal/domain/sql_bench_fixture_test.go` etc.) → fixture-local names; these are throwaway, not the live-path rule.
 - [x] Bench knob renamed `SPENDER_SQL_BENCH_JSON` → `CASHNOTE_SQL_BENCH_JSON`; scripts using the old name must update.
-- [ ] Verify with a fresh DB boot + `bun run db:backup` that backup naming follows the new default.
+- [x] Verify with a fresh DB boot + `bun run db:backup` that backup naming follows the new default.
 
 ## 4. Redesign (Q6=A evolve Warm Bankbook, Q13=A sequence)
 
 Tokens, type scale, pill geometry, and account tinting stay. Work in this order:
 
-- [ ] Phase 1 — Dashboard `/`: hierarchy and density for net-spending scan; keep Ocean Slate/Sage/Apricot semantics.
-- [ ] Phase 1 — Transactions `/transactions`: dense ledger scan, merge/combine flows, Magic enrichment draft states.
-- [ ] Phase 2 — Accounts `/accounts`: provisional confirm/merge, reconciliation anchors, billing-cycle views.
-- [ ] Phase 3 — Episodic surfaces on the same tokens: `/import`, `/categories`, `/settings`, `/assistant`.
-- [ ] Light/dark parity check per surface (existing DESIGN.md rule); fallow audit clean per phase.
+- [x] Phase 1 — Dashboard `/`: hierarchy and density for net-spending scan; keep Ocean Slate/Sage/Apricot semantics.
+- [x] Phase 1 — Transactions `/transactions`: dense ledger scan, merge/combine flows, Magic enrichment draft states.
+- [x] Phase 2 — Accounts `/accounts`: provisional confirm/merge, reconciliation anchors, billing-cycle views.
+- [x] Phase 3 — Episodic surfaces on the same tokens: `/import`, `/categories`, `/settings`, `/assistant`.
+- [x] Light/dark parity check per surface (existing DESIGN.md rule); fallow audit clean per phase.
 
 ## 5. README visuals (Q14=A)
 
-- [ ] Add the email-in → admission → local-LLM extraction → review → ledger pipeline diagram (described in Appendix A) as a committed diagram asset.
+- [x] Add the email-in → admission → local-LLM extraction → review → ledger pipeline diagram (described in Appendix A) as a committed diagram asset.
 - [ ] Reserve screenshot slots in the README for dashboard, transactions, accounts — capture only after Phase 1–2 redesign lands; do not ship pre-redesign screenshots under the new name.
 
 ## 6. Search recipes (verification, not the inventory itself)
@@ -59,14 +59,14 @@ Run each and confirm zero hits outside the exclusions in §7:
 
 ## 7. Historical docs — annotate, don't rewrite (Q17=B)
 
-- [ ] Leave `docs/plans/**`, `docs/solutions/**`, and `docs/ideation/**` untouched, including their `PortSpenderNote` / `spender.db` references.
-- [ ] This file is the annotation: legacy names in dated artefacts refer to the pre-rename project now called CashNote; `spender.db` there means the database now defaulting to `cashnote.db`.
-- [ ] New docs/plans written after the rename use CashNote from the start.
+- [x] Leave `docs/plans/**`, `docs/solutions/**`, and `docs/ideation/**` untouched, including their `PortSpenderNote` / `spender.db` references.
+- [x] This file is the annotation: legacy names in dated artefacts refer to the pre-rename project now called CashNote; `spender.db` there means the database now defaulting to `cashnote.db`.
+- [x] New docs/plans written after the rename use CashNote from the start.
 
 ## 8. Verification before shipping the rename
 
-- [ ] `bun run typecheck`, `bun test`, Go tests/vet for touched packages, `bun run lint` (includes fallow audit) all pass.
-- [ ] Boot against a fresh `cashnote.db` and against `DATABASE_PATH=data/spender.db` (legacy file) — both reach the dashboard.
+- [x] `bun run typecheck`, `bun test`, Go tests/vet for touched packages, `bun run lint` (includes fallow audit) all pass.
+- [x] Boot against a fresh `cashnote.db` and against `DATABASE_PATH=data/spender.db` (legacy file) — both reach the dashboard.
 - [ ] Name-availability check for CashNote (domain/npm/GitHub) — outstanding open thread from the design doc; resolve before making the rename public.
 
 ## 9. Redesign hierarchy targets and manual QA checklist

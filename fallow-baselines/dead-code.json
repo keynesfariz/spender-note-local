@@ -10,20 +10,12 @@
     "node_modules": "present"
   },
   "identity": "dc1",
-  "unused_files": [
-    "unused-file:components/ui/collapsible.tsx"
-  ],
+  "unused_files": [],
   "unused_exports": [],
   "unused_types": [],
   "private_type_leaks": [],
   "deprecated_exports_in_use": [],
-  "unused_dependencies": [
-    "unused-dependency:package.json:@shadcn/react",
-    "unused-dependency:package.json:cmdk",
-    "unused-dependency:package.json:embla-carousel-react",
-    "unused-dependency:package.json:input-otp",
-    "unused-dependency:package.json:react-resizable-panels"
-  ],
+  "unused_dependencies": [],
   "unused_dev_dependencies": [],
   "circular_dependencies": [],
   "re_export_cycles": [],

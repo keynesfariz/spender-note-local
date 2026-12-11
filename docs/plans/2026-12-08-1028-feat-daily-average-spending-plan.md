@@ -5,7 +5,6 @@ date: 2026-12-08
 artifact_contract: ce-unified-plan/v1
 product_contract_source: ce-plan-bootstrap
 execution: code
-origin: docs/daily-average-spending-design.md
 ---
 
 # Daily Average Spending in Current Cycle - Plan
@@ -66,7 +65,7 @@ The dashboard currently shows cumulative monthly totals (`Net spending`, `Expens
 
 ### Sources & Research
 
-- `docs/daily-average-spending-design.md` — origin design doc capturing all settled product and placement decisions.
+- origin design doc capturing all settled product and placement decisions.
 - `CONCEPTS.md` — canonical definitions for **Spending cycle**, **Net spending**, and **Settled day**.
 - `internal/domain/transactions.go` (`MonthlySpendingSummary`, `GetFilteredMonthlySpendingSummary`, `aggregateSpendingRows`) — existing summary computation and contiguous `DailySeries` builder.
 - `internal/domain/transactions_summary_series_test.go` — existing test suite for `GetFilteredMonthlySpendingSummary` and `DailySeries`.

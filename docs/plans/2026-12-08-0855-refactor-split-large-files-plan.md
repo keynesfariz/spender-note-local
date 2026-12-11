@@ -5,7 +5,6 @@ date: 2026-12-08
 artifact_contract: ce-unified-plan/v1
 product_contract_source: legacy-requirements
 execution: code
-origin: docs/fallow-large-files-design.md
 ---
 
 # Split Large Function Files - Plan
@@ -14,7 +13,7 @@ origin: docs/fallow-large-files-design.md
 
 - **Objective:** Break all 8 frontend monolith files (>500 lines) into cohesive ~250–350 line modules with zero `high`-severity functions inside them, and enforce a permanent 500-line file-size guard in `.fallowrc.json`.
 - **Means:** Flat sibling module extraction per feature folder plus targeted `high`-severity function decomposition and `health.maxFileLines: 500` enforcement (KTD1, KTD2, KTD3).
-- **Authority:** `docs/fallow-large-files-design.md` is the origin Product Contract; this plan governs implementation sequencing and verification.
+- **Authority:** this plan's Product Contract (incorporating the origin design doc, removed in slimming sweep; see git history) is the origin Product Contract; this plan governs implementation sequencing and verification.
 - **Execution profile:** 5 small, feature-folder-scoped commits on `refactor/fallow-codebase-improvement` with full verification after each unit.
 - **Stop conditions:** Stop if splitting a file introduces a circular dependency that cannot be resolved by extracting a leaf types/helpers module, or if `bun run build` / `bun run lint` fails on React Compiler rules.
 
@@ -32,10 +31,10 @@ After clearing all 67 critical complexity hotspots, extracting sub-components an
 
 ### Key Decisions
 
-- **Split all 8 files over 500 lines** — targets every monolith in the repo while keeping scope bounded (see origin: `docs/fallow-large-files-design.md`, Q1). Governs R1.
-- **Shrink `high`-severity functions inside the 8 split files** — improves both file size and Fallow health scores in one pass without sweeping all 74 files (see origin: `docs/fallow-large-files-design.md`, Q2). Governs R2.
-- **Use flat sibling files in existing feature folders** — preserves public entry points and matches the repo's existing naming convention (see origin: `docs/fallow-large-files-design.md`, Q3). Governs R3.
-- **Prune `fallow-baselines/health.json` and enforce `health.maxFileLines: 500`** — prevents new 500+ line files from slipping in (see origin: `docs/fallow-large-files-design.md`, Q4). Governs R4.
+- **Split all 8 files over 500 lines** — targets every monolith in the repo while keeping scope bounded (origin design interview, Q1; doc removed in slimming sweep, see git history). Governs R1.
+- **Shrink `high`-severity functions inside the 8 split files** — improves both file size and Fallow health scores in one pass without sweeping all 74 files (origin design interview, Q2; doc removed in slimming sweep, see git history). Governs R2.
+- **Use flat sibling files in existing feature folders** — preserves public entry points and matches the repo's existing naming convention (origin design interview, Q3; doc removed in slimming sweep, see git history). Governs R3.
+- **Prune `fallow-baselines/health.json` and enforce `health.maxFileLines: 500`** — prevents new 500+ line files from slipping in (origin design interview, Q4; doc removed in slimming sweep, see git history). Governs R4.
 
 ### Requirements
 
@@ -58,7 +57,7 @@ After clearing all 67 critical complexity hotspots, extracting sub-components an
 
 ### Sources
 
-- Origin design document: `docs/fallow-large-files-design.md`
+- Origin design document: removed in slimming sweep; pre-removal version in git history.
 - Fallow configuration: `.fallowrc.json`
 
 ---

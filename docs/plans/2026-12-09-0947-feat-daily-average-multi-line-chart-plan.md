@@ -2,7 +2,6 @@
 title: Multi-Line Daily Average Chart - Plan
 type: feat
 date: 2026-12-09
-origin: docs/daily-average-multi-line-design.md
 artifact_contract: ce-unified-plan/v1
 product_contract_source: ce-plan-bootstrap
 execution: code
@@ -14,7 +13,7 @@ execution: code
 
 - **Objective:** Users can compare their daily average net spending, expenses, and incomes at a glance in the Daily Average chart without switching tabs, while still using the shared flow toggle to focus a metric and filter Breakdowns.
 - **Means:** Plot all three cumulative daily average lines simultaneously as solid strokes in an `h-44` `DailyAverageStrip` chart, dim non-active lines based on the shared `FlowModeTabs` selection, align KPI/tooltip order to `Net`, `Expenses`, `Incomes`, and expand the hover tooltip to show all three averages (KTD1, KTD2).
-- **Authority:** `docs/daily-average-multi-line-design.md` (session-settled design decisions) > Product Contract > Planning Contract > Implementation Units.
+- **Authority:** Product Contract (session-settled design decisions; origin design doc removed in slimming sweep, see git history) > Planning Contract > Implementation Units.
 - **Execution profile:** Lightweight, single PR, frontend-only (`components/dashboard/daily-average-strip.tsx` and `components/dashboard/daily-average-strip.test.ts`).
 - **Stop conditions:** Stop if `ChartConfig` or Recharts `Line` styling requires changes outside `components/dashboard/daily-average-strip.tsx`, or if `bun run lint` / `bun test` reveals regressions in `BreakdownPanels` or `FlowModeTabs`.
 - **Owner:** `ce-work` implements and verifies locally; user reviews and merges.

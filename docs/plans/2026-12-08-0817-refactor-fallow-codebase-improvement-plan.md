@@ -5,7 +5,6 @@ date: 2026-12-08
 artifact_contract: ce-unified-plan/v1
 product_contract_source: legacy-requirements
 execution: code
-origin: docs/fallow-codebase-improvement-design.md
 ---
 
 # Fallow Codebase Improvement - Plan
@@ -14,7 +13,7 @@ origin: docs/fallow-codebase-improvement-design.md
 
 - **Objective:** Eliminate dead app-level exports/types, code duplication, and all critical complexity hotspots across the frontend codebase while enforcing 3-layer architecture boundaries so future changes stay maintainable and statically verified.
 - **Means:** Multi-commit, two-phase cleanup and refactoring driven by Fallow (`v3.54.0`) with `.fallowrc.json` boundary/ignore rules and shrink-only baseline pruning (KTD1, KTD2, KTD3).
-- **Authority:** `docs/fallow-codebase-improvement-design.md` is the origin Product Contract; this plan governs implementation sequencing and verification.
+- **Authority:** this plan's Product Contract (incorporating the origin design doc, removed in slimming sweep; see git history) is the origin Product Contract; this plan governs implementation sequencing and verification.
 - **Execution profile:** Multiple small, category- and feature-folder-scoped commits on one branch, verified after every unit.
 - **Stop conditions:** Stop if a 3-layer boundary rule exposes an unexpected architectural cycle requiring product-level redesign, or if a hotspot refactor breaks existing tests or `bun run build` in a way that cannot be resolved without changing user-visible behavior.
 
@@ -32,12 +31,12 @@ Fallow (`v3.54.0`) reported 104 dead-code findings (after whitelisting `**/*.tes
 
 ### Key Decisions
 
-- **Exclude `components/ui/**` from unused-export/unused-type rules** — keeps generated shadcn primitives aligned with upstream CLI updates (see origin: `docs/fallow-codebase-improvement-design.md`, Q2). Governs R1.
-- **Scope covers Tracks B, C, D, and E; skip Track A** — cleans app dead code, all 67 critical complexity hotspots, all 6 clone groups, and 3-layer boundaries while deferring the 5 unused dependencies and `components/ui/collapsible.tsx` (see origin: `docs/fallow-codebase-improvement-design.md`, Q1, Q4). Governs R2, R3, R4, R5, R6.
-- **Un-export file-local types rather than disabling `unused-types`** — preserves type checking and keeps Fallow's `unused-types` signal active for real dead domain types (see origin: `docs/fallow-codebase-improvement-design.md`, Q5). Governs R2.
-- **Enforce standard 3-layer boundaries** — prevents upward imports from `lib/`, `stores/`, `hooks/`, and `components/` without over-constraining cross-feature UI composition (see origin: `docs/fallow-codebase-improvement-design.md`, Q6). Governs R5.
-- **Two-phase critical sweep with small verified commits** — refactors pure logic first with unit tests, then React UI views in feature-folder batches verified with `bun run build`, `bun run typecheck`, `bun run lint`, `bun test`, and `fallow audit` (see origin: `docs/fallow-codebase-improvement-design.md`, Q3, Q7). Governs R3, R6.
-- **Remove `dupes.json` baseline and prune `dead-code.json` and `health.json`** — makes duplication zero-debt while keeping intentionally deferred items from blocking future work (see origin: `docs/fallow-codebase-improvement-design.md`, Q8). Governs R7.
+- **Exclude `components/ui/**` from unused-export/unused-type rules** — keeps generated shadcn primitives aligned with upstream CLI updates (origin design interview, Q2; doc removed in slimming sweep, see git history). Governs R1.
+- **Scope covers Tracks B, C, D, and E; skip Track A** — cleans app dead code, all 67 critical complexity hotspots, all 6 clone groups, and 3-layer boundaries while deferring the 5 unused dependencies and `components/ui/collapsible.tsx` (origin design interview, Q1, Q4; doc removed in slimming sweep, see git history). Governs R2, R3, R4, R5, R6.
+- **Un-export file-local types rather than disabling `unused-types`** — preserves type checking and keeps Fallow's `unused-types` signal active for real dead domain types (origin design interview, Q5; doc removed in slimming sweep, see git history). Governs R2.
+- **Enforce standard 3-layer boundaries** — prevents upward imports from `lib/`, `stores/`, `hooks/`, and `components/` without over-constraining cross-feature UI composition (origin design interview, Q6; doc removed in slimming sweep, see git history). Governs R5.
+- **Two-phase critical sweep with small verified commits** — refactors pure logic first with unit tests, then React UI views in feature-folder batches verified with `bun run build`, `bun run typecheck`, `bun run lint`, `bun test`, and `fallow audit` (origin design interview, Q3, Q7; doc removed in slimming sweep, see git history). Governs R3, R6.
+- **Remove `dupes.json` baseline and prune `dead-code.json` and `health.json`** — makes duplication zero-debt while keeping intentionally deferred items from blocking future work (origin design interview, Q8; doc removed in slimming sweep, see git history). Governs R7.
 
 ### Requirements
 
@@ -75,7 +74,7 @@ Fallow (`v3.54.0`) reported 104 dead-code findings (after whitelisting `**/*.tes
 
 ### Sources
 
-- Origin design document: `docs/fallow-codebase-improvement-design.md`
+- Origin design document: removed in slimming sweep; pre-removal version in git history.
 - Fallow configuration: `.fallowrc.json`
 - Existing baselines: `fallow-baselines/dead-code.json`, `fallow-baselines/health.json`, `fallow-baselines/dupes.json`
 

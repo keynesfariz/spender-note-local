@@ -5,7 +5,6 @@ type: feat
 artifact_contract: ce-unified-plan/v1
 product_contract_source: legacy-requirements
 execution: code
-origin: docs/daily-average-spending-chart-design.md
 ---
 
 # feat: Add Daily Average Spending Trend Chart and Shared Flow Toggle
@@ -14,7 +13,7 @@ origin: docs/daily-average-spending-chart-design.md
 
 - **Objective:** Users can see how their cumulative daily average spending, income, or net spending changes day by day across settled days in the selected spending cycle, directly inside the daily average card, controlled by a shared `Net | Expenses | Incomes` flow toggle.
 - **Means:** Expand `DailyAverageStrip` with a compact Recharts trend line derived in the frontend from `MonthlySpendingSummary.dailySeries` sliced to `settledDays`, and lift the `BreakdownPanels` flow toggle to `DashboardView` so both the top toolbar and `BreakdownPanels` share one synced state.
-- **Authority:** `docs/daily-average-spending-chart-design.md` is the product source of truth; repository conventions (`AGENTS.md`, `CONCEPTS.md`, Recharts/shadcn patterns in `components/dashboard/`) govern implementation details.
+- **Authority:** this plan's Product Contract (origin design doc removed in slimming sweep; see git history) is the product source of truth; repository conventions (`AGENTS.md`, `CONCEPTS.md`, Recharts/shadcn patterns in `components/dashboard/`) govern implementation details.
 - **Execution profile:** Single PR, frontend-only (no Go backend or API schema changes), 4 dependency-ordered implementation units.
 - **Stop conditions:** Stop and clarify if `MonthlySpendingSummary.dailySeries` ordering or timezone bucketing disagrees with `settledDays` in real fixtures, or if `Tooltip` primitive availability requires adding a new shadcn component.
 - **Ownership:** Implementing agent (`ce-work`) completes all units, runs verification, and prepares the PR.
@@ -38,12 +37,12 @@ Expand `DailyAverageStrip` directly below `MonthlySummary` into a compact KPI + 
 
 ### Requirements
 
-- R1. Compute the cumulative daily average series in the frontend from `MonthlySpendingSummary.dailySeries` sliced to `settledDays`, using `Math.trunc(cumTotal / dayIndex)` so the final settled point matches the backend's `dailyAvgExpenseMinor` and `dailyAvgNetMinor` identically (see origin: `docs/daily-average-spending-chart-design.md`).
-- R2. Expand `DailyAverageStrip` to display all three KPIs (`Expenses / day`, `Incomes / day`, `Net spending / day`) in the card header, highlighting the active flow mode, with a compact (~140–160px) always-visible Recharts line chart below whenever `settledDays >= 1` (see origin: `docs/daily-average-spending-chart-design.md`).
-- R3. Span the chart's X-axis across the full calendar month (`1..30/31`), stopping the plotted line at `settledDays` (leaving today and future days empty). Hide the chart area when `settledDays === 0` (keeping the compact strip with `—` and `No settled days yet`); render a single data point dot when `settledDays === 1` (see origin: `docs/daily-average-spending-chart-design.md`).
-- R4. Display a custom hover tooltip on each settled day showing: (a) the cumulative daily average for that day, (b) the day-over-day delta vs the previous day (e.g., `+$3.10/day`, omitted or `—` on day 1), and (c) that day's individual expense, income, or net amount (see origin: `docs/daily-average-spending-chart-design.md`).
-- R5. Place a three-way `Net | Expenses | Incomes` toggle (defaulting to `Expenses`) on the left side of `SpendingFiltersBar` (directly above `MonthlySummary`), with an info tooltip stating that `DashboardCharts` is not affected, and move the cycle picker, category filter, tag filter, and reset buttons to the right side so they align with the Transactions page toolbar (see origin: `docs/daily-average-spending-chart-design.md`).
-- R6. Share the `Net | Expenses | Incomes` flow mode state between the top toolbar, `DailyAverageStrip`, and `BreakdownPanels` (`Net` maps to `BreakdownPanels`'s `combined` mode), keeping both the top toolbar toggle and `BreakdownPanels`'s local `Tabs` control rendered and synced to the same state (see origin: `docs/daily-average-spending-chart-design.md`).
+- R1. Compute the cumulative daily average series in the frontend from `MonthlySpendingSummary.dailySeries` sliced to `settledDays`, using `Math.trunc(cumTotal / dayIndex)` so the final settled point matches the backend's `dailyAvgExpenseMinor` and `dailyAvgNetMinor` identically.
+- R2. Expand `DailyAverageStrip` to display all three KPIs (`Expenses / day`, `Incomes / day`, `Net spending / day`) in the card header, highlighting the active flow mode, with a compact (~140–160px) always-visible Recharts line chart below whenever `settledDays >= 1`.
+- R3. Span the chart's X-axis across the full calendar month (`1..30/31`), stopping the plotted line at `settledDays` (leaving today and future days empty). Hide the chart area when `settledDays === 0` (keeping the compact strip with `—` and `No settled days yet`); render a single data point dot when `settledDays === 1`.
+- R4. Display a custom hover tooltip on each settled day showing: (a) the cumulative daily average for that day, (b) the day-over-day delta vs the previous day (e.g., `+$3.10/day`, omitted or `—` on day 1), and (c) that day's individual expense, income, or net amount.
+- R5. Place a three-way `Net | Expenses | Incomes` toggle (defaulting to `Expenses`) on the left side of `SpendingFiltersBar` (directly above `MonthlySummary`), with an info tooltip stating that `DashboardCharts` is not affected, and move the cycle picker, category filter, tag filter, and reset buttons to the right side so they align with the Transactions page toolbar.
+- R6. Share the `Net | Expenses | Incomes` flow mode state between the top toolbar, `DailyAverageStrip`, and `BreakdownPanels` (`Net` maps to `BreakdownPanels`'s `combined` mode), keeping both the top toolbar toggle and `BreakdownPanels`'s local `Tabs` control rendered and synced to the same state.
 
 ### Scope Boundaries
 

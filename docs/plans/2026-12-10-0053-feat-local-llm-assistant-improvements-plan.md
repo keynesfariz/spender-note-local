@@ -5,7 +5,6 @@ type: feat
 artifact_contract: ce-unified-plan/v1
 product_contract_source: ce-plan-bootstrap
 execution: code
-origin: docs/local-llm-assistant-improvements-design.md
 ---
 
 # Improve Local LLM Assistant Date Awareness, Tool Schemas, and Output Formatting
@@ -14,7 +13,7 @@ origin: docs/local-llm-assistant-improvements-design.md
 
 - **Objective:** Users asking everyday personal-finance questions ("this month", "last cycle", "show Housing transactions", "how can I reduce spending?") get accurate, grounded, human-readable answers on the first turn without being asked for exact dates or internal IDs.
 - **Means:** Inject live date/cycle and active category/account context into the assistant system prompt, add server-side period presets and pre-formatted currency outputs to the Go read-only tools, clarify optionality on the TypeScript tool schemas, and guide proactive data-backed summaries (KTD1–KTD5).
-- **Authority hierarchy:** `CONCEPTS.md` domain definitions (Spending cycle, Net spending, Transfer) and user-confirmed decisions in `docs/local-llm-assistant-improvements-design.md` govern behavior; this plan governs implementation boundaries.
+- **Authority hierarchy:** `CONCEPTS.md` domain definitions (Spending cycle, Net spending, Transfer) and the user-confirmed decisions recorded in this plan's Product Contract (origin design doc removed in slimming sweep; see git history) govern behavior; this plan governs implementation boundaries.
 - **Execution profile:** Single PR, 4 dependency-ordered implementation units (`U1` → `U4`), verified with deterministic Go and TypeScript tests on synthetic fixtures.
 - **Stop conditions:** Do not introduce write/mutation tools, UI redesign, or personal ledger data in docs or test fixtures.
 - **Owner:** Implementing agent (`ce-work`) completes all units, runs verification gates, and ships the PR.
@@ -49,7 +48,7 @@ Real usage of the local LLM assistant exposed five recurring failure modes that 
   - Assistant UI/component changes or streaming protocol changes.
   - Write/mutation tools (creating, editing, or categorizing transactions via chat).
   - Live local-LLM eval script (considered and dropped per user direction in favor of deterministic tests on synthetic fixtures; revisit only if automated cross-model benchmarking becomes a recurring need).
-  - Rewriting `docs/local-llm-assistant-improvements-design.md` or keeping `assistant_messages.csv` in the repository (the user will remove `assistant_messages.csv` after implementation).
+  - Rewriting the origin design doc or keeping `assistant_messages.csv` in the repository (the user will remove `assistant_messages.csv` after implementation).
 
 ---
 

@@ -254,7 +254,7 @@ flowchart TB
 
 ## Sources & Research
 
-- Design decisions: `docs/fallow-complexity-hotspots-design.md`
+- Design decisions: origin design interview (doc removed in slimming sweep; see git history)
 - Fallow configuration and zone boundaries: `.fallowrc.json`
 - Current health baseline: `fallow-baselines/health.json`
 - Package scripts and dependencies: `package.json`

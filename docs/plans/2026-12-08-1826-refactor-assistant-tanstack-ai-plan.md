@@ -13,7 +13,7 @@ execution: code
 
 - **Objective:** Users get a reliable, responsive `/assistant` experience where new threads automatically receive meaningful titles from their first prompt, and contributors get a maintainable codebase on `feat/local-llm-financial-assistant` that passes all repository quality gates with zero new `fallow` complexity, suppression, or styling regressions.
 - **Means:** Replace the custom Go SSE/tool-calling loop and hand-rolled React streaming state with `@tanstack/ai` (`openaiCompatible` adapter) and `@tanstack/ai-react` (`useChat`) in a Next.js TypeScript route handler backed by Go HTTP endpoints for the four curated financial tools and SQLite persistence (`KTD1`, `KTD2`, `KTD3`).
-- **Authority:** `docs/assistant-refactor-design.md`, `docs/plans/2026-12-08-1433-feat-local-llm-financial-assistant-plan.md`, and `CONCEPTS.md` govern product behavior and domain terms; `Product Contract` owns WHAT, `Planning Contract` owns HOW.
+- **Authority:** this plan's Product Contract (origin design doc removed in slimming sweep; see git history), `docs/plans/2026-12-08-1433-feat-local-llm-financial-assistant-plan.md`, and `CONCEPTS.md` govern product behavior and domain terms; `Product Contract` owns WHAT, `Planning Contract` owns HOW.
 - **Execution profile:** Single pull request on `feat/local-llm-financial-assistant` (`U1` through `U5` in dependency order).
 - **Stop conditions:** Stop and escalate if `@tanstack/ai-openai`'s `openaiCompatible` adapter cannot stream OpenAI-compatible `tool_calls` from the user's local LLM server, or if `bunx fallow audit` still reports any newly introduced complexity/suppression/styling finding on touched files.
 - **Ownership:** Implementing agent (`ce-work`) executes `U1`–`U5` and runs the Verification Contract before handoff.
@@ -108,8 +108,8 @@ sequenceDiagram
 
 ### Sources & Research
 
-- `docs/assistant-refactor-design.md` — Settled architecture and cleanup decisions from the design interview.
-- `docs/plans/2026-12-08-1433-feat-local-llm-financial-assistant-plan.md` — Original feature plan and product requirements (R1–R10).
+- Settled architecture and cleanup decisions from the design interview.
+- Original feature plan and product requirements (R1–R10).
 - `internal/domain/assistant_store.go` & `internal/domain/assistant_tools.go` — Existing SQLite thread/message store and four curated read-only Go tools.
 - `app/api/assistant/threads/[id]/messages/route.go` — Existing SSE route to be replaced with JSON persistence.
 - `components/assistant/assistant-view.tsx`, `components/assistant/message-bubble.tsx`, `lib/api/assistant.ts` — Frontend files with `fallow` hotspots and `fallow-ignore` suppressions.

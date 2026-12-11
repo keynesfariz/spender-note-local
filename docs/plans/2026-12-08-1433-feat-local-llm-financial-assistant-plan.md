@@ -13,7 +13,7 @@ execution: code
 
 - **Objective:** Users can ask plain-language questions about their personal spending, categories, tags, and transactions on their own machine and receive accurate, grounded answers with one-click deep links into the exact filtered transactions behind them.
 - **Means:** A dedicated `/assistant` page backed by four curated, read-only Go tools invoked over the OpenAI `tools` / `tool_calls` API, streaming replies over SSE and persisting threads in SQLite (`KTD1`, `KTD2`, `KTD3`).
-- **Authority:** `docs/local-llm-assistant-design.md` and `CONCEPTS.md` govern product behavior and domain terms; `Product Contract` owns WHAT, `Planning Contract` owns HOW.
+- **Authority:** this plan's Product Contract (origin design doc removed in slimming sweep; see git history) and `CONCEPTS.md` govern product behavior and domain terms; `Product Contract` owns WHAT, `Planning Contract` owns HOW.
 - **Execution profile:** Single pull request (`U1` through `U6` in dependency order).
 - **Stop conditions:** Stop and escalate if Next.js `experimental.goRoutes` buffers SSE responses in a way that prevents incremental flushing, or if the local SQLite migration fails `withMigrationLock` serialization.
 - **Ownership:** Implementing agent (`ce-work`) executes `U1`–`U6` and runs the Verification Contract before handoff.
@@ -114,12 +114,12 @@ sequenceDiagram
 
 ### Sources & Research
 
-- `docs/local-llm-assistant-design.md` — Settled product and architecture decisions from the design interview.
+- Settled product and architecture decisions from the design interview.
 - `CONCEPTS.md` — Canonical definitions for Net spending, Spending cycle, Transfer, and Tag.
 - `internal/llm/client.go` & `internal/domain/llm_runtime.go` — Existing OpenAI-compatible local LLM client and settings loader.
 - `internal/db/db.go` & `internal/db/migrations/000002_remove_transaction_merchant.up.sql` — SQLite WAL setup, `withMigrationLock`, and latest migration number.
 - `components/transactions/transactions-view-hooks.ts` & `lib/transaction-ledger.ts` — Existing `nuqs` URL filter state and API query builder.
-- `docs/solutions/workflow-issues/nextjs-goroutes-bracket-dirs-break-go-test-and-vet.md` — Run Go tests on `./internal/...` and `./cmd/...` rather than root `./...`.
+- Run Go tests on `./internal/...` and `./cmd/...` rather than root `./...`.
 
 ---
 

@@ -5,6 +5,7 @@
     "src/main.{ts,tsx,js,jsx}",
     "**/*.test.{ts,tsx}"
   ],
+  "ignoreBinaries": ["sqlite3"],
   "overrides": [
     {
       "files": ["components/ui/**", "lib/api/types.generated.ts"],

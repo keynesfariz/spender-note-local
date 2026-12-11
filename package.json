@@ -13,7 +13,8 @@
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
     "generate:types": "go run ./cmd/gen-ts-types",
-    "check:types": "go run ./cmd/gen-ts-types --check"
+    "check:types": "go run ./cmd/gen-ts-types --check",
+    "db:backup": "DB=\"${DATABASE_PATH:-data/spender.db}\" && DIR=$(dirname \"$DB\") && BASE=$(basename \"$DB\") && test -f \"$DB\" && sqlite3 \"$DB\" \".backup \\\"$DIR/$(date +%Y%m%d-%H%M)-$BASE\\\"\""
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

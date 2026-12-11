@@ -9,6 +9,7 @@ Slug rule (Q18=A): `cashnote` everywhere — repo folder, npm package, Go module
 ## 1. Identity layers
 
 - [ ] Repo folder `spender-note-local` → `cashnote` (update any absolute paths in local tooling, grill sessions, and editor configs afterwards).
+- [ ] After the folder rename, run `git worktree repair` for both frozen worktrees and verify `git worktree list` shows both paths clean (their gitdir registrations carry absolute paths).
 - [x] `package.json` `name: PortSpenderNote` → `cashnote`; check `db:backup` default path (see §3).
 - [x] `go.mod` `module portspendernote` → `cashnote`; fix all Go imports; re-run `bun run generate:types` and commit regenerated TS contract types.
 - [x] `countries/country.schema.json` title `PortSpenderNote Country Configuration` → CashNote.

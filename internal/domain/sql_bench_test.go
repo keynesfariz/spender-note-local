@@ -89,10 +89,10 @@ type sqlBenchReport struct {
 
 // TestSQLBenchmarkJSON runs warm iterations of every hot read path against
 // the scaled fixture and prints one JSON line. Gated behind
-// SPENDER_SQL_BENCH_JSON=1 so a normal test run stays fast.
+// CASHNOTE_SQL_BENCH_JSON=1 so a normal test run stays fast.
 func TestSQLBenchmarkJSON(t *testing.T) {
-	if os.Getenv("SPENDER_SQL_BENCH_JSON") != "1" {
-		t.Skip("set SPENDER_SQL_BENCH_JSON=1 to run the scaled SQL benchmark")
+	if os.Getenv("CASHNOTE_SQL_BENCH_JSON") != "1" {
+		t.Skip("set CASHNOTE_SQL_BENCH_JSON=1 to run the scaled SQL benchmark")
 	}
 	gdb := scaledTestDB(t)
 	workloads := hotReadWorkloads(gdb)

@@ -228,7 +228,7 @@ func TestFetchWriteFailureLeavesEmailAndCursorRetryable(t *testing.T) {
 }
 
 func TestSyncLockPreventsOtherHandlesFromTakingOverLiveRun(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "spender.db")
+	path := filepath.Join(t.TempDir(), "cashnote.db")
 	open := func(recoverStaleRuns bool) *gorm.DB {
 		t.Helper()
 		gdb, err := db.OpenDatabase(path, recoverStaleRuns)

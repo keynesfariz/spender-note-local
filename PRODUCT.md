@@ -16,7 +16,7 @@ Automate personal spending tracking from existing bank, card, and receipt emails
 
 ## Positioning
 
-Unlike cloud expense trackers that require bank-login aggregators or forward financial emails to third-party servers, and unlike manual-entry apps that create daily logging friction, this tool pairs Gmail email ingestion with a local OpenAI-compatible GGUF LLM (defaulting to `llama.app`) and a local SQLite database (`data/spender.db`)—delivering automated extraction with strict local-only privacy.
+Unlike cloud expense trackers that require bank-login aggregators or forward financial emails to third-party servers, and unlike manual-entry apps that create daily logging friction, this tool pairs Gmail email ingestion with a local OpenAI-compatible GGUF LLM (defaulting to `llama.app`) and a local SQLite database (`data/cashnote.db`)—delivering automated extraction with strict local-only privacy.
 
 ## Operating Context
 

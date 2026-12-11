@@ -31,6 +31,7 @@ Slug rule (Q18=A): `cashnote` everywhere — repo folder, npm package, Go module
 - [ ] Default DB path `data/spender.db` → `data/cashnote.db` in `internal/db` defaults, `package.json` `db:backup`, `.env.example` comments.
 - [ ] **No automatic move, no rename instructions machinery** (Q12=C): the new default starts an empty ledger. README upgrade note (already in Appendix A) must ship in the same change: existing users set `DATABASE_PATH=data/spender.db` to keep their ledger.
 - [ ] Go test fixtures using `spender.db` filenames (`internal/domain/sql_bench_fixture_test.go` etc.) → fixture-local names; these are throwaway, not the live-path rule.
+- [x] Bench knob renamed `SPENDER_SQL_BENCH_JSON` → `CASHNOTE_SQL_BENCH_JSON`; scripts using the old name must update.
 - [ ] Verify with a fresh DB boot + `bun run db:backup` that backup naming follows the new default.
 
 ## 4. Redesign (Q6=A evolve Warm Bankbook, Q13=A sequence)

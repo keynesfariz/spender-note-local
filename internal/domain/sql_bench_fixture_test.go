@@ -43,7 +43,7 @@ func scaledTestDB(t testing.TB) *gorm.DB {
 			return
 		}
 		scaledDir = dir
-		gdb, err := db.OpenDatabase(filepath.Join(dir, "spender.db"), false)
+		gdb, err := db.OpenDatabase(filepath.Join(dir, "cashnote.db"), false)
 		if err != nil {
 			scaledErr = err
 			return

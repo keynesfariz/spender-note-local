@@ -132,7 +132,7 @@ func TestOpenDatabase_FreshSchemaDefaultsAndIndexes(t *testing.T) {
 }
 
 func TestOpenDatabase_RejectsUnsupportedMigrationVersion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "spender.db")
+	path := filepath.Join(t.TempDir(), "cashnote.db")
 	gdb, err := OpenDatabase(path, false)
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestOpenDatabase_RejectsUnsupportedMigrationVersion(t *testing.T) {
 }
 
 func TestOpenDatabase_RejectsLegacyStampWithoutDirtying(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "spender.db")
+	path := filepath.Join(t.TempDir(), "cashnote.db")
 	gdb, err := OpenDatabase(path, false)
 	if err != nil {
 		t.Fatal(err)
@@ -434,4 +434,36 @@ func TestSQLiteMigrateDriver_RollsBackAndRestoresForeignKeysOnFailure(t *testing
 		t.Fatalf("expected FK failure to roll back inserted tag, got count=%d err=%v", tagCount, err)
 	}
 	assertForeignKeysOn("after FK violation")
+}
+
+func TestResolveDatabasePath(t *testing.T) {
+	cases := []struct {
+		env     string
+		want    string
+		fromEnv bool
+	}{
+		{"", "data/cashnote.db", false},
+		{"   ", "data/cashnote.db", false},
+		{"data/custom.db", "data/custom.db", true},
+		{"  data/custom.db  ", "data/custom.db", true},
+	}
+	for _, tc := range cases {
+		got, fromEnv := resolveDatabasePath(tc.env)
+		if got != tc.want || fromEnv != tc.fromEnv {
+			t.Errorf("resolveDatabasePath(%q) = %q, %v; want %q, %v", tc.env, got, fromEnv, tc.want, tc.fromEnv)
+		}
+	}
+}
+
+func TestLegacyDatabaseWarning(t *testing.T) {
+	if got := legacyDatabaseWarning("data/cashnote.db", false, false); got != "" {
+		t.Errorf("no legacy file: expected no warning, got %q", got)
+	}
+	if got := legacyDatabaseWarning("data/spender.db", true, true); got != "" {
+		t.Errorf("env override set: expected no warning, got %q", got)
+	}
+	got := legacyDatabaseWarning("data/cashnote.db", false, true)
+	if !strings.Contains(got, "data/cashnote.db") || !strings.Contains(got, "data/spender.db") || !strings.Contains(got, "DATABASE_PATH=data/spender.db") {
+		t.Errorf("legacy present: warning must name both files and the escape hatch, got %q", got)
+	}
 }

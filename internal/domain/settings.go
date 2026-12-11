@@ -53,6 +53,10 @@ type GmailStatusView struct {
 	ExpiresAtUtc    *string `json:"expires_at_utc"`
 	Scope           *string `json:"scope"`
 	OAuthConfigured bool    `json:"oauthConfigured"`
+	// LegacyDatabaseWarning is non-empty when the opened default
+	// database is still empty while a pre-rename spender.db sits
+	// beside it; see internal/db.LegacyDatabaseWarning.
+	LegacyDatabaseWarning string `json:"legacy_database_warning,omitempty"`
 }
 
 func IsCurrencyLocked(gdb *gorm.DB) bool {
@@ -494,10 +498,11 @@ func GetGmailStatus(gdb *gorm.DB) (*GmailStatusView, error) {
 	configured := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")) != "" &&
 		strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")) != ""
 	return &GmailStatusView{
-		Status:          status,
-		EmailAddress:    emailAddr,
-		ExpiresAtUtc:    expiresAt,
-		Scope:           scope,
-		OAuthConfigured: configured,
+		Status:                status,
+		EmailAddress:          emailAddr,
+		ExpiresAtUtc:          expiresAt,
+		Scope:                 scope,
+		OAuthConfigured:       configured,
+		LegacyDatabaseWarning: db.LegacyDatabaseWarning(gdb),
 	}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -37,12 +38,53 @@ func resolveDatabasePath(envValue string) (string, bool) {
 	return path, true
 }
 
-func legacyDatabaseWarning(path string, fromEnv bool, legacyExists bool) string {
-	if fromEnv || !legacyExists {
+func legacyDatabaseWarning(path string, targetPreExisted bool, legacyExists bool) string {
+	if !legacyExists || filepath.Clean(path) == filepath.Clean(legacyDatabasePath(path)) {
 		return ""
 	}
 	legacyPath := legacyDatabasePath(path)
-	return fmt.Sprintf("cashnote: opened new database at %s; an older database exists at %s and has not been touched. To keep your existing ledger, set DATABASE_PATH=%s in .env.local and restart.", path, legacyPath, legacyPath)
+	if !targetPreExisted {
+		return fmt.Sprintf("cashnote: opened new database at %s; an older database exists at %s and has not been touched. To keep your existing ledger, set DATABASE_PATH=%s in .env.local and restart.", path, legacyPath, legacyPath)
+	}
+	return fmt.Sprintf("cashnote: using database at %s; an older database exists at %s and has not been touched. If that older ledger is the one you want, set DATABASE_PATH=%s in .env.local and restart; otherwise ignore this message.", path, legacyPath, legacyPath)
+}
+
+func shouldWarnLegacyDatabase(path string, legacyExists bool, targetPreExisted bool, txCount int64) bool {
+	if filepath.Clean(path) != filepath.Clean(defaultDatabasePath) || !legacyExists {
+		return false
+	}
+	return !targetPreExisted || txCount == 0
+}
+
+func legacyWarningFor(gdb *gorm.DB, path string, targetPreExisted bool) string {
+	info, err := os.Stat(legacyDatabasePath(path))
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	var txCount int64
+	if gdb != nil {
+		_ = gdb.Raw("SELECT COUNT(*) FROM transactions").Scan(&txCount).Error
+	}
+	if !shouldWarnLegacyDatabase(path, true, targetPreExisted, txCount) {
+		return ""
+	}
+	return legacyDatabaseWarning(path, targetPreExisted, true)
+}
+
+func warnLegacyDatabase(w io.Writer, gdb *gorm.DB, path string, targetPreExisted bool) {
+	if warning := legacyWarningFor(gdb, path, targetPreExisted); warning != "" {
+		fmt.Fprintln(w, warning)
+	}
+}
+
+// LegacyDatabaseWarning reports the same orphaned-ledger condition the
+// boot-time stderr warning uses, for surfaces that render it in-app. It
+// returns "" when the resolved path is not the default, no legacy file
+// sits beside it, or the opened ledger already holds transactions.
+func LegacyDatabaseWarning(gdb *gorm.DB) string {
+	path, _ := resolveDatabasePath(os.Getenv("DATABASE_PATH"))
+	_, err := os.Stat(path)
+	return legacyWarningFor(gdb, path, err == nil)
 }
 
 //go:embed migrations/*.sql
@@ -296,15 +338,13 @@ func OpenDatabase(dsn string, recoverStaleRuns bool) (*gorm.DB, error) {
 
 func openSingletonDB(recoverStaleRuns bool) (*gorm.DB, error) {
 	singletonOnce.Do(func() {
-		dbPath, fromEnv := resolveDatabasePath(os.Getenv("DATABASE_PATH"))
-		if !fromEnv {
-			legacyPath := legacyDatabasePath(dbPath)
-			_, statErr := os.Stat(legacyPath)
-			if warning := legacyDatabaseWarning(dbPath, fromEnv, statErr == nil); warning != "" {
-				fmt.Fprintln(os.Stderr, warning)
-			}
-		}
+		dbPath, _ := resolveDatabasePath(os.Getenv("DATABASE_PATH"))
+		_, statErr := os.Stat(dbPath)
+		targetPreExisted := statErr == nil
 		singletonDB, singletonErr = OpenDatabase(dbPath, recoverStaleRuns)
+		if singletonErr == nil {
+			warnLegacyDatabase(os.Stderr, singletonDB, dbPath, targetPreExisted)
+		}
 	})
 	return singletonDB, singletonErr
 }

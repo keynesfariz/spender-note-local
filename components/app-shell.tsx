@@ -176,6 +176,19 @@ function GmailExpiredBanner({ isExpired }: { isExpired: boolean }) {
   )
 }
 
+function LegacyDatabaseBanner({ warning }: { warning?: string }) {
+  if (!warning) {
+    return null
+  }
+  return (
+    <div className="mx-auto max-w-6xl space-y-4 px-4 pt-4 sm:px-6">
+      <Alert>
+        <AlertDescription>{warning}</AlertDescription>
+      </Alert>
+    </div>
+  )
+}
+
 function useTriggerSyncMutation() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -239,6 +252,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <GmailExpiredBanner isExpired={gmailQuery.data?.status === "expired"} />
+      <LegacyDatabaseBanner
+        warning={gmailQuery.data?.legacy_database_warning}
+      />
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
       <SyncToast />

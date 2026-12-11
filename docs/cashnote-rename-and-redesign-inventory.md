@@ -42,7 +42,7 @@ Tokens, type scale, pill geometry, and account tinting stay. Work in this order:
 - [x] Phase 1 — Transactions `/transactions`: dense ledger scan, merge/combine flows, Magic enrichment draft states.
 - [x] Phase 2 — Accounts `/accounts`: provisional confirm/merge, reconciliation anchors, billing-cycle views.
 - [x] Phase 3 — Episodic surfaces on the same tokens: `/import`, `/categories`, `/settings`, `/assistant`.
-- [x] Light/dark parity check per surface (existing DESIGN.md rule); fallow audit clean per phase.
+- [ ] Light/dark parity check per surface (existing DESIGN.md rule) — pending browser sign-off in §9; fallow audit clean per phase.
 
 ## 5. README visuals (Q14=A)
 

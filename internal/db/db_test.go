@@ -460,10 +460,73 @@ func TestLegacyDatabaseWarning(t *testing.T) {
 		t.Errorf("no legacy file: expected no warning, got %q", got)
 	}
 	if got := legacyDatabaseWarning("data/spender.db", true, true); got != "" {
-		t.Errorf("env override set: expected no warning, got %q", got)
+		t.Errorf("legacy path itself opened: expected no warning, got %q", got)
 	}
 	got := legacyDatabaseWarning("data/cashnote.db", false, true)
+	if !strings.Contains(got, "opened new database") || !strings.Contains(got, "data/cashnote.db") || !strings.Contains(got, "data/spender.db") || !strings.Contains(got, "DATABASE_PATH=data/spender.db") {
+		t.Errorf("new target: warning must claim new and name both files and the escape hatch, got %q", got)
+	}
+	// Established-but-still-empty target: neutral wording, no "new database" claim.
+	got = legacyDatabaseWarning("data/cashnote.db", true, true)
+	if !strings.Contains(got, "using database at data/cashnote.db") || strings.Contains(got, "opened new database") {
+		t.Errorf("established target: expected neutral wording, got %q", got)
+	}
+}
+
+func TestShouldWarnLegacyDatabase(t *testing.T) {
+	cases := []struct {
+		name           string
+		path           string
+		legacyExists   bool
+		targetPreExist bool
+		txCount        int64
+		want           bool
+	}{
+		{"default, legacy, new target", "data/cashnote.db", true, false, 0, true},
+		{"default, legacy, established empty", "data/cashnote.db", true, true, 0, true},
+		{"default, legacy, established with data", "data/cashnote.db", true, true, 5, false},
+		{"default, no legacy", "data/cashnote.db", false, false, 0, false},
+		{"legacy path itself", "data/spender.db", true, true, 3, false},
+		{"custom path", "data/custom.db", true, false, 0, false},
+		{"explicit default spelling", "./data/cashnote.db", true, false, 0, true},
+	}
+	for _, tc := range cases {
+		if got := shouldWarnLegacyDatabase(tc.path, tc.legacyExists, tc.targetPreExist, tc.txCount); got != tc.want {
+			t.Errorf("%s: shouldWarnLegacyDatabase = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestWarnLegacyDatabase_RealTempFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.MkdirAll("data", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := []byte("sentinel-legacy-bytes")
+	if err := os.WriteFile("data/spender.db", sentinel, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gdb, err := OpenDatabase("data/cashnote.db", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		sqlDB, _ := gdb.DB()
+		_ = sqlDB.Close()
+	}()
+
+	var buf strings.Builder
+	warnLegacyDatabase(&buf, gdb, "data/cashnote.db", false)
+	got := buf.String()
 	if !strings.Contains(got, "data/cashnote.db") || !strings.Contains(got, "data/spender.db") || !strings.Contains(got, "DATABASE_PATH=data/spender.db") {
-		t.Errorf("legacy present: warning must name both files and the escape hatch, got %q", got)
+		t.Errorf("expected warning naming both files and escape hatch, got %q", got)
+	}
+	after, err := os.ReadFile("data/spender.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(sentinel) {
+		t.Errorf("legacy file must be untouched, got %q", after)
 	}
 }

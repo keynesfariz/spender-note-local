@@ -159,6 +159,7 @@ export interface GmailStatusView {
   expires_at_utc: string | null
   scope: string | null
   oauthConfigured: boolean
+  legacy_database_warning?: string
 }
 
 export interface SpendingGroupRow {

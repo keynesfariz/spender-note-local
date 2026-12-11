@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 type oauthTestTransport func(*http.Request) (*http.Response, error)

@@ -14,8 +14,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/llm"
+	"cashnote/internal/db"
+	"cashnote/internal/llm"
 )
 
 func seedSenderWithCursor(t *testing.T, gdb *gorm.DB, id, email string, cursorMs int64, roleHint string) db.Sender {

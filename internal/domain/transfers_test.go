@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestTransferRetryAndAtomicBatch(t *testing.T) {

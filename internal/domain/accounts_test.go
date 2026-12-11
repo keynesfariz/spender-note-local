@@ -8,7 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func intPtr(v int) *int       { return &v }

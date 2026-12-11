@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"portspendernote/internal/domain"
-	"portspendernote/internal/httpx"
+	"cashnote/internal/domain"
+	"cashnote/internal/httpx"
 )
 
 func POST(w http.ResponseWriter, r *http.Request) {

@@ -10,7 +10,7 @@ import (
 	"github.com/glebarez/go-sqlite"
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 const paymentMethodSubquery = `(

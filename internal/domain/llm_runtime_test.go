@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/llm"
+	"cashnote/internal/db"
+	"cashnote/internal/llm"
 )
 
 type fakeLLMAdapter struct {

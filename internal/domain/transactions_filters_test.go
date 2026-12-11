@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func int64Ptr(value int64) *int64 {

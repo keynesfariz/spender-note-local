@@ -8,8 +8,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/llm"
+	"cashnote/internal/db"
+	"cashnote/internal/llm"
 )
 
 // LLMAdapter is the seam between domain workflows and the LLM transport.

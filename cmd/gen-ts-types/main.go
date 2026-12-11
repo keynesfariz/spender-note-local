@@ -9,9 +9,9 @@ import (
 	"reflect"
 	"strings"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/domain"
-	"portspendernote/internal/syncrunner"
+	"cashnote/internal/db"
+	"cashnote/internal/domain"
+	"cashnote/internal/syncrunner"
 )
 
 type structSpec struct {

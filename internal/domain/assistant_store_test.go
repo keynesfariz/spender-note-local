@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestAssistantStoreCreateAppendListAndDelete(t *testing.T) {

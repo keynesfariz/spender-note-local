@@ -11,7 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 const (

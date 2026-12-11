@@ -1,6 +1,6 @@
 # Country Configuration Files
 
-Every supported country in PortSpenderNote is defined by a single JSON file in this directory (for example, `ID.json` for Indonesia).
+Every supported country in CashNote is defined by a single JSON file in this directory (for example, `ID.json` for Indonesia).
 
 These files are auto-discovered on startup and act as the sole source of truth for:
 

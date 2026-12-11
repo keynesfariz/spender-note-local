@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func findGroup(t *testing.T, rows []SpendingGroupRow, key string) SpendingGroupRow {

@@ -12,7 +12,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestUpdateTransaction_RespectsExplicitCurrencyConversion(t *testing.T) {

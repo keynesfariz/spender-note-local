@@ -3,9 +3,9 @@ package route
 import (
 	"net/http"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/httpx"
-	"portspendernote/internal/syncrunner"
+	"cashnote/internal/db"
+	"cashnote/internal/httpx"
+	"cashnote/internal/syncrunner"
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {

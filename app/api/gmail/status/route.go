@@ -3,9 +3,9 @@ package route
 import (
 	"net/http"
 
-	"portspendernote/internal/domain"
-	"portspendernote/internal/gmail"
-	"portspendernote/internal/httpx"
+	"cashnote/internal/domain"
+	"cashnote/internal/gmail"
+	"cashnote/internal/httpx"
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {

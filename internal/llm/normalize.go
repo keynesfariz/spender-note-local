@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"portspendernote/internal/money"
+	"cashnote/internal/money"
 )
 
 type RuntimeError struct {

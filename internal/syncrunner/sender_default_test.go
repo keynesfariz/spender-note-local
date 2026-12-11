@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestRunExtractionWorker_IgnoresMissingSenderDefaultAccount(t *testing.T) {

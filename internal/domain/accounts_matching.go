@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/llm"
+	"cashnote/internal/db"
+	"cashnote/internal/llm"
 )
 
 func listExtractionAccountContexts(gdb *gorm.DB) []llm.AccountContext {

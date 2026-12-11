@@ -8,7 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/llm"
+	"cashnote/internal/llm"
 )
 
 type EnrichTransactionsInput struct {

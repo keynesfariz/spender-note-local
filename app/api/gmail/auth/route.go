@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"strings"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/gmail"
+	"cashnote/internal/db"
+	"cashnote/internal/gmail"
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {

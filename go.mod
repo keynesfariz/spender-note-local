@@ -1,4 +1,4 @@
-module portspendernote
+module cashnote
 
 go 1.27.5
 

@@ -11,7 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/domain"
+	"cashnote/internal/domain"
 )
 
 func TestWriteDomainError(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/domain"
+	"cashnote/internal/db"
+	"cashnote/internal/domain"
 )
 
 // WithDB acquires the SQLite handle bound to the request context, writing a

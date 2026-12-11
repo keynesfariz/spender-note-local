@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestExecuteQueryTransactionsReturnsExactCurrencyTotals(t *testing.T) {

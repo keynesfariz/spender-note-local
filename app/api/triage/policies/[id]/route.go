@@ -3,8 +3,8 @@ package route
 import (
 	"net/http"
 
-	"portspendernote/internal/domain"
-	"portspendernote/internal/httpx"
+	"cashnote/internal/domain"
+	"cashnote/internal/httpx"
 )
 
 func PATCH(w http.ResponseWriter, r *http.Request) {

@@ -13,7 +13,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/money"
+	"cashnote/internal/money"
 )
 
 type AssistantToolArtifact struct {

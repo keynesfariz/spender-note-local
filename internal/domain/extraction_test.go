@@ -5,7 +5,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func openDomainTestDB(t *testing.T) *gorm.DB {

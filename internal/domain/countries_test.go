@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestDefaultCountryRegistry_ShipsIndonesiaOnly(t *testing.T) {

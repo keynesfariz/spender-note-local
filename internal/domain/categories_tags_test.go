@@ -3,7 +3,7 @@ package domain
 import (
 	"testing"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestCategories_ProtectsSystemOtherCategory(t *testing.T) {

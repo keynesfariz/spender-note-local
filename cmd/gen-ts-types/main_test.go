@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"portspendernote/internal/llm"
+	"cashnote/internal/llm"
 )
 
 func TestWriteStructFields_RespectsJsonTagsAndOmitsIgnoredFields(t *testing.T) {

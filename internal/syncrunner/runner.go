@@ -11,10 +11,10 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/domain"
-	"portspendernote/internal/gmail"
-	"portspendernote/internal/llm"
+	"cashnote/internal/db"
+	"cashnote/internal/domain"
+	"cashnote/internal/gmail"
+	"cashnote/internal/llm"
 )
 
 type SyncStatusView struct {

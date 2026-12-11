@@ -10,8 +10,8 @@ import (
 	"github.com/glebarez/go-sqlite"
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/llm"
+	"cashnote/internal/db"
+	"cashnote/internal/llm"
 )
 
 // SQLite's built-in lower() folds ASCII only. Use the domain's sender

@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestGetAppSettings_LiveModelsAndOfflineFallback(t *testing.T) {

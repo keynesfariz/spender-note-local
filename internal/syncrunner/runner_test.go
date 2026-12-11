@@ -14,10 +14,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/domain"
-	"portspendernote/internal/gmail"
-	"portspendernote/internal/llm"
+	"cashnote/internal/db"
+	"cashnote/internal/domain"
+	"cashnote/internal/gmail"
+	"cashnote/internal/llm"
 )
 
 func openTestDB(t *testing.T) *gorm.DB {

@@ -3,9 +3,9 @@ package route
 import (
 	"net/http"
 
-	"portspendernote/internal/domain"
-	"portspendernote/internal/httpx"
-	"portspendernote/internal/llm"
+	"cashnote/internal/domain"
+	"cashnote/internal/httpx"
+	"cashnote/internal/llm"
 )
 
 func POST(w http.ResponseWriter, r *http.Request) {

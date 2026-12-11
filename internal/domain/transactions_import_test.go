@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestImportManualTransactions_HappyPathAndMatching(t *testing.T) {

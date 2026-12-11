@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"portspendernote/internal/domain"
+	"cashnote/internal/domain"
 )
 
 const (

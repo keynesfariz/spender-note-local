@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://portspendernote.local/schemas/country.schema.json",
-  "title": "PortSpenderNote Country Configuration",
+  "$id": "https://cashnote.local/schemas/country.schema.json",
+  "title": "CashNote Country Configuration",
   "description": "Single declarative configuration file defining locale metadata, LLM extraction rules, and local billing-statement filter phrases for one country.",
   "type": "object",
   "additionalProperties": false,

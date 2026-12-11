@@ -8,7 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func TestTransactionInspector_DefersContentAndChecksCurrentMembership(t *testing.T) {

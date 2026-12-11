@@ -6,7 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
+	"cashnote/internal/db"
 )
 
 func buildSenderTriagePolicyView(tx *gorm.DB, pol db.SenderTriagePolicy) (SenderTriagePolicyView, error) {

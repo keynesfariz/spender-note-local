@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/domain"
-	"portspendernote/internal/httpx"
-	"portspendernote/internal/llm"
-	"portspendernote/internal/syncrunner"
+	"cashnote/internal/db"
+	"cashnote/internal/domain"
+	"cashnote/internal/httpx"
+	"cashnote/internal/llm"
+	"cashnote/internal/syncrunner"
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {

@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"portspendernote/internal/domain"
-	"portspendernote/internal/httpx"
+	"cashnote/internal/domain"
+	"cashnote/internal/httpx"
 )
 
 func GET(w http.ResponseWriter, r *http.Request) {

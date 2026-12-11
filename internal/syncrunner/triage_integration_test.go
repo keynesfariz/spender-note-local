@@ -14,9 +14,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"portspendernote/internal/db"
-	"portspendernote/internal/domain"
-	"portspendernote/internal/llm"
+	"cashnote/internal/db"
+	"cashnote/internal/domain"
+	"cashnote/internal/llm"
 )
 
 func openIntegrationDB(t *testing.T, name string) *gorm.DB {

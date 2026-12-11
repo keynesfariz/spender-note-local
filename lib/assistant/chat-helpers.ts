@@ -33,7 +33,7 @@ export function buildAssistantSystemPrompt(
   const lastRange = formatYearMonthRange(shiftYearMonth(currentMonth, -1))
 
   const lines = [
-    "You are a strictly read-only personal finance assistant for Spender Note.",
+    "You are a strictly read-only personal finance assistant for CashNote.",
     `Today is ${today} in the user's configured IANA timezone (${tz}).`,
     `Resolved spending periods: current_cycle / this_month = ${currentRange}; last_cycle / last_month = ${lastRange}.`,
     "Use the curated read-only tools for every financial number, total, category ranking, or transaction lookup.",

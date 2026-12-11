@@ -7,12 +7,13 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query"
-import { MoonIcon, SunIcon, WalletIcon } from "lucide-react"
+import { MoonIcon, SunIcon } from "lucide-react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { ReactNode } from "react"
 
+import { BrandMark } from "@/components/brand-mark"
 import { IconTooltip } from "@/components/icon-tooltip"
 import { SyncToast } from "@/components/sync/sync-toast"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -121,9 +122,9 @@ function AppHeaderNav({
         aria-current={pathname === "/" ? "page" : undefined}
       >
         <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
-          <WalletIcon className="size-4" />
+          <BrandMark className="size-4" />
         </span>
-        Spender
+        CashNote
       </Link>
       <nav
         aria-label="Primary"

@@ -60,7 +60,7 @@ function GmailConnectionAction({
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect Gmail account?</AlertDialogTitle>
             <AlertDialogDescription>
-              Spender will stop syncing alerts and receipts from{" "}
+              CashNote will stop syncing alerts and receipts from{" "}
               {gmail.email_address ?? "your Gmail account"} until you reconnect.
             </AlertDialogDescription>
           </AlertDialogHeader>

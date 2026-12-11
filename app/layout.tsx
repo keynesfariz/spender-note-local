@@ -15,9 +15,9 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-sans" })
 const fontMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" })
 
 export const metadata: Metadata = {
-  title: "Spender — Monthly Spending",
+  title: "CashNote — Monthly Spending",
   description:
-    "Personal spending tracker powered by Next.js 16.5 Go routes and local GGUF LLM.",
+    "A local-first ledger that turns Gmail receipts into reconciled spending, with a local LLM doing the typing.",
 }
 
 export default function RootLayout({

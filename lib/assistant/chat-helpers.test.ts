@@ -29,6 +29,7 @@ describe("assistant chat helpers", () => {
       accounts: ["Checking", "Savings"],
     })
     assert.match(prompt, /Asia\/Jakarta/)
+    assert.match(prompt, /CashNote/)
     assert.match(prompt, /read-only/)
     assert.match(prompt, /exclude transfers/)
     assert.match(prompt, /2026-01-02/)

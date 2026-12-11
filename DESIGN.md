@@ -1,5 +1,5 @@
 ---
-name: Spender (Working Title)
+name: CashNote
 description: Warm, approachable local-first personal bookkeeping with soft pill controls, warm stone neutrals, and pastel account coding.
 colors:
   ocean-slate: "oklch(0.52 0.105 223.128)"
@@ -114,7 +114,7 @@ components:
     padding: "0.125rem 0.5rem"
 ---
 
-# Design System: Spender (Working Title)
+# Design System: CashNote
 
 ## Overview
 
@@ -193,7 +193,7 @@ Surfaces are **flat and hairline-ringed** rather than lifted with drop shadows. 
 
 - **Pill Controls:** All interactive controls—buttons, text inputs, and badges—use full pill corners (`26px` / `1.625rem`, `rounded-4xl` derived from `calc(var(--radius) * 2.6)`).
 - **Generous Cards:** Cards and containers use softly rounded `18px` (`1.125rem`, `rounded-2xl`) corners.
-- **Brand Mark:** The header wallet emblem uses a `10px` (`0.625rem`, `rounded-lg`) rounded square to contrast gently with the surrounding pill navigation.
+- **Brand Mark:** The header envelope/page monogram (`components/brand-mark.tsx`, decorative `aria-hidden` strokes in Ocean Slate Foreground) sits in a `10px` (`0.625rem`, `rounded-lg`) Ocean Slate rounded square to contrast gently with the surrounding pill navigation; the adjacent CashNote wordmark names the link.
 
 ## Components
 

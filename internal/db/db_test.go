@@ -48,6 +48,9 @@ func TestOpenDatabase_FreshSchemaDefaultsAndIndexes(t *testing.T) {
 		"idx_transactions_currency_occurred",
 		"idx_transactions_category_occurred",
 		"idx_raw_emails_sender_date",
+		"idx_raw_emails_status_date",
+		"idx_sync_runs_single_running",
+		"idx_transaction_sources_tx",
 		"idx_transaction_tags_tag",
 		"idx_email_extractions_triage_state_occurred",
 		"idx_email_extractions_triage_signature_state",
@@ -55,6 +58,9 @@ func TestOpenDatabase_FreshSchemaDefaultsAndIndexes(t *testing.T) {
 		"idx_transactions_account_movements",
 		"idx_transactions_destination_movements",
 		"idx_transactions_category_page",
+		"idx_account_reconciliations_acct_time",
+		"idx_assistant_threads_updated",
+		"idx_assistant_messages_thread_created",
 		"idx_categories_name",
 	} {
 		var found string
@@ -64,6 +70,14 @@ func TestOpenDatabase_FreshSchemaDefaultsAndIndexes(t *testing.T) {
 		if found != idxName {
 			t.Fatalf("expected index %s to exist", idxName)
 		}
+	}
+
+	var idxCount int
+	if err := gdb.Raw(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'`).Scan(&idxCount).Error; err != nil {
+		t.Fatalf("count baseline indexes: %v", err)
+	}
+	if idxCount != 18 {
+		t.Fatalf("expected exactly 18 baseline indexes, got %d", idxCount)
 	}
 
 	var cats []Category
@@ -138,6 +152,40 @@ func TestOpenDatabase_RejectsUnsupportedMigrationVersion(t *testing.T) {
 	var version int
 	if err := gdb.Raw("SELECT version FROM schema_migrations").Scan(&version).Error; err != nil || version != 8 {
 		t.Fatalf("unsupported migration version changed: version=%d err=%v", version, err)
+	}
+}
+
+func TestOpenDatabase_RejectsLegacyStampWithoutDirtying(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spender.db")
+	gdb, err := OpenDatabase(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := gdb.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	// Stage a final-schema database carrying a pre-squash v4 stamp, as a
+	// restored rollback copy would. The guard must refuse cleanly and
+	// leave the stamp untouched instead of misapplying baseline
+	// migrations and wedging it dirty.
+	if err := gdb.Exec("UPDATE schema_migrations SET version = 4").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := OpenDatabase(path, false); err == nil || !strings.Contains(err.Error(), "predates the squashed baseline") {
+		t.Fatalf("expected a legacy-stamp refusal, got %v", err)
+	}
+	var mig struct {
+		Version int  `gorm:"column:version"`
+		Dirty   bool `gorm:"column:dirty"`
+	}
+	if err := gdb.Raw(`SELECT version, dirty FROM schema_migrations`).Scan(&mig).Error; err != nil {
+		t.Fatalf("read schema_migrations after refusal: %v", err)
+	}
+	if mig.Version != 4 || mig.Dirty {
+		t.Fatalf("legacy stamp changed after refusal: version=%d dirty=%v", mig.Version, mig.Dirty)
 	}
 }
 

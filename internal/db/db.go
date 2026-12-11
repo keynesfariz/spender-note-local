@@ -99,6 +99,49 @@ func tableExists(sqlDB *sql.DB, tableName string) (bool, error) {
 	return true, nil
 }
 
+func indexExists(sqlDB *sql.DB, indexName string) (bool, error) {
+	var name string
+	err := sqlDB.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, indexName).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check index %s: %w", indexName, err)
+	}
+	return true, nil
+}
+
+// squashedBaselineFinalVersion is the last version of the feature-split
+// baseline set that replaced the pre-squash 000001-000004 history. Stamps
+// 1-4 under the old numbering collide with baseline versions 1-5, so a
+// database still carrying a legacy stamp must be refused before m.Up()
+// can misapply baseline steps and wedge the stamp dirty.
+const squashedBaselineFinalVersion = 5
+
+// legacyStamped reports whether a version 1-4 stamp predates the squash.
+// A genuinely interrupted fresh install can also sit at versions 1-4, so
+// the stamp alone is not enough: each legacy version carries a schema
+// marker the baseline never creates (v1: transactions.merchant column;
+// v2-v3: idx_transactions_occurred, dropped by old 000004; v4: a
+// 000005-only index such as idx_categories_name that only a completed
+// old chain produces).
+func legacyStamped(sqlDB *sql.DB, version int) (bool, error) {
+	switch version {
+	case 1:
+		var merchantCols int
+		if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('transactions') WHERE name = 'merchant'`).Scan(&merchantCols); err != nil {
+			return false, fmt.Errorf("check legacy v1 marker: %w", err)
+		}
+		return merchantCols > 0, nil
+	case 2, 3:
+		return indexExists(sqlDB, "idx_transactions_occurred")
+	case 4:
+		return indexExists(sqlDB, "idx_categories_name")
+	default:
+		return false, nil
+	}
+}
+
 func runMigrations(sqlDB *sql.DB) error {
 	srcDriver, err := iofs.New(migrationsFS, "migrations")
 	if err != nil {
@@ -130,9 +173,15 @@ func runMigrations(sqlDB *sql.DB) error {
 		}
 	}
 
+	if legacy, err := legacyStamped(sqlDB, version); err != nil {
+		return err
+	} else if legacy {
+		return fmt.Errorf("database schema version %d predates the squashed baseline; prove schema equivalence and re-stamp to version %d, or restore a backup paired with reverting the baseline commits", version, squashedBaselineFinalVersion)
+	}
+
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		if version > 0 && errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("database schema version %d is outside the current migration history; set DATABASE_PATH to a new database file", version)
+			return fmt.Errorf("database schema version %d is outside the current migration history; restore a backup stamped within the current migration history (for a version-%d stamp from the baseline squash, restore the pre-squash copy together with reverting the baseline commits) instead of pointing DATABASE_PATH at a new file", version, squashedBaselineFinalVersion)
 		}
 		return fmt.Errorf("apply migrations: %w", err)
 	}

@@ -109,7 +109,7 @@ sequenceDiagram
 ### Sources & Research
 
 - Settled architecture and cleanup decisions from the design interview.
-- Original feature plan and product requirements (R1–R10).
+- `docs/plans/2026-12-08-1433-feat-local-llm-financial-assistant-plan.md` — Original feature plan and product requirements (R1–R10).
 - `internal/domain/assistant_store.go` & `internal/domain/assistant_tools.go` — Existing SQLite thread/message store and four curated read-only Go tools.
 - `app/api/assistant/threads/[id]/messages/route.go` — Existing SSE route to be replaced with JSON persistence.
 - `components/assistant/assistant-view.tsx`, `components/assistant/message-bubble.tsx`, `lib/api/assistant.ts` — Frontend files with `fallow` hotspots and `fallow-ignore` suppressions.

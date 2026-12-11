@@ -117,9 +117,9 @@ sequenceDiagram
 - Settled product and architecture decisions from the design interview.
 - `CONCEPTS.md` — Canonical definitions for Net spending, Spending cycle, Transfer, and Tag.
 - `internal/llm/client.go` & `internal/domain/llm_runtime.go` — Existing OpenAI-compatible local LLM client and settings loader.
-- `internal/db/db.go` & `internal/db/migrations/000002_remove_transaction_merchant.up.sql` — SQLite WAL setup, `withMigrationLock`, and latest migration number.
+- `internal/db/db.go` & `internal/db/migrations/` — SQLite WAL setup, `withMigrationLock`, and latest migration number (000005 after the baseline squash).
 - `components/transactions/transactions-view-hooks.ts` & `lib/transaction-ledger.ts` — Existing `nuqs` URL filter state and API query builder.
-- Run Go tests on `./internal/...` and `./cmd/...` rather than root `./...`.
+- `docs/solutions/workflow-issues/nextjs-goroutes-bracket-dirs-break-go-test-and-vet.md` — Run Go tests on `./internal/...` and `./cmd/...` rather than root `./...`.
 
 ---
 

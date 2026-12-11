@@ -68,3 +68,14 @@ Run each and confirm zero hits outside the exclusions in §7:
 - [ ] `bun run typecheck`, `bun test`, Go tests/vet for touched packages, `bun run lint` (includes fallow audit) all pass.
 - [ ] Boot against a fresh `cashnote.db` and against `DATABASE_PATH=data/spender.db` (legacy file) — both reach the dashboard.
 - [ ] Name-availability check for CashNote (domain/npm/GitHub) — outstanding open thread from the design doc; resolve before making the rename public.
+
+## 9. Redesign hierarchy targets and manual QA checklist
+
+Targets (U5/U6): Dashboard — 1st net-spending amount, 2nd expense/income/card-payment totals, 3rd breakdowns and charts. Transactions — 1st amount with merchant/note, 2nd date and account, 3rd badges/tags. Accounts — 1st live balance, 2nd account name/type, 3rd provisional and reconciliation actions. Episodic surfaces inherit the phase-1 contracts.
+
+Manual QA per surface (recorded; visual sign-off pending — no browser harness in the execution environment, verify in a real browser before release): populated, empty, loading-skeleton, query-error, dialog/drawer states × light/dark same-screen compare; narrow viewport below the 48rem transaction-tabs breakpoint and small-screen header; keyboard focus-visible rings and current-page nav treatment.
+
+- [ ] Dashboard QA rows signed off
+- [ ] Transactions QA rows signed off
+- [ ] Accounts QA rows signed off
+- [ ] Import/categories/settings/assistant QA rows signed off

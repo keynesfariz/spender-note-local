@@ -146,7 +146,7 @@ export const TransactionRow = memo(function TransactionRow({
           variant="ghost"
           aria-label={`Inspect ${kindLabel.toLowerCase()} ${title} (${formattedAmount})${editedSuffix}`}
           onClick={() => onSelectTransaction(tx.id)}
-          className="grid h-auto min-w-0 flex-1 grid-cols-1 items-center gap-x-4 gap-y-2 px-2 text-left font-normal whitespace-normal hover:bg-transparent sm:grid-cols-[minmax(0,1fr)_auto] dark:hover:bg-transparent"
+          className="grid h-auto min-w-0 flex-1 grid-cols-1 items-center gap-x-4 gap-y-1 px-2 text-left font-normal whitespace-normal hover:bg-transparent sm:grid-cols-[minmax(0,1fr)_auto] dark:hover:bg-transparent"
         >
           <span className="min-w-0 space-y-1">
             <span className="flex items-center gap-2">

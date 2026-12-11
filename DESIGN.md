@@ -58,7 +58,7 @@ rounded:
   4xl: "1.625rem"
 spacing:
   card-sm: "1rem"
-  card: "1.5rem"
+  card: "1.25rem"
   page-x: "1.5rem"
   page-y: "2rem"
 components:
@@ -179,7 +179,7 @@ A warm stone neutral foundation anchored by a calm Ocean Slate primary accent an
 
 - **Shell & Container:** Centered single-column workspace capped at `1152px` (`max-w-6xl`), with `16px` (`px-4`) horizontal padding on narrow screens and `24px` (`sm:px-6`) on desktop. Main content sits inside `32px` (`py-8`) vertical padding.
 - **Sticky Header:** `64px` (`sm:h-16`) tall on desktop, pinned to the top (`sticky top-0 z-30`) with a translucent card surface (`bg-card/95 backdrop-blur`) and a hairline bottom border.
-- **Card Rhythm:** Standard cards use `24px` (`1.5rem`) internal padding and vertical gap (`--card-spacing`), stepping down to `16px` (`1rem`) for compact (`size="sm"`) cards.
+- **Card Rhythm:** Standard cards use `20px` (`1.25rem`) internal padding and vertical gap (`--card-spacing`), stepping down to `16px` (`1rem`) for compact (`size="sm"`) cards.
 - **Responsive Adaptation:** Desktop-first (`sm` at `640px` transitions the header from a 2-row grid with horizontally scrollable nav to a single horizontal bar).
 
 ## Elevation & Depth
@@ -213,7 +213,7 @@ Soft, approachable controls built on `@base-ui/react` and shadcn/ui (`base-maia`
 - **Corner Style:** Generous `18px` (`1.125rem`) radius.
 - **Background:** Paper White (`bg-card`) by default; Paper Stone Surface (`bg-summary`) with transparent ring for the monthly net-spending summary card.
 - **Shadow Strategy:** Flat, framed by a `1px` hairline ring (`ring-1 ring-foreground/10`).
-- **Internal Padding:** `24px` (`1.5rem`) default, `16px` (`1rem`) compact.
+- **Internal Padding:** `20px` (`1.25rem`) default, `16px` (`1rem`) compact.
 
 ### Inputs / Fields
 - **Style:** Pill-shaped (`26px` radius), `36px` (`h-9`) height, hairline `--input` border over a subtle `30%` tinted background (`bg-input/30`), `12px` horizontal padding.

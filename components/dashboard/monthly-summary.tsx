@@ -23,9 +23,9 @@ export function MonthlySummary({
 
   return (
     <Card className="monthly-summary ring-foreground/15">
-      <CardContent className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+      <CardContent className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
         <div className="min-w-0 space-y-2">
-          <p className="text-sm text-foreground">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Net spending · {monthLabel}
             {filterSuffix}
           </p>
@@ -60,7 +60,7 @@ export function MonthlySummary({
               />
               Expenses
             </dt>
-            <dd className="mt-0.5 text-base font-medium tabular-nums">
+            <dd className="mt-0.5 text-lg font-semibold tabular-nums">
               {formatMinorCurrency(summary.totalSpentMinor, currency)}
             </dd>
           </div>
@@ -72,7 +72,7 @@ export function MonthlySummary({
               />
               Income
             </dt>
-            <dd className="mt-0.5 text-base font-medium tabular-nums">
+            <dd className="mt-0.5 text-lg font-semibold tabular-nums">
               {formatMinorCurrency(summary.incomeMinor, currency)}
             </dd>
           </div>
@@ -84,7 +84,7 @@ export function MonthlySummary({
               />
               Card payments
             </dt>
-            <dd className="mt-0.5 text-base font-medium tabular-nums">
+            <dd className="mt-0.5 text-lg font-semibold tabular-nums">
               {formatMinorCurrency(summary.cardPaymentsMinor, currency)}
             </dd>
             {summary.foreignCardPaymentCount > 0 && (

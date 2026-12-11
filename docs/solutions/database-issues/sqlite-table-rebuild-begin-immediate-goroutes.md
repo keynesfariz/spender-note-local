@@ -94,7 +94,7 @@ fkRestored = true
    - `INSERT INTO transactions_new (...) SELECT ... FROM transactions;`
    - `DROP TABLE transactions;`
    - `ALTER TABLE transactions_new RENAME TO transactions;`
-   - Recreate all 6 indexes on `transactions` (and verify any triggers or views referencing the rebuilt table).
+   - Recreate all current indexes on the rebuilt table (and verify any triggers or views referencing it).
 
 ## Why This Works
 

@@ -22,7 +22,7 @@ Every `<Select>` in the app displayed its raw underlying value (enum keys like `
 
 ## Symptoms
 - Closed `<SelectTrigger>` elements across Dashboard, Transactions, Settings, and all account/transaction dialogs showed raw values/IDs instead of option labels.
-- In dialogs initialized from a transaction (`TransactionInspectorDialog`, `ManualMergeDialog`), the Account select could also fall back to a raw account UUID while `accounts` was still loading or if a referenced account was missing.
+- In dialogs/drawers initialized from a transaction (`TransactionInspectorDrawer`, `ManualMergeDialog`), the Account select could also fall back to a raw account UUID while `accounts` was still loading or if a referenced account was missing.
 
 ## What Didn't Work
 - **Relying on `<SelectItem>` children alone (Radix UI mental model):** Unlike Radix UI Select, `@base-ui/react/select` does not read closed trigger labels from unmounted `<SelectItem>` children.

@@ -33,7 +33,7 @@ Decouple `last_sync_at_utc` from `last_internal_date_ms` in `updateSenderSyncSta
 
 1. Always update `last_sync_at_utc` to `domain.NowUtcIsoSeconds()`, even when `hasMore` is `true`.
 2. Keep `last_internal_date_ms` gated on `!hasMore` so multi-batch backfills never skip older emails.
-3. When `!hasMore` is `true`, compute `nextCursor` as the maximum of `sender.LastInternalDateMs`, the current run's `maxInternalDateMs`, and `SELECT MAX(internal_date_ms) AS max_ms FROM raw_emails WHERE sender_id = ?` so the cursor lands on the true high-water mark across all prior batches.
+3. When `!hasMore` is `true`, query `SELECT MAX(internal_date_ms) AS max_ms FROM raw_emails WHERE sender_id = ? AND from_address = ? COLLATE NOCASE AND received_at_utc >= ?` (with `AND internal_date_ms > ?` when `sender.LastInternalDateMs != nil`) so `last_internal_date_ms` advances to the true high-water mark across all persisted batches.
 
 **Before (`internal/syncrunner/runner.go` in `runFullSyncJob`):**
 ```go
@@ -93,7 +93,7 @@ func updateSenderSyncState(gdb *gorm.DB, sender db.Sender, hasMore bool) error {
 - **Regression tests:** `internal/syncrunner/runner_test.go` verifies `updateSenderSyncState` against an in-memory SQLite database (`db.OpenDatabase(":memory:", false)`) across four cases:
   - Partial batch (`hasMore == true`) sets `last_sync_at_utc` while leaving `last_internal_date_ms` unchanged/`NULL`.
   - Final batch (`hasMore == false`) with older emails advances `last_internal_date_ms` to the higher timestamp stored in `raw_emails` from an earlier batch.
-  - Final batch (`hasMore == false`) with `maxInternalDateMs == nil` still advances `last_internal_date_ms` to the stored `raw_emails` high-water mark.
+  - Final batch (`hasMore == false`) with no newly fetched emails still advances `last_internal_date_ms` to the stored `raw_emails` high-water mark.
   - Sender with zero emails leaves `last_internal_date_ms` as `NULL` while updating `last_sync_at_utc`.
 - **Cursor design rule for reverse-chronological APIs:** Never couple an observational "last synced" timestamp to a pagination-completion cursor guard, and never advance a lower-bound `after:` cursor before all pages in the current window are exhausted.
 

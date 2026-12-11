@@ -19,6 +19,7 @@
 /build
 
 # misc
+/.vscode
 .DS_Store
 *.pem
 
@@ -45,3 +46,8 @@ next-env.d.ts
 
 # Local Skills
 /.agents/skills/
+/.context/compound-engineering/ce-optimize/
+/.impeccable/
+!/.impeccable/live/config.json
+!/.impeccable/config.json
+!/.impeccable/design.json

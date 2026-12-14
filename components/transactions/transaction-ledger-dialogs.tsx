@@ -2,8 +2,11 @@
 
 import dynamic from "next/dynamic"
 
-import type { ManualMergeMode } from "@/components/transactions/manual-merge-dialog"
 import { TriageUndoToast } from "@/components/transactions/triage-undo-toast"
+import type {
+  MergeDialogSession,
+  TransactionDialogSession,
+} from "@/components/transactions/transactions-view-hooks"
 import type { TransferTarget } from "@/components/transfer/transfer-draft"
 import { useHasOpened } from "@/hooks/use-has-opened"
 import type { useTransactionReview } from "@/hooks/use-transaction-review"
@@ -31,6 +34,12 @@ const ManualMergeDialog = dynamic(() =>
   )
 )
 
+const BulkEditTransactionsDialog = dynamic(() =>
+  import("@/components/transactions/bulk-edit-transactions-dialog").then(
+    (mod) => mod.BulkEditTransactionsDialog
+  )
+)
+
 const TransactionInspectorDrawer = dynamic(() =>
   import("@/components/transactions/transaction-inspector-drawer").then(
     (mod) => mod.TransactionInspectorDrawer
@@ -53,9 +62,10 @@ type TransactionLedgerDialogsProps = {
   onAddDialogOpenChange: (open: boolean) => void
   transferTargets: TransferTarget[]
   onCloseTransfer: () => void
-  mergeMode: ManualMergeMode | null
+  mergeSession: MergeDialogSession<TransactionListItem> | null
   onCloseMerge: () => void
-  selectedTransactions: TransactionListItem[]
+  bulkEditSession: TransactionDialogSession<TransactionListItem> | null
+  onCloseBulkEdit: () => void
   onClearSelection: () => void
   review: ReturnType<typeof useTransactionReview>
   activeUndo: ActiveTriageUndo | null
@@ -68,48 +78,119 @@ type TransactionLedgerDialogsProps = {
   onClearActiveUndo: () => void
 }
 
-function TransferAndMergeDialogs({
-  accounts,
-  timezone,
-  transferTargets,
-  onCloseTransfer,
-  mergeMode,
-  onCloseMerge,
-  selectedTransactions,
-  onSuccess,
-}: {
+type TransferAndMergeDialogsProps = {
   accounts: AccountOption[]
   timezone: string | null | undefined
   transferTargets: TransferTarget[]
   onCloseTransfer: () => void
-  mergeMode: ManualMergeMode | null
+  mergeSession: MergeDialogSession<TransactionListItem> | null
   onCloseMerge: () => void
-  selectedTransactions: TransactionListItem[]
+  bulkEditSession: TransactionDialogSession<TransactionListItem> | null
+  onCloseBulkEdit: () => void
   onSuccess: () => void
-}) {
-  const hasOpenedMergeDialog = useHasOpened(mergeMode !== null)
+}
 
+function TransferDialogHost({
+  transferTargets,
+  timezone,
+  onCloseTransfer,
+  onSuccess,
+}: Pick<
+  TransferAndMergeDialogsProps,
+  "transferTargets" | "timezone" | "onCloseTransfer" | "onSuccess"
+>) {
+  if (transferTargets.length === 0) return null
+  return (
+    <TransferFormDialog
+      targets={transferTargets}
+      timezone={timezone}
+      onClose={onCloseTransfer}
+      onSuccess={onSuccess}
+    />
+  )
+}
+
+function resolveMergeSessionProps(
+  session: MergeDialogSession<TransactionListItem> | null
+) {
+  return session
+    ? {
+        mode: session.mode,
+        transactions: session.transactions,
+        sessionKey: session.key,
+      }
+    : { mode: null, transactions: EMPTY_TRANSACTIONS, sessionKey: undefined }
+}
+
+function MergeDialogHost({
+  mergeSession,
+  accounts,
+  timezone,
+  onCloseMerge,
+  onSuccess,
+}: Pick<
+  TransferAndMergeDialogsProps,
+  "mergeSession" | "accounts" | "timezone" | "onCloseMerge" | "onSuccess"
+>) {
+  const hasOpened = useHasOpened(mergeSession !== null)
+  if (!hasOpened) return null
+  const sessionProps = resolveMergeSessionProps(mergeSession)
+  return (
+    <ManualMergeDialog
+      mode={sessionProps.mode}
+      transactions={sessionProps.transactions}
+      accounts={accounts}
+      timezone={timezone}
+      onClose={onCloseMerge}
+      onSuccess={onSuccess}
+      sessionKey={sessionProps.sessionKey}
+    />
+  )
+}
+
+function resolveBulkSessionProps(
+  session: TransactionDialogSession<TransactionListItem> | null
+) {
+  return session
+    ? {
+        open: true,
+        sessionKey: session.key,
+        transactions: session.transactions,
+      }
+    : { open: false, sessionKey: 0, transactions: EMPTY_TRANSACTIONS }
+}
+
+function BulkEditDialogHost({
+  bulkEditSession,
+  accounts,
+  onCloseBulkEdit,
+  onSuccess,
+}: Pick<
+  TransferAndMergeDialogsProps,
+  "bulkEditSession" | "accounts" | "onCloseBulkEdit" | "onSuccess"
+>) {
+  const hasOpened = useHasOpened(bulkEditSession !== null)
+  if (!hasOpened) return null
+  const sessionProps = resolveBulkSessionProps(bulkEditSession)
+  return (
+    <BulkEditTransactionsDialog
+      key={sessionProps.sessionKey}
+      open={sessionProps.open}
+      sessionKey={sessionProps.sessionKey}
+      transactions={sessionProps.transactions}
+      accounts={accounts}
+      onClose={onCloseBulkEdit}
+      onSuccess={onSuccess}
+    />
+  )
+}
+
+function TransferAndMergeDialogs(props: TransferAndMergeDialogsProps) {
   return (
     <>
-      {transferTargets.length > 0 && (
-        <TransferFormDialog
-          targets={transferTargets}
-          timezone={timezone}
-          onClose={onCloseTransfer}
-          onSuccess={onSuccess}
-        />
-      )}
-
-      {hasOpenedMergeDialog && (
-        <ManualMergeDialog
-          mode={mergeMode}
-          transactions={mergeMode ? selectedTransactions : EMPTY_TRANSACTIONS}
-          accounts={accounts}
-          timezone={timezone}
-          onClose={onCloseMerge}
-          onSuccess={onSuccess}
-        />
-      )}
+      <TransferDialogHost {...props} />
+      <MergeDialogHost {...props} />
+      <BulkEditDialogHost {...props} />
     </>
   )
 }
@@ -122,9 +203,10 @@ export function TransactionLedgerDialogs({
   onAddDialogOpenChange,
   transferTargets,
   onCloseTransfer,
-  mergeMode,
+  mergeSession,
   onCloseMerge,
-  selectedTransactions,
+  bulkEditSession,
+  onCloseBulkEdit,
   onClearSelection,
   review,
   activeUndo,
@@ -149,9 +231,10 @@ export function TransactionLedgerDialogs({
         timezone={timezone}
         transferTargets={transferTargets}
         onCloseTransfer={onCloseTransfer}
-        mergeMode={mergeMode}
+        mergeSession={mergeSession}
         onCloseMerge={onCloseMerge}
-        selectedTransactions={selectedTransactions}
+        bulkEditSession={bulkEditSession}
+        onCloseBulkEdit={onCloseBulkEdit}
         onSuccess={handleSelectionMutationSuccess}
       />
 

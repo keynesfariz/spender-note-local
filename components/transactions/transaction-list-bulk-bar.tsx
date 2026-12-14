@@ -6,6 +6,7 @@ import {
   ChevronDownIcon,
   CopyIcon,
   MergeIcon,
+  PencilIcon,
   Trash2Icon,
 } from "lucide-react"
 import { useMemo } from "react"
@@ -37,14 +38,64 @@ type TransactionListBulkBarProps = {
   onToggleSelectAllPage: (checked: boolean) => void
   onMarkReviewed: (ids: string[]) => void
   onMarkAsTransfer: () => void
+  onBulkEdit: () => void
   onOpenDuplicateMerge: () => void
   onOpenCombine: () => void
   onDeleteSelected: (ids: string[]) => void
 }
 
 function isDisallowedForTransfer(tx: TransactionListItem): boolean {
+  return tx.kind === "transfer" || tx.kind === "income" || tx.sourceCount === 0
+}
+
+export function getBulkEditButtonState(
+  selected: readonly Pick<TransactionListItem, "kind">[],
+  isBusy: boolean
+): { disabled: boolean; showTransferTooltip: boolean } {
+  const showTransferTooltip = selected.some((tx) => tx.kind === "transfer")
+  return { disabled: showTransferTooltip || isBusy, showTransferTooltip }
+}
+
+function BulkEditButton({
+  disabled,
+  showTransferTooltip,
+  onBulkEdit,
+}: {
+  disabled: boolean
+  showTransferTooltip: boolean
+  onBulkEdit: () => void
+}) {
+  if (!showTransferTooltip) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-9"
+        disabled={disabled}
+        onClick={onBulkEdit}
+      >
+        <PencilIcon aria-hidden="true" />
+        <span>Edit</span>
+      </Button>
+    )
+  }
   return (
-    tx.kind === "transfer" || tx.kind === "income" || tx.sourceCount === 0
+    <IconTooltip label="Bulk edit is unavailable when transfers are selected.">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-9 aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
+        disabled={disabled}
+        focusableWhenDisabled
+        aria-disabled={disabled}
+        onClick={onBulkEdit}
+      >
+        <PencilIcon aria-hidden="true" />
+        <span>Edit</span>
+      </Button>
+    </IconTooltip>
   )
 }
 
@@ -101,8 +152,7 @@ function BulkMergeDropdown({
             Combine transactions
           </span>
           <span className="text-xs text-muted-foreground">
-            {eligibility.combineReason ??
-              "Sum multiple charges into one entry"}
+            {eligibility.combineReason ?? "Sum multiple charges into one entry"}
           </span>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -168,6 +218,7 @@ export function TransactionListBulkBar({
   onToggleSelectAllPage,
   onMarkReviewed,
   onMarkAsTransfer,
+  onBulkEdit,
   onOpenDuplicateMerge,
   onOpenCombine,
   onDeleteSelected,
@@ -180,6 +231,7 @@ export function TransactionListBulkBar({
   const hasUnreviewed = selectedTransactions.some((tx) => tx.reviewed === 0)
   const transferDisabled =
     isBusy || selectedTransactions.some(isDisallowedForTransfer)
+  const bulkEditState = getBulkEditButtonState(selectedTransactions, isBusy)
   const selectedIds = selectedTransactions.map((tx) => tx.id)
 
   return (
@@ -216,6 +268,11 @@ export function TransactionListBulkBar({
         <CheckCircle2Icon aria-hidden="true" />
         <span>{isMarkingReviewed ? "Marking..." : "Mark reviewed"}</span>
       </Button>
+      <BulkEditButton
+        disabled={bulkEditState.disabled}
+        showTransferTooltip={bulkEditState.showTransferTooltip}
+        onBulkEdit={onBulkEdit}
+      />
       <Button
         type="button"
         variant="ghost"

@@ -3,20 +3,32 @@
 import { CheckCircle2Icon, Clock3Icon } from "lucide-react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
+import type { ComponentProps } from "react"
 
+import type { ManualMergeMode } from "@/components/transactions/manual-merge-dialog"
 import {
   AllDatesButton,
   ThisMonthButton,
+  TransactionDateNavigation,
 } from "@/components/transactions/transaction-date-navigation"
+import { TransactionList } from "@/components/transactions/transaction-list"
+import { TransactionListFilters } from "@/components/transactions/transaction-list-filters"
 import { preloadAddTransactionDialog } from "@/components/transactions/transaction-ledger-dialogs"
 import {
   getQueryErrorMessage,
   type useSkippedTabQuery,
+  type useTransactionFilterOptions,
 } from "@/components/transactions/transactions-view-hooks"
 import type { TransferTarget } from "@/components/transfer/transfer-draft"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { TabsContent } from "@/components/ui/tabs"
 import type { useTriageVerdict } from "@/hooks/use-triage-verdict"
+import { TRANSACTIONS_PAGE_SIZE } from "@/lib/api/transactions"
+import type {
+  AccountOption,
+  TransactionListItem,
+} from "@/lib/api/types.generated"
 import { clampPage } from "@/lib/transaction-ledger"
 
 const SkippedTransactionsList = dynamic(
@@ -33,7 +45,7 @@ export function preloadSkippedTransactionsList() {
   )
 }
 
-export function ReviewStatusToggleButton({
+function ReviewStatusToggleButton({
   unreviewedOnly,
   allInRangeReviewed,
   unreviewedInRangeCount,
@@ -74,7 +86,7 @@ export function ReviewStatusToggleButton({
   )
 }
 
-export function EmptyLedgerActions({
+function EmptyLedgerActions({
   isAllDates,
   hasActiveFilters,
   todayStr,
@@ -216,5 +228,142 @@ export function SkippedTabPanel({
         onRetry: () => void skippedQuery.refetch(),
       }}
     />
+  )
+}
+
+type TransactionsLedgerTabPanelProps = {
+  accounts: AccountOption[]
+  timezone: string | null | undefined
+  items: TransactionListItem[]
+  activeRange: { from: string; to: string }
+  isAllDates: boolean
+  todayStr: string
+  isLedgerLoading: boolean
+  ledgerErrorMessage: string | null
+  onRetryLedger: () => void
+  filters: {
+    values: ComponentProps<typeof TransactionListFilters>["values"]
+    options: ReturnType<typeof useTransactionFilterOptions>
+    onSearchChange: (search: string) => void
+    onCategoryChange: (category: string) => void
+    onTagChange: (tag: string) => void
+    onAccountIdChange: (accountId: string) => void
+    onSourceChange: ComponentProps<
+      typeof TransactionListFilters
+    >["actions"]["onSourceChange"]
+    onResetFilters: () => void
+  }
+  unreviewedOnly: boolean
+  allInRangeReviewed: boolean
+  unreviewedInRangeCount: number
+  hasActiveFilters: boolean
+  effectivePage: number
+  totalCount: number
+  onPageChange: (page: number) => void
+  onShiftRange: (direction: -1 | 1) => void
+  onUpdateRange: (range: { from: string; to: string }) => void
+  onToggleAllDates: () => void
+  onToggleUnreviewed: () => void
+  selectedTransactions: TransactionListItem[]
+  deleteDialogOpen: boolean
+  onDeleteDialogOpenChange: (open: boolean) => void
+  onToggleRow: (id: string, checked: boolean) => void
+  onToggleSelectAll: (ids: string[], checked: boolean) => void
+  onOpenMerge: (mode: ManualMergeMode) => void
+  onBulkEdit: () => void
+  onSelectTransaction: (id: string) => void
+  onMarkAsTransfer: (selected: TransactionListItem[]) => void
+  onMarkReviewed: (ids: string[]) => void
+  isMarkingReviewed: boolean
+  reviewErrorMessage: string | null
+  onDeleteSelected: (ids: string[]) => void
+  isDeleting: boolean
+  deleteErrorMessage: string | null
+  onResetDeleteError: () => void
+}
+
+export function TransactionsLedgerTabPanel(
+  props: TransactionsLedgerTabPanelProps
+) {
+  const { filters } = props
+  return (
+    <TabsContent value="transactions" className="space-y-4">
+      <TransactionDateNavigation
+        isAllDates={props.isAllDates}
+        todayStr={props.todayStr}
+        handleShiftRange={props.onShiftRange}
+        activeRange={props.activeRange}
+        updateRange={props.onUpdateRange}
+        handleToggleAllDates={props.onToggleAllDates}
+      />
+      <TransactionList
+        data={{
+          transactions: props.items,
+          accounts: props.accounts,
+          timezone: props.timezone,
+          isLoading: props.isLedgerLoading,
+          errorMessage: props.ledgerErrorMessage,
+          onRetry: props.onRetryLedger,
+        }}
+        filters={
+          <TransactionListFilters
+            values={filters.values}
+            options={filters.options}
+            actions={{
+              onSearchChange: filters.onSearchChange,
+              onCategoryChange: filters.onCategoryChange,
+              onTagChange: filters.onTagChange,
+              onAccountIdChange: filters.onAccountIdChange,
+              onSourceChange: filters.onSourceChange,
+              onResetFilters: filters.onResetFilters,
+            }}
+          />
+        }
+        toolbarEnd={
+          <ReviewStatusToggleButton
+            unreviewedOnly={props.unreviewedOnly}
+            allInRangeReviewed={props.allInRangeReviewed}
+            unreviewedInRangeCount={props.unreviewedInRangeCount}
+            onToggle={props.onToggleUnreviewed}
+          />
+        }
+        emptyActions={
+          <EmptyLedgerActions
+            isAllDates={props.isAllDates}
+            hasActiveFilters={props.hasActiveFilters}
+            todayStr={props.todayStr}
+            onSelectRange={props.onUpdateRange}
+            onToggleAllDates={props.onToggleAllDates}
+            onResetFilters={filters.onResetFilters}
+          />
+        }
+        pagination={{
+          page: props.effectivePage,
+          pageSize: TRANSACTIONS_PAGE_SIZE,
+          totalCount: props.totalCount,
+          onPageChange: props.onPageChange,
+        }}
+        selection={{
+          selectedTransactions: props.selectedTransactions,
+          deleteDialogOpen: props.deleteDialogOpen,
+          onDeleteDialogOpenChange: props.onDeleteDialogOpenChange,
+          onToggleRow: props.onToggleRow,
+          onToggleSelectAll: props.onToggleSelectAll,
+          onOpenMerge: props.onOpenMerge,
+          onBulkEdit: props.onBulkEdit,
+        }}
+        actions={{
+          onSelectTransaction: props.onSelectTransaction,
+          onMarkAsTransfer: props.onMarkAsTransfer,
+          onMarkReviewed: props.onMarkReviewed,
+          isMarkingReviewed: props.isMarkingReviewed,
+          reviewErrorMessage: props.reviewErrorMessage,
+          onDeleteSelected: props.onDeleteSelected,
+          isDeleting: props.isDeleting,
+          deleteErrorMessage: props.deleteErrorMessage,
+          onResetDeleteError: props.onResetDeleteError,
+        }}
+      />
+    </TabsContent>
   )
 }

@@ -5,15 +5,12 @@ import { useCallback, useMemo, useState } from "react"
 
 import { LocaleSetupAlert } from "@/components/locale/locale-setup-alert"
 import { PageLayout } from "@/components/PageLayout"
-import type { ManualMergeMode } from "@/components/transactions/manual-merge-dialog"
-import { TransactionDateNavigation } from "@/components/transactions/transaction-date-navigation"
 import { TransactionLedgerDialogs } from "@/components/transactions/transaction-ledger-dialogs"
-import { TransactionList } from "@/components/transactions/transaction-list"
-import { TransactionListFilters } from "@/components/transactions/transaction-list-filters"
 import {
   getQueryErrorMessage,
   hasActiveTransactionFilters,
   resolveLocaleState,
+  useTransactionDialogSessions,
   useLedgerMutations,
   useLedgerQueryState,
   useLedgerSelection,
@@ -21,10 +18,9 @@ import {
   useTransactionFilterOptions,
 } from "@/components/transactions/transactions-view-hooks"
 import {
-  EmptyLedgerActions,
   preloadSkippedTransactionsList,
-  ReviewStatusToggleButton,
   SkippedTabPanel,
+  TransactionsLedgerTabPanel,
   TransactionsPageActions,
 } from "@/components/transactions/transactions-view-sections"
 import type { TransferTarget } from "@/components/transfer/transfer-draft"
@@ -35,8 +31,10 @@ import { useTransactionReview } from "@/hooks/use-transaction-review"
 import { useTriageVerdict } from "@/hooks/use-triage-verdict"
 import { accountOptionsQuery } from "@/lib/api/accounts"
 import { localeQuery } from "@/lib/api/settings"
-import { TRANSACTIONS_PAGE_SIZE } from "@/lib/api/transactions"
-import type { AccountOption } from "@/lib/api/types.generated"
+import type {
+  AccountOption,
+  TransactionListItem,
+} from "@/lib/api/types.generated"
 import { shiftDateRange } from "@/lib/format"
 import { clampPage, selectSelectedTransactions } from "@/lib/transaction-ledger"
 
@@ -145,7 +143,6 @@ function useConfiguredTransactionsController({
   const selection = useLedgerSelection()
   const [searchResetKey, setSearchResetKey] = useState(0)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [mergeMode, setMergeMode] = useState<ManualMergeMode | null>(null)
   const [transferTargets, setTransferTargets] = useState<TransferTarget[]>([])
   const [withoutDraft, setWithoutDraft] = useState(false)
 
@@ -204,7 +201,12 @@ function useConfiguredTransactionsController({
       tag: null,
       accountId: null,
       source: null,
-      unreviewed: null, untagged: null, uncategorized: null, type: null, minAmount: null, maxAmount: null,
+      unreviewed: null,
+      untagged: null,
+      uncategorized: null,
+      type: null,
+      minAmount: null,
+      maxAmount: null,
     })
   }
 
@@ -223,6 +225,7 @@ function useConfiguredTransactionsController({
     () => selectSelectedTransactions(queryState.items, selection.selectedIds),
     [queryState.items, selection.selectedIds]
   )
+  const dialogSessions = useTransactionDialogSessions(selectedTransactions)
   const filterOptions = useTransactionFilterOptions(
     accounts,
     queryState.items,
@@ -235,8 +238,7 @@ function useConfiguredTransactionsController({
     searchResetKey,
     deleteDialogOpen,
     setDeleteDialogOpen,
-    mergeMode,
-    setMergeMode,
+    ...dialogSessions,
     transferTargets,
     setTransferTargets,
     withoutDraft,
@@ -255,143 +257,6 @@ function useConfiguredTransactionsController({
     selectedTransactions,
     filterOptions,
   }
-}
-
-type ConfiguredTransactionsController = ReturnType<
-  typeof useConfiguredTransactionsController
->
-
-function TransactionsLedgerTabPanel({
-  accounts,
-  timezone,
-  controller,
-}: {
-  accounts: AccountOption[]
-  timezone: string | null | undefined
-  controller: ConfiguredTransactionsController
-}) {
-  const { queryState, mutations, selection, review } = controller
-  const { filters } = queryState
-
-  return (
-    <TabsContent value="transactions" className="space-y-4">
-      <TransactionDateNavigation
-        isAllDates={queryState.isAllDates}
-        todayStr={queryState.todayStr}
-        handleShiftRange={(direction) =>
-          controller.updateRange(
-            shiftDateRange(
-              queryState.activeRange.from,
-              queryState.activeRange.to,
-              direction
-            )
-          )
-        }
-        activeRange={queryState.activeRange}
-        updateRange={controller.updateRange}
-        handleToggleAllDates={controller.handleToggleAllDates}
-      />
-
-      <TransactionList
-        data={{
-          transactions: queryState.items,
-          accounts,
-          timezone,
-          isLoading: queryState.isLedgerLoading,
-          errorMessage: getQueryErrorMessage(
-            queryState.txQuery.isError,
-            queryState.txQuery.error,
-            "Failed to load transactions."
-          ),
-          onRetry: () => void queryState.txQuery.refetch(),
-        }}
-        filters={
-          <TransactionListFilters
-            values={{
-              search: filters.search,
-              searchResetKey: controller.searchResetKey,
-              category: filters.category,
-              tag: filters.tag,
-              accountId: filters.accountId,
-              source: filters.source,
-              unreviewedOnly: filters.unreviewed,
-            }}
-            options={controller.filterOptions}
-            actions={{
-              onSearchChange: (search) => controller.updateFilters({ search }),
-              onCategoryChange: (category) =>
-                controller.updateFilters({ category }),
-              onTagChange: (tag) => controller.updateFilters({ tag }),
-              onAccountIdChange: (accountId) =>
-                controller.updateFilters({ accountId }),
-              onSourceChange: (source) => controller.updateFilters({ source }),
-              onResetFilters: controller.handleResetFilters,
-            }}
-          />
-        }
-        toolbarEnd={
-          <ReviewStatusToggleButton
-            unreviewedOnly={filters.unreviewed}
-            allInRangeReviewed={queryState.allInRangeReviewed}
-            unreviewedInRangeCount={queryState.unreviewedInRangeCount}
-            onToggle={() =>
-              controller.updateFilters({ unreviewed: !filters.unreviewed })
-            }
-          />
-        }
-        emptyActions={
-          <EmptyLedgerActions
-            isAllDates={queryState.isAllDates}
-            hasActiveFilters={hasActiveTransactionFilters(filters)}
-            todayStr={queryState.todayStr}
-            onSelectRange={controller.updateRange}
-            onToggleAllDates={controller.handleToggleAllDates}
-            onResetFilters={controller.handleResetFilters}
-          />
-        }
-        pagination={{
-          page: queryState.effectivePage,
-          pageSize: TRANSACTIONS_PAGE_SIZE,
-          totalCount: queryState.totalCount,
-          onPageChange: controller.handlePageChange,
-        }}
-        selection={{
-          selectedTransactions: controller.selectedTransactions,
-          deleteDialogOpen: controller.deleteDialogOpen,
-          onDeleteDialogOpenChange: controller.setDeleteDialogOpen,
-          onToggleRow: selection.toggleRow,
-          onToggleSelectAll: selection.toggleSelectAll,
-          onOpenMerge: controller.setMergeMode,
-        }}
-        actions={{
-          onSelectTransaction: review.open,
-          onMarkAsTransfer: (selected) =>
-            controller.setTransferTargets(
-              selected.map((transaction) => ({
-                transaction,
-                title: transaction.remark,
-              }))
-            ),
-          onMarkReviewed: mutations.markReviewedMutation.mutate,
-          isMarkingReviewed: mutations.markReviewedMutation.isPending,
-          reviewErrorMessage: getQueryErrorMessage(
-            mutations.markReviewedMutation.isError,
-            mutations.markReviewedMutation.error,
-            "Failed to mark transactions reviewed."
-          ),
-          onDeleteSelected: (ids) =>
-            mutations.deleteTransactionsMutation.mutate(ids),
-          isDeleting: mutations.deleteTransactionsMutation.isPending,
-          deleteErrorMessage: getQueryErrorMessage(
-            mutations.deleteTransactionsMutation.isError,
-            mutations.deleteTransactionsMutation.error,
-            "Failed to delete transactions."
-          ),
-          onResetDeleteError: mutations.deleteTransactionsMutation.reset,
-        }}
-      />
-    </TabsContent>
-  )
 }
 
 function ConfiguredTransactionsView({
@@ -452,7 +317,97 @@ function ConfiguredTransactionsView({
         <TransactionsLedgerTabPanel
           accounts={accounts}
           timezone={timezone}
-          controller={controller}
+          items={queryState.items}
+          activeRange={queryState.activeRange}
+          isAllDates={queryState.isAllDates}
+          todayStr={queryState.todayStr}
+          isLedgerLoading={queryState.isLedgerLoading}
+          ledgerErrorMessage={getQueryErrorMessage(
+            queryState.txQuery.isError,
+            queryState.txQuery.error,
+            "Failed to load transactions."
+          )}
+          onRetryLedger={() => void queryState.txQuery.refetch()}
+          filters={{
+            values: {
+              search: queryState.filters.search,
+              searchResetKey: controller.searchResetKey,
+              category: queryState.filters.category,
+              tag: queryState.filters.tag,
+              accountId: queryState.filters.accountId,
+              source: queryState.filters.source,
+              unreviewedOnly: queryState.filters.unreviewed,
+            },
+            options: controller.filterOptions,
+            onSearchChange: (search) => controller.updateFilters({ search }),
+            onCategoryChange: (category) =>
+              controller.updateFilters({ category }),
+            onTagChange: (tag) => controller.updateFilters({ tag }),
+            onAccountIdChange: (accountId) =>
+              controller.updateFilters({ accountId }),
+            onSourceChange: (source) => controller.updateFilters({ source }),
+            onResetFilters: controller.handleResetFilters,
+          }}
+          unreviewedOnly={queryState.filters.unreviewed}
+          allInRangeReviewed={queryState.allInRangeReviewed}
+          unreviewedInRangeCount={queryState.unreviewedInRangeCount}
+          hasActiveFilters={hasActiveTransactionFilters(queryState.filters)}
+          effectivePage={queryState.effectivePage}
+          totalCount={queryState.totalCount}
+          onPageChange={controller.handlePageChange}
+          onShiftRange={(direction) =>
+            controller.updateRange(
+              shiftDateRange(
+                queryState.activeRange.from,
+                queryState.activeRange.to,
+                direction
+              )
+            )
+          }
+          onUpdateRange={controller.updateRange}
+          onToggleAllDates={controller.handleToggleAllDates}
+          onToggleUnreviewed={() =>
+            controller.updateFilters({
+              unreviewed: !queryState.filters.unreviewed,
+            })
+          }
+          selectedTransactions={controller.selectedTransactions}
+          deleteDialogOpen={controller.deleteDialogOpen}
+          onDeleteDialogOpenChange={controller.setDeleteDialogOpen}
+          onToggleRow={controller.selection.toggleRow}
+          onToggleSelectAll={controller.selection.toggleSelectAll}
+          onOpenMerge={controller.openMerge}
+          onBulkEdit={controller.openBulkEdit}
+          onSelectTransaction={controller.review.open}
+          onMarkAsTransfer={(selected) =>
+            controller.setTransferTargets(
+              selected.map((transaction) => ({
+                transaction,
+                title: transaction.remark,
+              }))
+            )
+          }
+          onMarkReviewed={controller.mutations.markReviewedMutation.mutate}
+          isMarkingReviewed={
+            controller.mutations.markReviewedMutation.isPending
+          }
+          reviewErrorMessage={getQueryErrorMessage(
+            controller.mutations.markReviewedMutation.isError,
+            controller.mutations.markReviewedMutation.error,
+            "Failed to mark transactions reviewed."
+          )}
+          onDeleteSelected={(ids) =>
+            controller.mutations.deleteTransactionsMutation.mutate(ids)
+          }
+          isDeleting={controller.mutations.deleteTransactionsMutation.isPending}
+          deleteErrorMessage={getQueryErrorMessage(
+            controller.mutations.deleteTransactionsMutation.isError,
+            controller.mutations.deleteTransactionsMutation.error,
+            "Failed to delete transactions."
+          )}
+          onResetDeleteError={
+            controller.mutations.deleteTransactionsMutation.reset
+          }
         />
 
         <TabsContent value="skipped">
@@ -480,9 +435,10 @@ function ConfiguredTransactionsView({
         onAddDialogOpenChange={onAddDialogOpenChange}
         transferTargets={controller.transferTargets}
         onCloseTransfer={() => controller.setTransferTargets([])}
-        mergeMode={controller.mergeMode}
-        onCloseMerge={() => controller.setMergeMode(null)}
-        selectedTransactions={controller.selectedTransactions}
+        mergeSession={controller.mergeSession}
+        onCloseMerge={controller.closeMerge}
+        bulkEditSession={controller.bulkEditSession}
+        onCloseBulkEdit={controller.closeBulkEdit}
         onClearSelection={controller.selection.clearSelection}
         review={controller.review}
         activeUndo={triage.activeUndo}

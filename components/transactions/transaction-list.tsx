@@ -57,6 +57,7 @@ type TransactionListSelectionProps = {
   onToggleRow: (id: string, checked: boolean) => void
   onToggleSelectAll: (ids: string[], checked: boolean) => void
   onOpenMerge: (mode: ManualMergeMode) => void
+  onBulkEdit: () => void
 }
 
 function TransactionListBody({
@@ -383,6 +384,7 @@ export function TransactionList({
             onToggleSelectAllPage={controller.onToggleSelectAllPage}
             onMarkReviewed={actions.onMarkReviewed}
             onMarkAsTransfer={controller.onMarkAsTransfer}
+            onBulkEdit={selection.onBulkEdit}
             onOpenDuplicateMerge={controller.onOpenDuplicateMerge}
             onOpenCombine={controller.onOpenCombine}
             onDeleteSelected={actions.onDeleteSelected}

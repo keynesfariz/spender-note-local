@@ -1,12 +1,18 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { deriveLedgerMetrics } from "./transactions-view-hooks"
+import { getBulkEditButtonState } from "./transaction-list-bulk-bar"
+import {
+  createDialogSession,
+  deriveLedgerMetrics,
+} from "./transactions-view-hooks"
 
 type MockTxQuery = Parameters<typeof deriveLedgerMetrics>[0]
 
 function makeTxQuery(
-  overrides: Partial<Pick<MockTxQuery, "data" | "isLoading" | "isError" | "isPlaceholderData">>
+  overrides: Partial<
+    Pick<MockTxQuery, "data" | "isLoading" | "isError" | "isPlaceholderData">
+  >
 ): MockTxQuery {
   return {
     data: undefined,
@@ -66,4 +72,39 @@ test("deriveLedgerMetrics clamps requested page once loaded totalCount is known"
 
   assert.equal(multiPageMetrics.effectivePage, 2)
   assert.equal(multiPageMetrics.totalPages, 3)
+})
+
+test("createDialogSession snapshots selection and bumps key on every open", () => {
+  const selection = [{ id: "tx-1" }, { id: "tx-2" }]
+  const first = createDialogSession(null, selection)
+  selection.push({ id: "tx-3" })
+  selection.splice(0, 1)
+
+  assert.equal(first.key, 1)
+  assert.deepEqual(
+    first.transactions.map((tx) => tx.id),
+    ["tx-1", "tx-2"]
+  )
+
+  const reopened = createDialogSession(first, [{ id: "tx-1" }, { id: "tx-2" }])
+  assert.equal(reopened.key, 2)
+  assert.deepEqual(
+    reopened.transactions.map((tx) => tx.id),
+    ["tx-1", "tx-2"]
+  )
+})
+
+test("getBulkEditButtonState disables Edit for transfers or busy mutations", () => {
+  assert.deepEqual(getBulkEditButtonState([{ kind: "expense" }], false), {
+    disabled: false,
+    showTransferTooltip: false,
+  })
+  assert.deepEqual(
+    getBulkEditButtonState([{ kind: "expense" }, { kind: "transfer" }], false),
+    { disabled: true, showTransferTooltip: true }
+  )
+  assert.deepEqual(getBulkEditButtonState([{ kind: "income" }], true), {
+    disabled: true,
+    showTransferTooltip: false,
+  })
 })

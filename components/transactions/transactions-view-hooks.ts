@@ -13,7 +13,7 @@ import {
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import type { TransactionSourceFilter } from "@/components/transactions/transaction-list-filters"
 import { useLedgerFreshnessPolling } from "@/hooks/use-ledger-freshness-polling"
@@ -26,7 +26,10 @@ import {
   TRANSACTIONS_PAGE_SIZE,
 } from "@/lib/api/transactions"
 import { triageSkippedTransactionsQuery } from "@/lib/api/triage"
-import type { AccountOption } from "@/lib/api/types.generated"
+import type {
+  AccountOption,
+  TransactionListItem,
+} from "@/lib/api/types.generated"
 import { buildCategoryIconMap } from "@/lib/categories"
 import { getErrorMessage } from "@/lib/errors"
 import {
@@ -255,6 +258,78 @@ export function useTransactionFilterOptions(
     categoryFilterItems,
     tagFilterItems,
     accountFilterItems,
+  }
+}
+
+export type TransactionDialogSession<T> = {
+  key: number
+  transactions: T[]
+}
+
+export type MergeDialogSession<T> = TransactionDialogSession<T> & {
+  mode: "duplicate" | "combine"
+}
+
+// Snapshots the current selection so background refetches cannot mutate an
+// open dialog, and bumps a monotonic key so Cancel -> Reopen resets state.
+export function createDialogSession<T>(
+  previous: { key: number } | null,
+  transactions: readonly T[]
+): TransactionDialogSession<T> {
+  return {
+    key: (previous?.key ?? 0) + 1,
+    transactions: [...transactions],
+  }
+}
+
+function createMergeDialogSession<T>(
+  previous: { key: number } | null,
+  mode: "duplicate" | "combine",
+  transactions: readonly T[]
+): MergeDialogSession<T> {
+  return { ...createDialogSession(previous, transactions), mode }
+}
+
+export function useTransactionDialogSessions(
+  selectedTransactions: TransactionListItem[]
+) {
+  const [bulkEditSession, setBulkEditSession] =
+    useState<TransactionDialogSession<TransactionListItem> | null>(null)
+  const bulkEditSessionRef =
+    useRef<TransactionDialogSession<TransactionListItem> | null>(null)
+  const [mergeSession, setMergeSession] =
+    useState<MergeDialogSession<TransactionListItem> | null>(null)
+  const mergeSessionRef =
+    useRef<MergeDialogSession<TransactionListItem> | null>(null)
+  const openBulkEdit = useCallback(() => {
+    const session = createDialogSession(
+      bulkEditSessionRef.current,
+      selectedTransactions
+    )
+    bulkEditSessionRef.current = session
+    setBulkEditSession(session)
+  }, [selectedTransactions])
+  const openMerge = useCallback(
+    (mode: "duplicate" | "combine") => {
+      const session = createMergeDialogSession(
+        mergeSessionRef.current,
+        mode,
+        selectedTransactions
+      )
+      mergeSessionRef.current = session
+      setMergeSession(session)
+    },
+    [selectedTransactions]
+  )
+  const closeBulkEdit = useCallback(() => setBulkEditSession(null), [])
+  const closeMerge = useCallback(() => setMergeSession(null), [])
+  return {
+    bulkEditSession,
+    mergeSession,
+    openBulkEdit,
+    openMerge,
+    closeBulkEdit,
+    closeMerge,
   }
 }
 

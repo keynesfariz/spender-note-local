@@ -12,11 +12,9 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
-  buildAccountSelectItems,
+  buildGroupedAccountSelectItems,
   buildSentinelItems,
   filterAccountsByCurrency,
-  groupAccountOptions,
-  isProvisionalAccount,
   type AccountSelectSentinel,
 } from "@/lib/account-options"
 import type { AccountOption } from "@/lib/api/types.generated"
@@ -131,23 +129,12 @@ function ConfirmedGroup({ accounts }: { accounts: AccountOption[] }) {
 }
 
 function FallbackRow({
-  items,
-  accounts,
-  sentinels,
-  value,
+  fallbackItem,
 }: {
-  items: ReturnType<typeof buildAccountSelectItems>
-  accounts: readonly AccountOption[]
-  sentinels: readonly AccountSelectSentinel[]
-  value: string
+  fallbackItem: ReturnType<
+    typeof buildGroupedAccountSelectItems
+  >["fallbackItem"]
 }) {
-  const knownValues = new Set([
-    ...accounts.map((account) => account.id),
-    ...sentinels.map((sentinel) => sentinel.value),
-  ])
-  const fallbackItem = items.find(
-    (item) => item.value === value && !knownValues.has(item.value)
-  )
   if (!fallbackItem) return null
   return (
     <AccountItemRow value={fallbackItem.value} label={fallbackItem.label} />
@@ -193,19 +180,15 @@ export function TransactionAccountSelect({
     () => filterAccountsByCurrency(accounts, requiredCurrency),
     [accounts, requiredCurrency]
   )
-  const grouped = useMemo(
-    () => groupAccountOptions(filteredAccounts),
-    [filteredAccounts]
-  )
   const noChangeSentinel = useAccountSelectSentinel(noChange)
   const unassignedSentinel = useAccountSelectSentinel(unassigned)
   const sentinels = useMemo(
     () => buildSentinelItems(noChangeSentinel, unassignedSentinel),
     [noChangeSentinel, unassignedSentinel]
   )
-  const items = useMemo(
+  const grouped = useMemo(
     () =>
-      buildAccountSelectItems({
+      buildGroupedAccountSelectItems({
         accounts: filteredAccounts,
         value,
         noChange: noChangeSentinel,
@@ -214,7 +197,10 @@ export function TransactionAccountSelect({
       }),
     [filteredAccounts, value, noChangeSentinel, unassignedSentinel, fallbackLabel]
   )
-  const selectedProvisional = isProvisionalAccount(filteredAccounts, value)
+  const items = grouped.items
+  const selectedProvisional = grouped.provisional.some(
+    (account) => account.id === value
+  )
 
   return (
     <Select
@@ -233,12 +219,7 @@ export function TransactionAccountSelect({
         <SentinelRows sentinels={sentinels} />
         <ConfirmedGroup accounts={grouped.confirmed} />
         <ProvisionalGroup accounts={grouped.provisional} />
-        <FallbackRow
-          items={items}
-          accounts={filteredAccounts}
-          sentinels={sentinels}
-          value={value}
-        />
+        <FallbackRow fallbackItem={grouped.fallbackItem} />
       </SelectContent>
     </Select>
   )

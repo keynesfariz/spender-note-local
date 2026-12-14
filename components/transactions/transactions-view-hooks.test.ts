@@ -3,7 +3,6 @@ import { test } from "node:test"
 
 import { getBulkEditButtonState } from "./transaction-list-bulk-bar"
 import {
-  createDialogSession,
   createDialogSessionTracker,
   deriveLedgerMetrics,
 } from "./transactions-view-hooks"
@@ -75,35 +74,19 @@ test("deriveLedgerMetrics clamps requested page once loaded totalCount is known"
   assert.equal(multiPageMetrics.totalPages, 3)
 })
 
-test("createDialogSession snapshots selection and bumps key on every open", () => {
-  const selection = [{ id: "tx-1" }, { id: "tx-2" }]
-  const first = createDialogSession(null, selection)
-  selection.push({ id: "tx-3" })
-  selection.splice(0, 1)
-
-  assert.equal(first.key, 1)
-  assert.deepEqual(
-    first.transactions.map((tx) => tx.id),
-    ["tx-1", "tx-2"]
-  )
-
-  const reopened = createDialogSession(first, [{ id: "tx-1" }, { id: "tx-2" }])
-  assert.equal(reopened.key, 2)
-  assert.deepEqual(
-    reopened.transactions.map((tx) => tx.id),
-    ["tx-1", "tx-2"]
-  )
-})
-
 test("createDialogSessionTracker keeps keys monotonic across close and reopen", () => {
   const tracker = createDialogSessionTracker<{ id: string }>()
   const selection = [{ id: "tx-1" }, { id: "tx-2" }]
 
   const first = tracker.next(selection)
-  // Closing the dialog drops the session but must not reset the key:
-  // a reopened dialog remounts by key, and reusing key 1 would keep
-  // stale draft state mounted.
   const reopened = tracker.next(selection)
+  selection.push({ id: "tx-3" })
+  selection.splice(0, 1)
+
+  assert.deepEqual(
+    reopened.transactions.map((tx) => tx.id),
+    ["tx-1", "tx-2"]
+  )
   const third = tracker.next([{ id: "tx-9" }])
 
   assert.deepEqual([first.key, reopened.key, third.key], [1, 2, 3])

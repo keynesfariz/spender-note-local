@@ -6,13 +6,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldLabel } from "@/components/ui/field"
+import { findAccountById } from "@/lib/account-options"
 import type { AccountOption, CategorySummary } from "@/lib/api/types.generated"
+import { formatTxCount } from "@/lib/format"
 import {
   BULK_EDIT_NO_CHANGE_ACCOUNT,
   BULK_EDIT_NO_CHANGE_CATEGORY,
   buildBulkEditSummary,
   canSyncBulkEditTags,
-  formatBulkEditCount,
   hasBulkEditChanges,
   isBulkEditTagsDirty,
   type BulkEditDraftState,
@@ -20,8 +21,6 @@ import {
   type BulkEditInitialState,
 } from "@/lib/transaction-bulk-edit"
 import { UNASSIGNED_ACCOUNT } from "@/lib/transaction-draft"
-
-import { resolveAccountName } from "./bulk-edit-dialog-helpers"
 
 export function BulkEditSummaryBanner({
   state,
@@ -34,12 +33,12 @@ export function BulkEditSummaryBanner({
 }) {
   if (!hasBulkEditChanges(state)) return null
   const lines = buildBulkEditSummary(state, selectedCount, {
-    accountName: resolveAccountName(accounts, state.accountValue),
+    accountName: findAccountById(accounts, state.accountValue)?.name ?? null,
     categoryLabel: state.categoryValue,
   })
   return (
     <Alert>
-      <AlertTitle>Will update {formatBulkEditCount(selectedCount)}</AlertTitle>
+      <AlertTitle>Will update {formatTxCount(selectedCount)}</AlertTitle>
       <AlertDescription>
         <ul className="list-disc ps-4">
           {lines.map((line) => (
@@ -133,7 +132,7 @@ export function BulkEditSyncTagsToggle({
   return (
     <label className="flex items-center gap-2 text-sm">
       <Checkbox checked={state.syncTags} onCheckedChange={onToggle} />
-      <span>Apply these tags to all {formatBulkEditCount(selectedCount)}</span>
+      <span>Apply these tags to all {formatTxCount(selectedCount)}</span>
     </label>
   )
 }
@@ -169,7 +168,7 @@ export function BulkEditMarkReviewedToggle({
         onCheckedChange={(checked) => onChange(Boolean(checked))}
       />
       <span>
-        Mark selected as reviewed ({formatBulkEditCount(selectedCount)})
+        Mark selected as reviewed ({formatTxCount(selectedCount)})
       </span>
     </label>
   )

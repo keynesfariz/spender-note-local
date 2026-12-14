@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { AccountOption } from "./api/types.generated"
+import { formatTxCount } from "./format"
 import { UNASSIGNED_ACCOUNT } from "./transaction-draft"
 import {
   BULK_EDIT_NO_CHANGE_ACCOUNT,
@@ -11,7 +12,6 @@ import {
   canSyncBulkEditTags,
   createBulkEditDraftState,
   deriveBulkEditInitialState,
-  formatBulkEditCount,
   getBulkEditEligibility,
   hasBulkEditChanges,
   isBulkEditTagsDirty,
@@ -206,7 +206,7 @@ test("category-only change omits tag_ids and account_id despite non-empty initia
     createBulkEditDraftState(selected),
     "Transport"
   )
-  assert.equal(draft.categoryDirty, true)
+  assert.equal(draft.categoryValue, "Transport")
   assert.equal(isBulkEditTagsDirty(draft), false)
   assert.equal(hasBulkEditChanges(draft), true)
   const payload: BulkEditPayload | null = buildBulkEditPayload(draft, [
@@ -264,13 +264,13 @@ test("badge edits set tagsEdited and hide the sync toggle; reset restores the in
   })
 
   const syncedThenReset = resetBulkEditTags(
-    toggleBulkEditSyncTags(setBulkEditTags(createBulkEditDraftState(selected), []))
+    toggleBulkEditSyncTags(setBulkEditTags(createBulkEditDraftState(selected), [])),
+    deriveBulkEditInitialState(selected).initialTagIds
   )
   assert.deepEqual(syncedThenReset.selectedTagIds, [
     "tag-tokyo",
     "tag-work",
   ])
-  assert.deepEqual(syncedThenReset.initialTagIds, ["tag-tokyo", "tag-work"])
   assert.equal(syncedThenReset.tagsEdited, false)
   assert.equal(syncedThenReset.syncTags, false)
   assert.equal(buildBulkEditPayload(syncedThenReset, ["tx-1", "tx-2"]), null)
@@ -291,10 +291,10 @@ test("clearing tags emits tag_ids: [] and the clear-all summary line", () => {
 test("Unassigned account for expenses emits account_id: null; re-picking No change clears dirtiness", () => {
   const base: BulkEditDraftState = createBulkEditDraftState([row()])
   assert.equal(base.accountValue, BULK_EDIT_NO_CHANGE_ACCOUNT)
-  assert.equal(base.accountDirty, false)
+  assert.equal(hasBulkEditChanges(base), false)
 
   const unassigned = setBulkEditAccount(base, UNASSIGNED_ACCOUNT)
-  assert.equal(unassigned.accountDirty, true)
+  assert.equal(hasBulkEditChanges(unassigned), true)
   assert.deepEqual(buildBulkEditPayload(unassigned, ["tx-1"]), {
     transactionIds: ["tx-1"],
     account_id: null,
@@ -304,7 +304,7 @@ test("Unassigned account for expenses emits account_id: null; re-picking No chan
   ])
 
   const repicked = setBulkEditAccount(unassigned, BULK_EDIT_NO_CHANGE_ACCOUNT)
-  assert.equal(repicked.accountDirty, false)
+  assert.equal(hasBulkEditChanges(repicked), false)
   assert.equal(buildBulkEditPayload(repicked, ["tx-1"]), null)
 
   const picked = setBulkEditAccount(base, "acc-confirmed-idr")
@@ -326,7 +326,7 @@ test("re-picking No change category clears category dirtiness", () => {
     "Category → Transport",
   ])
   const reverted = setBulkEditCategory(changed, BULK_EDIT_NO_CHANGE_CATEGORY)
-  assert.equal(reverted.categoryDirty, false)
+  assert.equal(hasBulkEditChanges(reverted), false)
   assert.equal(buildBulkEditPayload(reverted, ["tx-1"]), null)
 })
 
@@ -346,10 +346,10 @@ test("mark-reviewed-only payload carries no field keys", () => {
   assert.equal(buildBulkEditPayload(unmarked, ["tx-1"]), null)
 })
 
-test("formatBulkEditCount singularizes and pluralizes", () => {
-  assert.equal(formatBulkEditCount(1), "1 transaction")
-  assert.equal(formatBulkEditCount(2), "2 transactions")
-  assert.equal(formatBulkEditCount(25), "25 transactions")
+test("formatTxCount singularizes and pluralizes", () => {
+  assert.equal(formatTxCount(1), "1 transaction")
+  assert.equal(formatTxCount(2), "2 transactions")
+  assert.equal(formatTxCount(25), "25 transactions")
 })
 
 test("transitions are pure and do not mutate the previous draft", () => {

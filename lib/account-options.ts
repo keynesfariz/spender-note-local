@@ -67,39 +67,47 @@ export function buildSentinelItems(
   )
 }
 
-function getFallbackAccountItem(
-  accounts: readonly AccountOption[],
-  sentinels: readonly AccountSelectSentinel[],
-  value: string | null | undefined,
-  fallbackLabel?: string | null
-): AccountSelectItem | null {
-  if (!value) return null
-  if (findAccountById(accounts, value)) return null
-  if (sentinels.some((sentinel) => sentinel.value === value)) return null
-  return { value, label: fallbackLabel || "Unknown account" }
+export function buildGroupedAccountSelectItems(
+  input: Omit<BuildAccountSelectItemsInput, "requiredCurrency">
+) {
+  const sentinels = buildSentinelItems(input.noChange, input.unassigned)
+  const confirmed: AccountOption[] = []
+  const provisional: AccountOption[] = []
+  const confirmedItems: AccountSelectItem[] = []
+  const provisionalItems: AccountSelectItem[] = []
+  let valueFound = false
+  for (const account of input.accounts) {
+    const item = { value: account.id, label: account.name }
+    if (account.status === "provisional") {
+      provisional.push(account)
+      provisionalItems.push(item)
+    } else {
+      confirmed.push(account)
+      confirmedItems.push(item)
+    }
+    if (account.id === input.value) valueFound = true
+  }
+  const sentinelFound = sentinels.some(
+    (sentinel) => sentinel.value === input.value
+  )
+  const fallbackItem =
+    input.value && !valueFound && !sentinelFound
+      ? { value: input.value, label: input.fallbackLabel || "Unknown account" }
+      : null
+  const items: AccountSelectItem[] = [
+    ...sentinels,
+    ...confirmedItems,
+    ...provisionalItems,
+    ...(fallbackItem ? [fallbackItem] : []),
+  ]
+  return { items, confirmed, provisional, fallbackItem }
 }
 
 export function buildAccountSelectItems(
   input: BuildAccountSelectItemsInput
 ): AccountSelectItem[] {
-  const accounts = filterAccountsByCurrency(
-    input.accounts,
-    input.requiredCurrency
-  )
-  const grouped = groupAccountOptions(accounts)
-  const sentinels = buildSentinelItems(input.noChange, input.unassigned)
-  const items: AccountSelectItem[] = [
-    ...sentinels,
-    ...[...grouped.confirmed, ...grouped.provisional].map((account) => ({
-      value: account.id,
-      label: account.name,
-    })),
-  ]
-  const fallback = getFallbackAccountItem(
-    accounts,
-    sentinels,
-    input.value,
-    input.fallbackLabel
-  )
-  return fallback ? [...items, fallback] : items
+  return buildGroupedAccountSelectItems({
+    ...input,
+    accounts: filterAccountsByCurrency(input.accounts, input.requiredCurrency),
+  }).items
 }

@@ -1623,7 +1623,6 @@ func TestBulkUpdateTransactions_IncomeRules(t *testing.T) {
 	if result.UpdatedCount != 2 {
 		t.Fatalf("count = %d, want 2", result.UpdatedCount)
 	}
-	// Nil account for income fails atomically.
 	if _, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{TransactionIDs: []string{expTx, income.ID}, HasAccountID: true, AccountID: nil}); err == nil {
 		t.Fatal("expected nil account for income to fail")
 	} else {
@@ -1635,7 +1634,6 @@ func TestBulkUpdateTransactions_IncomeRules(t *testing.T) {
 	if row := loadBulkTx(t, gdb, expTx); row.AccountID == nil || *row.AccountID != acctIDR {
 		t.Fatalf("expense changed after failed income update: %v", row.AccountID)
 	}
-	// Different-currency account for income fails atomically.
 	if _, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{TransactionIDs: []string{income.ID, expTx}, HasAccountID: true, AccountID: &acctUSD}); err == nil {
 		t.Fatal("expected diff-currency account for income to fail")
 	} else {
@@ -1729,6 +1727,37 @@ func TestBulkUpdateTransactions_EmptiedProvisionalAccounts(t *testing.T) {
 	}
 }
 
+func TestBulkUpdateTransactions_EmptiedProvisionalAccounts_DestinationOccupied(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	confirmed := seedTestAccount(t, gdb, "bulk-dest-confirmed", "Confirmed", "IDR")
+	provDest := seedBulkProvisionalAccount(t, gdb, "bulk-prov-dest", "Destination Provisional")
+	source := seedTestAccount(t, gdb, "bulk-dest-source", "Funding", "IDR")
+
+	expense := seedBulkGmailExpense(t, gdb, "bulk-edest", provDest)
+	if _, err := ApplyTransfers(gdb, TransferInput{Action: "record", Items: []TransferItemInput{{
+		RequestID: uuid.NewString(), AccountID: source, DestinationAccountID: provDest,
+		AmountMinor: 900000, OccurredAtUtc: "2026-11-23T08:00:00Z",
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+		TransactionIDs: []string{expense},
+		HasAccountID:   true, AccountID: &confirmed,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := loadBulkTx(t, gdb, expense); row.AccountID == nil || *row.AccountID != confirmed {
+		t.Fatalf("expense account = %v, want confirmed account", row.AccountID)
+	}
+	for _, emptied := range result.EmptiedProvisionalAccounts {
+		if emptied.ID == provDest {
+			t.Fatalf("emptied = %#v, destination-occupied provisional account must not be emptied", result.EmptiedProvisionalAccounts)
+		}
+	}
+}
+
 func TestBulkUpdateTransactions_TooManyIDsRejected(t *testing.T) {
 	gdb := openDomainTestDB(t)
 	acctA := seedTestAccount(t, gdb, "bulk-a", "Card A", "IDR")
@@ -1768,7 +1797,6 @@ func TestBulkUpdateTransactions_TooManyIDsRejected(t *testing.T) {
 		t.Fatalf("tags after cap rejection = %v, want [%s]", got, tag.ID)
 	}
 
-	// More than 100 raw IDs that dedupe to 100 or fewer pass the cap.
 	repeated := make([]string, 0, 101)
 	for i := 0; i < 101; i++ {
 		repeated = append(repeated, tx1)

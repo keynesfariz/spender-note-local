@@ -83,24 +83,6 @@ function AccountMismatchNotice() {
   )
 }
 
-function CombineAccountMismatch({
-  accountsDiffer,
-}: {
-  accountsDiffer: boolean
-}) {
-  return accountsDiffer ? <AccountMismatchNotice /> : null
-}
-
-function resolveDraftAccountId(
-  draft: ReturnType<typeof useTransactionDraft>["draft"]
-): string {
-  return draft.accountId ?? UNASSIGNED_ACCOUNT
-}
-
-function resolveTagPickerKey(selectionKey: string | null): string | undefined {
-  return selectionKey ?? undefined
-}
-
 function buildCombineFieldHandlers(
   primaryTransaction: TransactionListItem | undefined,
   editDraft: ReturnType<typeof useTransactionDraft>["edit"]
@@ -171,13 +153,13 @@ export function CombineTransactionsBody({
 }: CombineTransactionsBodyProps) {
   const catListQuery = useQuery(categoriesQuery())
   const tagListQuery = useQuery(tagsQuery())
-  const accountId = resolveDraftAccountId(draft)
+  const accountId = draft.accountId ?? UNASSIGNED_ACCOUNT
   const isBusy = isEnriching || isPending
   const tags = tagListQuery.data ?? []
 
   return (
     <div className="space-y-5">
-      <CombineAccountMismatch accountsDiffer={accountsDiffer} />
+      {accountsDiffer ? <AccountMismatchNotice /> : null}
       <CombineTotalBanner
         transactionCount={transactions.length}
         summedAmount={summedAmount}
@@ -217,7 +199,7 @@ export function CombineTransactionsBody({
                 onCreatePendingChange: setTagCreatePending,
                 disabled: isBusy,
               },
-              tagPickerKey: resolveTagPickerKey(selectionKey),
+              tagPickerKey: selectionKey ?? undefined,
             }}
             handlers={buildCombineFieldHandlers(primaryTransaction, editDraft)}
             meta={{

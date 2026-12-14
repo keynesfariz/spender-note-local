@@ -37,11 +37,11 @@ import type {
   TransactionListItem,
 } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
+import { formatTxCount } from "@/lib/format"
 import {
   buildBulkEditPayload,
   createBulkEditDraftState,
   deriveBulkEditInitialState,
-  formatBulkEditCount,
   getBulkEditEligibility,
   resetBulkEditTags,
   setBulkEditAccount,
@@ -202,7 +202,7 @@ function useBulkEditController({
         result.emptiedProvisionalAccounts
       )
       toastManager.add({
-        title: `Updated ${formatBulkEditCount(selectedIds.length)}`,
+        title: `Updated ${formatTxCount(selectedIds.length)}`,
         type: "success",
       })
       invalidateTransactionRelatedQueries(queryClient)
@@ -224,7 +224,8 @@ function useBulkEditController({
     )
   const onToggleSyncTags = () =>
     setState((prev) => toggleBulkEditSyncTags(prev))
-  const onResetTags = () => setState((prev) => resetBulkEditTags(prev))
+  const onResetTags = () =>
+    setState((prev) => resetBulkEditTags(prev, initial.initialTagIds))
   const onMarkReviewedChange = (checked: boolean) =>
     setState((prev) => setBulkEditMarkReviewed(prev, checked))
   const onTagCreatePendingChange = (pending: boolean) =>
@@ -293,7 +294,7 @@ export function BulkEditTransactionsDialog({
               Bulk edit
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Update {formatBulkEditCount(transactions.length)} in one action.
+              Update {formatTxCount(transactions.length)} in one action.
               Only fields you change will be applied.
             </DialogDescription>
           </DialogHeader>

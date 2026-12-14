@@ -148,22 +148,6 @@ export function isRemarkUserEdited(
   )
 }
 
-export function getCombineResetTransactions(
-  isCombine: boolean,
-  selectionKey: string | null,
-  transactions: TransactionListItem[]
-): TransactionListItem[] {
-  return isCombine && selectionKey ? transactions : []
-}
-
-export function isSubmitBlocked(
-  isEnriching: boolean,
-  isPending: boolean,
-  tagCreatePending: boolean
-): boolean {
-  return isEnriching || isPending || tagCreatePending
-}
-
 export function buildSelectionKey(
   mode: ManualMergeMode | null,
   transactions: TransactionListItem[]

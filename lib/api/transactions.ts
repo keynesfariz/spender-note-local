@@ -231,13 +231,21 @@ const BULK_UPDATE_OPTIONAL_KEYS = [
   "markReviewed",
 ] as const
 
+function copyDefinedFields<T extends object>(
+  body: Record<string, unknown>,
+  input: T,
+  keys: readonly (keyof T)[]
+) {
+  for (const key of keys) {
+    if (input[key] !== undefined) body[String(key)] = input[key]
+  }
+}
+
 function buildBulkUpdateBody(input: BulkUpdateTransactionsInput) {
   const body: Record<string, unknown> = {
     transactionIds: input.transactionIds,
   }
-  for (const key of BULK_UPDATE_OPTIONAL_KEYS) {
-    if (input[key] !== undefined) body[key] = input[key]
-  }
+  copyDefinedFields(body, input, BULK_UPDATE_OPTIONAL_KEYS)
   return body
 }
 
@@ -259,9 +267,7 @@ export const duplicateMergeTransactionsApi = (input: {
     keepTransactionId: input.keepTransactionId,
     dropTransactionId: input.dropTransactionId,
   }
-  if ("account_id" in input && input.account_id !== undefined) {
-    body.account_id = input.account_id
-  }
+  copyDefinedFields(body, input, ["account_id"] as const)
   return apiFetch<MergeTransactionResult>("/api/transactions/merge", {
     method: "POST",
     body: JSON.stringify(body),

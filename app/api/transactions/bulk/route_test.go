@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"gorm.io/gorm"
@@ -49,11 +50,19 @@ func testDB(t *testing.T) *gorm.DB {
 	return gdb
 }
 
-// seedExpense creates one confirmed account, one expense transaction on it,
-// and one tag attached to the transaction. suffix must be unique per subtest
-// because subtests share the singleton test database.
-func seedExpense(t *testing.T, gdb *gorm.DB, suffix string) (txID, accountID, tagID string) {
+var seedSeq atomic.Int64
+
+func seedExpense(t *testing.T, gdb *gorm.DB) (txID, accountID, tagID string) {
 	t.Helper()
+	name := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		default:
+			return '-'
+		}
+	}, t.Name())
+	suffix := fmt.Sprintf("%s-%d", name, seedSeq.Add(1))
 	accountID = "bulk-http-" + suffix + "-acct"
 	if err := gdb.Create(&db.Account{
 		ID:                    accountID,
@@ -143,7 +152,7 @@ func TestPOSTBulkPresenceDecoding(t *testing.T) {
 	gdb := testDB(t)
 
 	t.Run("omitted account_id and tag_ids leave both unchanged", func(t *testing.T) {
-		txID, accountID, tagID := seedExpense(t, gdb, "omit")
+		txID, accountID, tagID := seedExpense(t, gdb)
 		rec := postBulk(t, fmt.Sprintf(`{"transactionIds":[%q],"markReviewed":true}`, txID))
 		requireStatus(t, rec, http.StatusOK)
 		row := loadTx(t, gdb, txID)
@@ -159,7 +168,7 @@ func TestPOSTBulkPresenceDecoding(t *testing.T) {
 	})
 
 	t.Run("account_id null clears account and leaves tags", func(t *testing.T) {
-		txID, _, tagID := seedExpense(t, gdb, "nullacct")
+		txID, _, tagID := seedExpense(t, gdb)
 		rec := postBulk(t, fmt.Sprintf(`{"transactionIds":[%q],"account_id":null}`, txID))
 		requireStatus(t, rec, http.StatusOK)
 		row := loadTx(t, gdb, txID)
@@ -172,7 +181,7 @@ func TestPOSTBulkPresenceDecoding(t *testing.T) {
 	})
 
 	t.Run("tag_ids empty array clears tags and leaves account", func(t *testing.T) {
-		txID, accountID, _ := seedExpense(t, gdb, "emptytags")
+		txID, accountID, _ := seedExpense(t, gdb)
 		rec := postBulk(t, fmt.Sprintf(`{"transactionIds":[%q],"tag_ids":[]}`, txID))
 		requireStatus(t, rec, http.StatusOK)
 		row := loadTx(t, gdb, txID)
@@ -185,7 +194,7 @@ func TestPOSTBulkPresenceDecoding(t *testing.T) {
 	})
 
 	t.Run("tag_ids null is rejected with 400 and leaves row unchanged", func(t *testing.T) {
-		txID, accountID, tagID := seedExpense(t, gdb, "nulltags")
+		txID, accountID, tagID := seedExpense(t, gdb)
 		rec := postBulk(t, fmt.Sprintf(`{"transactionIds":[%q],"tag_ids":null}`, txID))
 		requireStatus(t, rec, http.StatusBadRequest)
 		if !strings.Contains(rec.Body.String(), "tag_ids must be an array") {

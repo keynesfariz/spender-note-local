@@ -65,8 +65,6 @@ func seedAccount(t *testing.T, gdb *gorm.DB, id string) string {
 	return id
 }
 
-// seedExpense creates one expense on accountID. Two expenses seeded with the
-// same email suffix sequence share amount/currency, as duplicate merge requires.
 func seedExpense(t *testing.T, gdb *gorm.DB, emailID string, accountID *string) string {
 	t.Helper()
 	if err := gdb.Create(&db.RawEmail{

@@ -13,7 +13,7 @@ import {
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import type { TransactionSourceFilter } from "@/components/transactions/transaction-list-filters"
 import { useLedgerFreshnessPolling } from "@/hooks/use-ledger-freshness-polling"
@@ -270,27 +270,13 @@ export type MergeDialogSession<T> = TransactionDialogSession<T> & {
   mode: "duplicate" | "combine"
 }
 
-// Snapshots the current selection so background refetches cannot mutate an
-// open dialog, and bumps a monotonic key so Cancel -> Reopen resets state.
-export function createDialogSession<T>(
-  previous: { key: number } | null,
-  transactions: readonly T[]
-): TransactionDialogSession<T> {
-  return {
-    key: (previous?.key ?? 0) + 1,
-    transactions: [...transactions],
-  }
-}
-
-// Owns the session-key counter across close/reopen cycles. The key is
-// the dialog's remount identity, so it must keep increasing after the
-// session is dropped on close; deriving it from the (nulled) previous
-// session would restart at 1 and could resurrect stale dialog state.
+// Key must keep increasing after close drops the session, or a reopened
+// dialog (which remounts by key) would resurrect stale draft state.
 export function createDialogSessionTracker<T>() {
   let lastKey = 0
   const next = (transactions: readonly T[]): TransactionDialogSession<T> => {
     lastKey += 1
-    return createDialogSession({ key: lastKey - 1 }, transactions)
+    return { key: lastKey, transactions: [...transactions] }
   }
   return {
     next,
@@ -311,28 +297,20 @@ export function useTransactionDialogSessions(
     useState<TransactionDialogSession<TransactionListItem> | null>(null)
   const [mergeSession, setMergeSession] =
     useState<MergeDialogSession<TransactionListItem> | null>(null)
-  const bulkTrackerRef = useRef<ReturnType<
-    typeof createDialogSessionTracker<TransactionListItem>
-  > | null>(null)
-  if (bulkTrackerRef.current === null) {
-    bulkTrackerRef.current = createDialogSessionTracker<TransactionListItem>()
-  }
-  const mergeTrackerRef = useRef<ReturnType<
-    typeof createDialogSessionTracker<TransactionListItem>
-  > | null>(null)
-  if (mergeTrackerRef.current === null) {
-    mergeTrackerRef.current = createDialogSessionTracker<TransactionListItem>()
-  }
+  const [bulkTracker] = useState(() =>
+    createDialogSessionTracker<TransactionListItem>()
+  )
+  const [mergeTracker] = useState(() =>
+    createDialogSessionTracker<TransactionListItem>()
+  )
   const openBulkEdit = useCallback(() => {
-    setBulkEditSession(bulkTrackerRef.current?.next(selectedTransactions) ?? null)
-  }, [selectedTransactions])
+    setBulkEditSession(bulkTracker.next(selectedTransactions))
+  }, [bulkTracker, selectedTransactions])
   const openMerge = useCallback(
     (mode: "duplicate" | "combine") => {
-      setMergeSession(
-        mergeTrackerRef.current?.nextMerge(mode, selectedTransactions) ?? null
-      )
+      setMergeSession(mergeTracker.nextMerge(mode, selectedTransactions))
     },
-    [selectedTransactions]
+    [mergeTracker, selectedTransactions]
   )
   const closeBulkEdit = useCallback(() => setBulkEditSession(null), [])
   const closeMerge = useCallback(() => setMergeSession(null), [])

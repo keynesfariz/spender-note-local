@@ -4,6 +4,8 @@ import type {
   TransactionTagItem,
 } from "./api/types.generated"
 import { filterAccountsByCurrency } from "./account-options"
+import { formatTxCount } from "./format"
+import { collectUnionTags } from "./transaction-draft-combine"
 import { UNASSIGNED_ACCOUNT } from "./transaction-draft"
 
 export const BULK_EDIT_NO_CHANGE_ACCOUNT = "__no_change_account__"
@@ -42,11 +44,8 @@ export type BulkEditInitialState = {
 
 export type BulkEditDraftState = {
   accountValue: string
-  accountDirty: boolean
   categoryValue: string
-  categoryDirty: boolean
   selectedTagIds: string[]
-  initialTagIds: string[]
   tagsEdited: boolean
   syncTags: boolean
   markReviewed: boolean
@@ -168,25 +167,6 @@ function sharedCategoryLabel(selected: readonly BulkEditSelectedRow[]): string {
   return `No change (${selected[0].category})`
 }
 
-function collectSelectedTags(selected: readonly BulkEditSelectedRow[]): {
-  tagIds: string[]
-  options: TransactionTagItem[]
-} {
-  const seen = new Set<string>()
-  const tagIds: string[] = []
-  const options: TransactionTagItem[] = []
-  for (const tx of selected) {
-    for (const tag of tx.tags) {
-      if (!seen.has(tag.id)) {
-        seen.add(tag.id)
-        tagIds.push(tag.id)
-        options.push({ id: tag.id, name: tag.name })
-      }
-    }
-  }
-  return { tagIds, options }
-}
-
 function sortedTagIdKey(tags: readonly TransactionTagItem[]): string {
   return tags
     .map((tag) => tag.id)
@@ -205,7 +185,7 @@ function computeHasDifferingTags(
 export function deriveBulkEditInitialState(
   selected: readonly BulkEditSelectedRow[]
 ): BulkEditInitialState {
-  const { tagIds, options } = collectSelectedTags(selected)
+  const { tagIds, options } = collectUnionTags(selected)
   return {
     accountLabel: sharedAccountLabel(selected),
     categoryLabel: sharedCategoryLabel(selected),
@@ -219,14 +199,11 @@ export function deriveBulkEditInitialState(
 export function createBulkEditDraftState(
   selected: readonly BulkEditSelectedRow[]
 ): BulkEditDraftState {
-  const { tagIds: initialTagIds } = collectSelectedTags(selected)
+  const { tagIds: initialTagIds } = collectUnionTags(selected)
   return {
     accountValue: BULK_EDIT_NO_CHANGE_ACCOUNT,
-    accountDirty: false,
     categoryValue: BULK_EDIT_NO_CHANGE_CATEGORY,
-    categoryDirty: false,
     selectedTagIds: [...initialTagIds],
-    initialTagIds,
     tagsEdited: false,
     syncTags: false,
     markReviewed: false,
@@ -237,22 +214,14 @@ export function setBulkEditAccount(
   state: BulkEditDraftState,
   value: string
 ): BulkEditDraftState {
-  return {
-    ...state,
-    accountValue: value,
-    accountDirty: value !== BULK_EDIT_NO_CHANGE_ACCOUNT,
-  }
+  return { ...state, accountValue: value }
 }
 
 export function setBulkEditCategory(
   state: BulkEditDraftState,
   value: string
 ): BulkEditDraftState {
-  return {
-    ...state,
-    categoryValue: value,
-    categoryDirty: value !== BULK_EDIT_NO_CHANGE_CATEGORY,
-  }
+  return { ...state, categoryValue: value }
 }
 
 export function setBulkEditTags(
@@ -269,11 +238,12 @@ export function toggleBulkEditSyncTags(
 }
 
 export function resetBulkEditTags(
-  state: BulkEditDraftState
+  state: BulkEditDraftState,
+  initialTagIds: readonly string[]
 ): BulkEditDraftState {
   return {
     ...state,
-    selectedTagIds: [...state.initialTagIds],
+    selectedTagIds: [...initialTagIds],
     tagsEdited: false,
     syncTags: false,
   }
@@ -299,8 +269,8 @@ export function canSyncBulkEditTags(
 
 export function hasBulkEditChanges(state: BulkEditDraftState): boolean {
   return (
-    state.accountDirty ||
-    state.categoryDirty ||
+    state.accountValue !== BULK_EDIT_NO_CHANGE_ACCOUNT ||
+    state.categoryValue !== BULK_EDIT_NO_CHANGE_CATEGORY ||
     isBulkEditTagsDirty(state) ||
     state.markReviewed
   )
@@ -309,7 +279,7 @@ export function hasBulkEditChanges(state: BulkEditDraftState): boolean {
 function accountPayloadFields(
   state: BulkEditDraftState
 ): Pick<BulkEditPayload, "account_id"> {
-  if (!state.accountDirty) return {}
+  if (state.accountValue === BULK_EDIT_NO_CHANGE_ACCOUNT) return {}
   return {
     account_id:
       state.accountValue === UNASSIGNED_ACCOUNT ? null : state.accountValue,
@@ -319,7 +289,9 @@ function accountPayloadFields(
 function categoryPayloadFields(
   state: BulkEditDraftState
 ): Pick<BulkEditPayload, "category"> {
-  return state.categoryDirty ? { category: state.categoryValue } : {}
+  return state.categoryValue !== BULK_EDIT_NO_CHANGE_CATEGORY
+    ? { category: state.categoryValue }
+    : {}
 }
 
 function tagPayloadFields(
@@ -350,10 +322,6 @@ export function buildBulkEditPayload(
   }
 }
 
-export function formatBulkEditCount(count: number): string {
-  return `${count} ${count === 1 ? "transaction" : "transactions"}`
-}
-
 function formatBulkEditTagCount(count: number): string {
   return `${count} ${count === 1 ? "tag" : "tags"}`
 }
@@ -370,7 +338,7 @@ function accountSummaryLine(
   state: BulkEditDraftState,
   lookups: BulkEditSummaryLookups
 ): string | null {
-  return state.accountDirty
+  return state.accountValue !== BULK_EDIT_NO_CHANGE_ACCOUNT
     ? `Account → ${resolveAccountSummaryLabel(state, lookups)}`
     : null
 }
@@ -379,7 +347,7 @@ function categorySummaryLine(
   state: BulkEditDraftState,
   lookups: BulkEditSummaryLookups
 ): string | null {
-  return state.categoryDirty
+  return state.categoryValue !== BULK_EDIT_NO_CHANGE_CATEGORY
     ? `Category → ${lookups.categoryLabel ?? state.categoryValue}`
     : null
 }
@@ -390,7 +358,7 @@ function tagsSummaryLine(
 ): string | null {
   if (!isBulkEditTagsDirty(state)) return null
   if (state.selectedTagIds.length === 0) return "Tags → clear all tags"
-  return `Tags → replace across ${formatBulkEditCount(selectedCount)} (${formatBulkEditTagCount(state.selectedTagIds.length)})`
+  return `Tags → replace across ${formatTxCount(selectedCount)} (${formatBulkEditTagCount(state.selectedTagIds.length)})`
 }
 
 function reviewedSummaryLine(
@@ -398,7 +366,7 @@ function reviewedSummaryLine(
   selectedCount: number
 ): string | null {
   return state.markReviewed
-    ? `Mark ${formatBulkEditCount(selectedCount)} as reviewed`
+    ? `Mark ${formatTxCount(selectedCount)} as reviewed`
     : null
 }
 

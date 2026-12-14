@@ -2,6 +2,7 @@ import type { combineTransactionsApi } from "./api/transactions"
 import type {
   AccountOption,
   TransactionListItem,
+  TransactionTagItem,
 } from "./api/types.generated"
 import {
   dateTimeInputToUtcIso,
@@ -31,20 +32,22 @@ export function getPrimaryCombineTransaction(
   return primary
 }
 
-function collectUnionTagIds(
-  transactions: readonly TransactionListItem[]
-): string[] {
-  const seenTagIds = new Set<string>()
-  const unionTagIds: string[] = []
+export function collectUnionTags(
+  transactions: readonly { tags: readonly TransactionTagItem[] }[]
+): { tagIds: string[]; options: TransactionTagItem[] } {
+  const seen = new Set<string>()
+  const tagIds: string[] = []
+  const options: TransactionTagItem[] = []
   for (const tx of transactions) {
-    for (const tag of tx.tags ?? []) {
-      if (!seenTagIds.has(tag.id)) {
-        seenTagIds.add(tag.id)
-        unionTagIds.push(tag.id)
+    for (const tag of tx.tags) {
+      if (!seen.has(tag.id)) {
+        seen.add(tag.id)
+        tagIds.push(tag.id)
+        options.push({ id: tag.id, name: tag.name })
       }
     }
   }
-  return unionTagIds
+  return { tagIds, options }
 }
 
 function collectConfirmedAccountIds(
@@ -98,7 +101,7 @@ export function createCombineDraft(
     remarkUserEdited: primary.remark_user_edited,
     amount: "",
     category: primary.category,
-    selectedTagIds: collectUnionTagIds(sorted),
+    selectedTagIds: collectUnionTags(sorted).tagIds,
     draftTagNames: [],
     accountId: resolveCombineAccountId(transactions, primary, accounts),
     date: utcToDateInputValue(primary.occurred_at_utc, timezone),

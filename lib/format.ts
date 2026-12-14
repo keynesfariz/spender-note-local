@@ -439,3 +439,7 @@ export function dateInputToUtcIso(
 ): string {
   return dateTimeInputToUtcIso(dateStr, "00:00:00", timeZone)
 }
+
+export function formatTxCount(count: number): string {
+  return `${count} transaction${count === 1 ? "" : "s"}`
+}

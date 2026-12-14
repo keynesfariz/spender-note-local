@@ -9,9 +9,7 @@ import {
   buildSelectionKey,
   canSubmitMerge,
   deriveCombineSummary,
-  getCombineResetTransactions,
   getMergeDialogCopy,
-  isSubmitBlocked,
   resolveDuplicateMergePayload,
   resolveSyncedAccountValue,
   type DuplicateMergePayload,
@@ -19,7 +17,7 @@ import {
 } from "./manual-merge-helpers"
 import { notifyEmptiedProvisionalAccounts } from "./provisional-account-toast"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useState, type SubmitEvent } from "react"
+import { useEffect, useMemo, useState, type SubmitEvent } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -230,7 +228,10 @@ function useManualMergeController({
   const isCombine = mode === "combine"
   const combineSummary = deriveCombineSummary(isCombine, transactions)
   const selectionKey = buildSelectionKey(mode, transactions)
-  const accountsDiffer = getMergeEligibility(transactions).accountsDiffer
+  const accountsDiffer = useMemo(
+    () => getMergeEligibility(transactions).accountsDiffer,
+    [transactions]
+  )
 
   if (previousSelectionKey !== selectionKey) {
     setPreviousSelectionKey(selectionKey)
@@ -238,7 +239,7 @@ function useManualMergeController({
     setKeepId("")
     setSurvivingAccountValue("")
     draftState.resetCombine(
-      getCombineResetTransactions(isCombine, selectionKey, transactions),
+      isCombine && selectionKey ? transactions : [],
       timezone,
       accounts
     )
@@ -271,11 +272,9 @@ function useManualMergeController({
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (
-      isSubmitBlocked(
-        draftState.isEnriching,
-        isPending,
-        draftState.draft.tagCreatePending
-      )
+      draftState.isEnriching ||
+      isPending ||
+      draftState.draft.tagCreatePending
     )
       return
     setFormError(null)

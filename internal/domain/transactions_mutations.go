@@ -195,6 +195,16 @@ func copyTransactionTags(tx *gorm.DB, targetTxID string, sourceTxIDs []string, n
 	).Error
 }
 
+func reassignAndConfirmTransactionSources(tx *gorm.DB, survivorID string, absorbedIDs []string) error {
+	if err := tx.Model(&db.TransactionSource{}).Where("transaction_id IN ?", absorbedIDs).Updates(map[string]any{
+		"transaction_id": survivorID,
+		"match_state":    "confirmed",
+	}).Error; err != nil {
+		return err
+	}
+	return tx.Model(&db.TransactionSource{}).Where("transaction_id = ?", survivorID).Update("match_state", "confirmed").Error
+}
+
 func applyTransactionTags(tx *gorm.DB, txID string, hasTagIDs bool, tagIDs, tagNames, absorbedIDs []string, nowUtc string) error {
 	if hasTagIDs {
 		return resolveAndReplaceTransactionTags(tx, txID, tagIDs, tagNames, nowUtc)
@@ -546,6 +556,16 @@ func nullableStringEqual(a, b *string) bool {
 	return *a == *b
 }
 
+func collectPriorAccountIDs(rows []db.Transaction, exclude *string) []string {
+	priorAccountIDs := []string{}
+	for _, row := range rows {
+		if row.AccountID != nil && !nullableStringEqual(row.AccountID, exclude) {
+			priorAccountIDs = append(priorAccountIDs, *row.AccountID)
+		}
+	}
+	return priorAccountIDs
+}
+
 func MarkTransactionsReviewed(gdb *gorm.DB, transactionIDs []string) (int64, error) {
 	ids := normalizeIDs(transactionIDs)
 	if len(ids) == 0 {
@@ -602,17 +622,6 @@ func hasIncomeRow(rows []db.Transaction) bool {
 	return false
 }
 
-func fetchAccountCurrency(tx *gorm.DB, accountID string) (string, error) {
-	var account db.Account
-	if err := tx.Select("currency").Where("id = ?", accountID).First(&account).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", &ValidationError{Message: "Selected account does not exist."}
-		}
-		return "", err
-	}
-	return account.Currency, nil
-}
-
 func bulkAccountCurrency(tx *gorm.DB, ordered []db.Transaction, resolvedAccountID *string) (string, error) {
 	if resolvedAccountID == nil {
 		return "", nil
@@ -623,7 +632,7 @@ func bulkAccountCurrency(tx *gorm.DB, ordered []db.Transaction, resolvedAccountI
 		}
 		return "", nil
 	}
-	return fetchAccountCurrency(tx, *resolvedAccountID)
+	return incomeReceivingCurrency(tx, resolvedAccountID, true)
 }
 
 func BulkUpdateTransactions(gdb *gorm.DB, input BulkUpdateTransactionsInput) (*BulkUpdateTransactionsResult, error) {
@@ -634,8 +643,6 @@ func BulkUpdateTransactions(gdb *gorm.DB, input BulkUpdateTransactionsInput) (*B
 	if !input.HasAccountID && !input.HasCategory && !input.HasTagIDs && !input.MarkReviewed {
 		return nil, &ValidationError{Message: "Select at least one change to apply."}
 	}
-	// Cap after dedupe: a raw list longer than 100 that collapses to at most
-	// 100 distinct IDs still passes because the effective batch is bounded.
 	if len(ids) > 100 {
 		return nil, &ValidationError{Message: "Select at most 100 transactions to update."}
 	}
@@ -698,11 +705,7 @@ func BulkUpdateTransactions(gdb *gorm.DB, input BulkUpdateTransactionsInput) (*B
 
 		priorAccountIDs := []string{}
 		if input.HasAccountID {
-			for _, row := range ordered {
-				if row.AccountID != nil && !nullableStringEqual(row.AccountID, resolvedAccountID) {
-					priorAccountIDs = append(priorAccountIDs, *row.AccountID)
-				}
-			}
+			priorAccountIDs = collectPriorAccountIDs(ordered, resolvedAccountID)
 		}
 
 		dataChanged := input.HasAccountID || input.HasCategory || input.HasTagIDs
@@ -808,13 +811,7 @@ func DuplicateMergeTransactions(gdb *gorm.DB, input DuplicateMergeInput) (*Merge
 			return &ConflictError{Message: "Duplicate merge requires transactions with equal amounts."}
 		}
 
-		priorAccountIDs := []string{}
-		if keepTx.AccountID != nil {
-			priorAccountIDs = append(priorAccountIDs, *keepTx.AccountID)
-		}
-		if dropTx.AccountID != nil {
-			priorAccountIDs = append(priorAccountIDs, *dropTx.AccountID)
-		}
+		priorAccountIDs := collectPriorAccountIDs([]db.Transaction{keepTx, dropTx}, nil)
 
 		finalAccountID := keepTx.AccountID
 		accountChanged := false
@@ -827,13 +824,7 @@ func DuplicateMergeTransactions(gdb *gorm.DB, input DuplicateMergeInput) (*Merge
 			accountChanged = !nullableStringEqual(finalAccountID, keepTx.AccountID)
 		}
 
-		if err := tx.Model(&db.TransactionSource{}).Where("transaction_id = ?", dropID).Updates(map[string]any{
-			"transaction_id": keepID,
-			"match_state":    "confirmed",
-		}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&db.TransactionSource{}).Where("transaction_id = ?", keepID).Update("match_state", "confirmed").Error; err != nil {
+		if err := reassignAndConfirmTransactionSources(tx, keepID, []string{dropID}); err != nil {
 			return err
 		}
 
@@ -930,20 +921,16 @@ func loadValidatedCombineSources(tx *gorm.DB, ids []string) (db.Transaction, int
 	baseCurrency := rows[0].Currency
 	var survivor db.Transaction
 	var totalAmount int64
-	priorAccountIDs := []string{}
 	for _, row := range rows {
 		if row.Currency != baseCurrency {
 			return db.Transaction{}, 0, nil, &ConflictError{Message: "Combine transactions requires all selected transactions to share the same currency."}
-		}
-		if row.AccountID != nil {
-			priorAccountIDs = append(priorAccountIDs, *row.AccountID)
 		}
 		if row.ID == survivorID {
 			survivor = row
 		}
 		totalAmount += row.AmountMinor
 	}
-	return survivor, totalAmount, priorAccountIDs, nil
+	return survivor, totalAmount, collectPriorAccountIDs(rows, nil), nil
 }
 
 func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*MergeTransactionResult, error) {
@@ -1003,13 +990,7 @@ func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*MergeTr
 			return err
 		}
 
-		if err := tx.Model(&db.TransactionSource{}).Where("transaction_id IN ?", absorbedIDs).Updates(map[string]any{
-			"transaction_id": survivorID,
-			"match_state":    "confirmed",
-		}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&db.TransactionSource{}).Where("transaction_id = ?", survivorID).Update("match_state", "confirmed").Error; err != nil {
+		if err := reassignAndConfirmTransactionSources(tx, survivorID, absorbedIDs); err != nil {
 			return err
 		}
 

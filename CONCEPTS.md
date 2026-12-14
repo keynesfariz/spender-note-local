@@ -42,7 +42,7 @@ An action that uses source emails and each selected transaction's existing detai
 
 ### Combine
 
-The operation that consolidates two or more transactions with the same currency and account assignment into one transaction with their summed amount. All selected transactions can also be unassigned.
+The operation that consolidates two or more same-currency expense transactions, possibly across different accounts (including unassigned rows), into one transaction with their summed amount.
 
 ### Transfer
 

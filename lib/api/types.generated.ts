@@ -275,6 +275,37 @@ export interface TransactionListItem {
   isForeignCurrency: boolean
 }
 
+export interface MergeTransactionResult {
+  id: string
+  source_type: "gmail" | "manual"
+  kind: string
+  account_id: string | null
+  account_name: string | null
+  destination_account_id: string | null
+  destination_account_name: string | null
+  destination_amount_minor: number | null
+  destination_currency: string | null
+  source_posted_at_utc: string | null
+  destination_posted_at_utc: string | null
+  payment_method_raw: string | null
+  amount_minor: number
+  currency: string
+  occurred_at_utc: string
+  remark: string
+  remark_user_edited: boolean
+  category: string
+  tags: TransactionTagItem[]
+  manual_override: 0 | 1
+  reviewed: 0 | 1
+  note: string | null
+  created_at_utc: string
+  updated_at_utc: string
+  sourceCount: number
+  sourceRoles: Array<"card_charge" | "receipt">
+  isForeignCurrency: boolean
+  emptiedProvisionalAccounts: EmptiedProvisionalAccount[]
+}
+
 export interface GhostRowItem {
   email_id: string
   from_address: string

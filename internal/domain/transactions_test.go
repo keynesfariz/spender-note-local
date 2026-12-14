@@ -74,17 +74,24 @@ func TestDuplicateMergeTransactions_RejectsMismatchedAmountAndAccount(t *testing
 		OccurredAtUtc: "2026-11-21T08:50:10Z", MerchantRaw: "Coffee", Category: "Food", ResolvedAccountID: &acctB,
 	})
 
-	if _, err := DuplicateMergeTransactions(gdb, tx1, tx2); err == nil {
+	if _, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: tx1, DropTransactionID: tx2}); err == nil {
 		t.Fatalf("expected DuplicateMergeTransactions to reject mismatched amounts (12300 vs 32400)")
 	}
-	if _, err := DuplicateMergeTransactions(gdb, tx1, tx3); err == nil {
-		t.Fatalf("expected DuplicateMergeTransactions to reject mismatched accounts")
-	}
-
 	var count int64
 	gdb.Model(&db.Transaction{}).Count(&count)
 	if count != 3 {
-		t.Fatalf("expected all 3 transactions to remain untouched after failed merges, got %d", count)
+		t.Fatalf("expected all 3 transactions to remain untouched after failed merge, got %d", count)
+	}
+	merged, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: tx1, DropTransactionID: tx3})
+	if err != nil {
+		t.Fatalf("expected cross-account duplicate merge to succeed: %v", err)
+	}
+	if merged.ID != tx1 || merged.AccountID == nil || *merged.AccountID != acctA {
+		t.Fatalf("expected kept tx on acctA, got %#v", merged)
+	}
+	gdb.Model(&db.Transaction{}).Count(&count)
+	if count != 2 {
+		t.Fatalf("expected 2 transactions after cross-account merge, got %d", count)
 	}
 }
 
@@ -108,7 +115,7 @@ func TestDuplicateMergeTransactions_TransfersEmailsWithoutDismissingAndMarksRevi
 		t.Fatalf("save txDrop: %v", err)
 	}
 
-	merged, err := DuplicateMergeTransactions(gdb, txKeep, txDrop)
+	merged, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: txKeep, DropTransactionID: txDrop})
 	if err != nil {
 		t.Fatalf("DuplicateMergeTransactions: %v", err)
 	}
@@ -160,14 +167,7 @@ func TestCombineTransactions_SumsAmountsLocksOverrideTransfersEmailsAndMarksRevi
 
 	cat := "Dining Out"
 	note := "Food + driver tip"
-	if _, err := CombineTransactions(gdb, CombineTransactionsInput{
-		TransactionIDs: []string{txFood, txOtherAcct},
-		Remark:         "GrabFood",
-		Category:       &cat,
-		OccurredAtUtc:  "2026-11-21T08:51:00Z",
-	}); err == nil {
-		t.Fatalf("expected CombineTransactions to reject mismatched accounts")
-	}
+	_ = txOtherAcct
 
 	combined, err := CombineTransactions(gdb, CombineTransactionsInput{
 		TransactionIDs: []string{txFood, txTip},
@@ -327,12 +327,10 @@ func TestMergeEligibilityEdgeCases_CurrencyNullAccountAndManualWithGmail(t *test
 		OccurredAtUtc: "2026-11-21T08:50:10Z", MerchantRaw: "Store", Category: "Food",
 	})
 
-	if _, err := DuplicateMergeTransactions(gdb, txIDR, txUSD); err == nil {
+	if _, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: txIDR, DropTransactionID: txUSD}); err == nil {
 		t.Fatalf("expected mismatched currency (IDR vs USD) to be rejected")
 	}
-	if _, err := DuplicateMergeTransactions(gdb, txIDR, txNilAcct); err == nil {
-		t.Fatalf("expected NULL account vs concrete account to be rejected")
-	}
+	_ = txNilAcct
 
 	manualSame, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor: 25000, OccurredAtUtc: "2026-11-21T08:50:00Z", Remark: "Manual Store", AccountID: &acctA,
@@ -340,7 +338,7 @@ func TestMergeEligibilityEdgeCases_CurrencyNullAccountAndManualWithGmail(t *test
 	if err != nil {
 		t.Fatalf("CreateManualTransaction: %v", err)
 	}
-	merged, err := DuplicateMergeTransactions(gdb, manualSame.ID, txIDR)
+	merged, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: manualSame.ID, DropTransactionID: txIDR})
 	if err != nil {
 		t.Fatalf("expected manual + gmail duplicate merge to succeed: %v", err)
 	}
@@ -606,7 +604,7 @@ func TestTransactions_DuplicateMergeAndCombinePreserveTagUnion(t *testing.T) {
 		t.Fatalf("create txB: %v", err)
 	}
 
-	dupMerged, err := DuplicateMergeTransactions(gdb, txA.ID, txB.ID)
+	dupMerged, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: txA.ID, DropTransactionID: txB.ID})
 	if err != nil {
 		t.Fatalf("DuplicateMergeTransactions: %v", err)
 	}
@@ -1430,13 +1428,8 @@ func TestDomainMutations_TypedErrors(t *testing.T) {
 	})
 	assertConflict("combine non-expense", err)
 
-	_, err = CombineTransactions(gdb, CombineTransactionsInput{
-		TransactionIDs: []string{expA.ID, expB.ID}, Remark: "Mix account", OccurredAtUtc: "2026-11-23T05:00:00Z",
-	})
-	assertConflict("combine mismatched account", err)
-
-	_, err = DuplicateMergeTransactions(gdb, expA.ID, expB.ID)
-	assertConflict("duplicate merge mismatched account", err)
+	_, err = DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: expA.ID, DropTransactionID: expB.ID})
+	assertConflict("duplicate merge mismatched amount", err)
 
 	if _, err := CreateSender(gdb, CreateSenderInput{Email: "alerts@bank.example"}); err != nil {
 		t.Fatal(err)
@@ -1748,5 +1741,209 @@ func TestBulkUpdateTransactions_EmptiedProvisionalAccounts(t *testing.T) {
 		if cnt != 1 {
 			t.Fatalf("provisional account %s was deleted, count=%d", id, cnt)
 		}
+	}
+}
+
+func seedMergeGmailExpense(t *testing.T, gdb *gorm.DB, emailID string, amount int64, currency string, accountID *string) string {
+	t.Helper()
+	seedTestEmail(t, gdb, emailID, 1795253000000, "2026-11-21T10:00:00Z")
+	id, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: emailID, EmailKind: "receipt", AmountMinor: amount, Currency: currency,
+		OccurredAtUtc: "2026-11-21T10:00:00Z", MerchantRaw: "Shop", Category: "Food", ResolvedAccountID: accountID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func assertAccountExists(t *testing.T, gdb *gorm.DB, id string) {
+	t.Helper()
+	var cnt int64
+	gdb.Model(&db.Account{}).Where("id = ?", id).Count(&cnt)
+	if cnt != 1 {
+		t.Fatalf("expected account %s to still exist, count=%d", id, cnt)
+	}
+}
+
+func TestDuplicateMergeTransactions_CrossAccountEmptiesProvisional(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	confirmed := seedTestAccount(t, gdb, "merge-confirmed", "BCA Visa", "IDR")
+	prov := seedBulkProvisionalAccount(t, gdb, "merge-prov", "BCA 1234")
+	keepID := seedMergeGmailExpense(t, gdb, "merge-e1", 20000, "IDR", &confirmed)
+	dropID := seedMergeGmailExpense(t, gdb, "merge-e2", 20000, "IDR", &prov)
+
+	merged, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: keepID, DropTransactionID: dropID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.AccountID == nil || *merged.AccountID != confirmed {
+		t.Fatalf("expected surviving account confirmed, got %#v", merged.AccountID)
+	}
+	if merged.ManualOverride != 1 {
+		t.Fatalf("expected manual_override=1 on gmail keep after account change, got %d", merged.ManualOverride)
+	}
+	want := []EmptiedProvisionalAccount{{ID: prov, Name: "BCA 1234"}}
+	if len(merged.EmptiedProvisionalAccounts) != 1 || merged.EmptiedProvisionalAccounts[0] != want[0] {
+		t.Fatalf("emptied = %#v, want %#v", merged.EmptiedProvisionalAccounts, want)
+	}
+	assertAccountExists(t, gdb, prov)
+}
+
+func TestDuplicateMergeTransactions_OverrideAccountToThirdAndNil(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		nilOverride bool
+	}{
+		{name: "third account"},
+		{name: "nil unassigned", nilOverride: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gdb := openDomainTestDB(t)
+			third := seedTestAccount(t, gdb, "merge-third", "Third Card", "IDR")
+			provA := seedBulkProvisionalAccount(t, gdb, "merge-prov-a", "Alpha Provisional")
+			provB := seedBulkProvisionalAccount(t, gdb, "merge-prov-b", "Beta Provisional")
+			keepID := seedMergeGmailExpense(t, gdb, "merge-e1", 20000, "IDR", &provA)
+			dropID := seedMergeGmailExpense(t, gdb, "merge-e2", 20000, "IDR", &provB)
+
+			var override *string
+			if !tc.nilOverride {
+				override = &third
+			}
+			merged, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{
+				KeepTransactionID: keepID, DropTransactionID: dropID, HasAccountID: true, AccountID: override,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.nilOverride {
+				if merged.AccountID != nil {
+					t.Fatalf("expected nil account, got %#v", merged.AccountID)
+				}
+			} else if merged.AccountID == nil || *merged.AccountID != third {
+				t.Fatalf("expected third account, got %#v", merged.AccountID)
+			}
+			want := []EmptiedProvisionalAccount{
+				{ID: provA, Name: "Alpha Provisional"},
+				{ID: provB, Name: "Beta Provisional"},
+			}
+			if len(merged.EmptiedProvisionalAccounts) != 2 || merged.EmptiedProvisionalAccounts[0] != want[0] || merged.EmptiedProvisionalAccounts[1] != want[1] {
+				t.Fatalf("emptied = %#v, want %#v", merged.EmptiedProvisionalAccounts, want)
+			}
+			assertAccountExists(t, gdb, provA)
+			assertAccountExists(t, gdb, provB)
+		})
+	}
+}
+
+func TestDuplicateMergeTransactions_SameAccountPreservesManualOverride(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	confirmed := seedTestAccount(t, gdb, "merge-confirmed", "BCA Visa", "IDR")
+	keepID := seedMergeGmailExpense(t, gdb, "merge-e1", 20000, "IDR", &confirmed)
+	dropID := seedMergeGmailExpense(t, gdb, "merge-e2", 20000, "IDR", &confirmed)
+
+	merged, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: keepID, DropTransactionID: dropID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.ManualOverride != 0 {
+		t.Fatalf("expected manual_override preserved 0 for same-account gmail merge, got %d", merged.ManualOverride)
+	}
+	if len(merged.EmptiedProvisionalAccounts) != 0 {
+		t.Fatalf("expected empty emptied list, got %#v", merged.EmptiedProvisionalAccounts)
+	}
+}
+
+func TestDuplicateMergeTransactions_StillRejects(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acct := seedTestAccount(t, gdb, "merge-acct", "Card", "IDR")
+	idr := seedMergeGmailExpense(t, gdb, "merge-e1", 20000, "IDR", &acct)
+	usd := seedMergeGmailExpense(t, gdb, "merge-e2", 20000, "USD", &acct)
+	diffAmt := seedMergeGmailExpense(t, gdb, "merge-e3", 30000, "IDR", &acct)
+
+	var ce *ConflictError
+	if _, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: idr, DropTransactionID: usd}); !errors.As(err, &ce) {
+		t.Fatalf("currency mismatch err = %v, want ConflictError", err)
+	}
+	if _, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: idr, DropTransactionID: diffAmt}); !errors.As(err, &ce) {
+		t.Fatalf("amount mismatch err = %v, want ConflictError", err)
+	}
+	unknown := "missing-account"
+	eqAmt := seedMergeGmailExpense(t, gdb, "merge-e4", 20000, "IDR", &acct)
+	var ve *ValidationError
+	if _, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: idr, DropTransactionID: eqAmt, HasAccountID: true, AccountID: &unknown}); !errors.As(err, &ve) {
+		t.Fatalf("unknown override err = %v, want ValidationError", err)
+	}
+	inc, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		Kind: "income", AmountMinor: 20000, OccurredAtUtc: "2026-11-21T10:00:00Z", Remark: "Salary", AccountID: &acct,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: idr, DropTransactionID: inc.ID}); !errors.As(err, &ce) {
+		t.Fatalf("income err = %v, want ConflictError", err)
+	}
+	if _, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: inc.ID, DropTransactionID: idr}); !errors.As(err, &ce) {
+		t.Fatalf("income keep err = %v, want ConflictError", err)
+	}
+}
+
+func TestCombineTransactions_CrossAccountEmptiesProvisionals(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	confirmed := seedTestAccount(t, gdb, "comb-confirmed", "BCA Visa", "IDR")
+	prov := seedBulkProvisionalAccount(t, gdb, "comb-prov", "BCA 1234")
+	txNil := seedMergeGmailExpense(t, gdb, "comb-e1", 10000, "IDR", nil)
+	txProv := seedMergeGmailExpense(t, gdb, "comb-e2", 20000, "IDR", &prov)
+	txConf := seedMergeGmailExpense(t, gdb, "comb-e3", 30000, "IDR", &confirmed)
+
+	combined, err := CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{txNil, txProv, txConf},
+		Remark:         "Combined", Category: strPtr("Food"),
+		HasAccountID: true, AccountID: &confirmed,
+		OccurredAtUtc: "2026-11-21T10:00:00Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if combined.AmountMinor != 60000 {
+		t.Fatalf("expected summed 60000, got %d", combined.AmountMinor)
+	}
+	if combined.AccountID == nil || *combined.AccountID != confirmed {
+		t.Fatalf("expected requested confirmed account, got %#v", combined.AccountID)
+	}
+	want := []EmptiedProvisionalAccount{{ID: prov, Name: "BCA 1234"}}
+	if len(combined.EmptiedProvisionalAccounts) != 1 || combined.EmptiedProvisionalAccounts[0] != want[0] {
+		t.Fatalf("emptied = %#v, want %#v", combined.EmptiedProvisionalAccounts, want)
+	}
+	assertAccountExists(t, gdb, prov)
+}
+
+func TestCombineTransactions_StillRejects(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acct := seedTestAccount(t, gdb, "comb-acct", "Card", "IDR")
+	idr := seedMergeGmailExpense(t, gdb, "comb-e1", 10000, "IDR", &acct)
+	usd := seedMergeGmailExpense(t, gdb, "comb-e2", 10000, "USD", &acct)
+	var ce *ConflictError
+	if _, err := CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{idr, usd}, Remark: "Mix", OccurredAtUtc: "2026-11-21T10:00:00Z",
+	}); !errors.As(err, &ce) {
+		t.Fatalf("currency mismatch err = %v, want ConflictError", err)
+	}
+	inc, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		Kind: "income", AmountMinor: 10000, OccurredAtUtc: "2026-11-21T10:00:00Z", Remark: "Salary", AccountID: &acct,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{idr, inc.ID}, Remark: "Mix", OccurredAtUtc: "2026-11-21T10:00:00Z",
+	}); !errors.As(err, &ce) {
+		t.Fatalf("non-expense err = %v, want ConflictError", err)
+	}
+	var ve *ValidationError
+	if _, err := CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{idr, idr}, Remark: "One", OccurredAtUtc: "2026-11-21T10:00:00Z",
+	}); !errors.As(err, &ve) {
+		t.Fatalf("<2 distinct err = %v, want ValidationError", err)
 	}
 }

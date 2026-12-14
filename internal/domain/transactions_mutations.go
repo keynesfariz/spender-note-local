@@ -713,15 +713,27 @@ func BulkUpdateTransactions(gdb *gorm.DB, input BulkUpdateTransactionsInput) (*B
 	return &result, nil
 }
 
-func DuplicateMergeTransactions(gdb *gorm.DB, keepID, dropID string) (*TransactionListItem, error) {
-	keepID = strings.TrimSpace(keepID)
-	dropID = strings.TrimSpace(dropID)
+type DuplicateMergeInput struct {
+	KeepTransactionID string  `json:"keepTransactionId"`
+	DropTransactionID string  `json:"dropTransactionId"`
+	HasAccountID      bool    `json:"-"`
+	AccountID         *string `json:"account_id"`
+}
+
+type MergeTransactionResult struct {
+	TransactionListItem
+	EmptiedProvisionalAccounts []EmptiedProvisionalAccount `json:"emptiedProvisionalAccounts"`
+}
+
+func DuplicateMergeTransactions(gdb *gorm.DB, input DuplicateMergeInput) (*MergeTransactionResult, error) {
+	keepID := strings.TrimSpace(input.KeepTransactionID)
+	dropID := strings.TrimSpace(input.DropTransactionID)
 	if keepID == "" || dropID == "" || keepID == dropID {
 		return nil, &ValidationError{Message: "Duplicate merge requires exactly 2 distinct transactions."}
 	}
 
-	var result TransactionListItem
-	err := gdb.Transaction(func(tx *gorm.DB) error {
+	var result MergeTransactionResult
+	err := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
 		var keepTx, dropTx db.Transaction
 		if err := tx.Where("id = ?", keepID).First(&keepTx).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -738,11 +750,30 @@ func DuplicateMergeTransactions(gdb *gorm.DB, keepID, dropID string) (*Transacti
 		if keepTx.Kind != "expense" || dropTx.Kind != "expense" {
 			return &ConflictError{Message: "Only expenses can be merged as duplicates."}
 		}
-		if keepTx.Currency != dropTx.Currency || !nullableStringEqual(keepTx.AccountID, dropTx.AccountID) {
-			return &ConflictError{Message: "Duplicate merge requires transactions with the same currency and account."}
+		if keepTx.Currency != dropTx.Currency {
+			return &ConflictError{Message: "Duplicate merge requires transactions with the same currency."}
 		}
 		if keepTx.AmountMinor != dropTx.AmountMinor {
 			return &ConflictError{Message: "Duplicate merge requires transactions with equal amounts."}
+		}
+
+		priorAccountIDs := []string{}
+		if keepTx.AccountID != nil {
+			priorAccountIDs = append(priorAccountIDs, *keepTx.AccountID)
+		}
+		if dropTx.AccountID != nil {
+			priorAccountIDs = append(priorAccountIDs, *dropTx.AccountID)
+		}
+
+		finalAccountID := keepTx.AccountID
+		accountChanged := false
+		if input.HasAccountID {
+			resolvedAccountID, err := resolveOptionalAccountID(tx, input.AccountID, true)
+			if err != nil {
+				return err
+			}
+			finalAccountID = resolvedAccountID
+			accountChanged = !nullableStringEqual(finalAccountID, keepTx.AccountID)
 		}
 
 		if err := tx.Model(&db.TransactionSource{}).Where("transaction_id = ?", dropID).Updates(map[string]any{
@@ -764,11 +795,21 @@ func DuplicateMergeTransactions(gdb *gorm.DB, keepID, dropID string) (*Transacti
 			return err
 		}
 
-		if err := tx.Model(&db.Transaction{}).Where("id = ?", keepID).Updates(map[string]any{
+		updates := map[string]any{
+			"account_id":              finalAccountID,
 			"ambiguous_source_amount": keepTx.AmbiguousSourceAmount || dropTx.AmbiguousSourceAmount,
 			"reviewed":                1,
 			"updated_at_utc":          nowUtc,
-		}).Error; err != nil {
+		}
+		if keepTx.SourceType == "gmail" && (accountChanged || !nullableStringEqual(keepTx.AccountID, dropTx.AccountID)) {
+			updates["manual_override"] = 1
+		}
+		if err := tx.Model(&db.Transaction{}).Where("id = ?", keepID).Updates(updates).Error; err != nil {
+			return err
+		}
+
+		emptied, err := findEmptiedProvisionalAccounts(tx, priorAccountIDs)
+		if err != nil {
 			return err
 		}
 
@@ -776,7 +817,7 @@ func DuplicateMergeTransactions(gdb *gorm.DB, keepID, dropID string) (*Transacti
 		if err != nil {
 			return err
 		}
-		result = *updated
+		result = MergeTransactionResult{TransactionListItem: *updated, EmptiedProvisionalAccounts: emptied}
 		return nil
 	})
 	if err != nil {
@@ -820,38 +861,41 @@ func applyTransactionRemark(current db.Transaction, input *string, userEdited *b
 	return remark, userEdited == nil || *userEdited, nil
 }
 
-func loadValidatedCombineSources(tx *gorm.DB, ids []string) (db.Transaction, int64, error) {
+func loadValidatedCombineSources(tx *gorm.DB, ids []string) (db.Transaction, int64, []string, error) {
 	var rows []db.Transaction
 	if err := tx.Where("id IN ?", ids).Find(&rows).Error; err != nil {
-		return db.Transaction{}, 0, err
+		return db.Transaction{}, 0, nil, err
 	}
 	for _, row := range rows {
 		if row.Kind != "expense" {
-			return db.Transaction{}, 0, &ConflictError{Message: "Only expenses can be combined."}
+			return db.Transaction{}, 0, nil, &ConflictError{Message: "Only expenses can be combined."}
 		}
 	}
 	if len(rows) != len(ids) {
-		return db.Transaction{}, 0, &NotFoundError{Message: "Cannot combine: one or more selected transactions no longer exist."}
+		return db.Transaction{}, 0, nil, &NotFoundError{Message: "Cannot combine: one or more selected transactions no longer exist."}
 	}
 
 	survivorID := ids[0]
 	baseCurrency := rows[0].Currency
-	baseAccountID := rows[0].AccountID
 	var survivor db.Transaction
 	var totalAmount int64
+	priorAccountIDs := []string{}
 	for _, row := range rows {
-		if row.Currency != baseCurrency || !nullableStringEqual(row.AccountID, baseAccountID) {
-			return db.Transaction{}, 0, &ConflictError{Message: "Combine transactions requires all selected transactions to share the same currency and account."}
+		if row.Currency != baseCurrency {
+			return db.Transaction{}, 0, nil, &ConflictError{Message: "Combine transactions requires all selected transactions to share the same currency."}
+		}
+		if row.AccountID != nil {
+			priorAccountIDs = append(priorAccountIDs, *row.AccountID)
 		}
 		if row.ID == survivorID {
 			survivor = row
 		}
 		totalAmount += row.AmountMinor
 	}
-	return survivor, totalAmount, nil
+	return survivor, totalAmount, priorAccountIDs, nil
 }
 
-func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*TransactionListItem, error) {
+func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*MergeTransactionResult, error) {
 	ids := normalizeTransactionIDs(input.TransactionIDs)
 	if len(ids) < 2 {
 		return nil, &ValidationError{Message: "Combine transactions requires at least 2 distinct transactions."}
@@ -870,9 +914,9 @@ func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*Transac
 		category = strings.TrimSpace(*input.Category)
 	}
 
-	var result TransactionListItem
-	err = gdb.Transaction(func(tx *gorm.DB) error {
-		survivor, totalAmount, err := loadValidatedCombineSources(tx, ids)
+	var result MergeTransactionResult
+	err = db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
+		survivor, totalAmount, priorAccountIDs, err := loadValidatedCombineSources(tx, ids)
 		if err != nil {
 			return err
 		}
@@ -938,11 +982,16 @@ func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*Transac
 			return err
 		}
 
+		emptied, err := findEmptiedProvisionalAccounts(tx, priorAccountIDs)
+		if err != nil {
+			return err
+		}
+
 		updated, err := getTransactionItem(tx, survivorID, nil)
 		if err != nil {
 			return err
 		}
-		result = *updated
+		result = MergeTransactionResult{TransactionListItem: *updated, EmptiedProvisionalAccounts: emptied}
 		return nil
 	})
 	if err != nil {

@@ -33,7 +33,15 @@ func POST(w http.ResponseWriter, r *http.Request) {
 
 	switch envelope.Mode {
 	case "duplicate":
-		tx, err := domain.DuplicateMergeTransactions(gdb, envelope.KeepTransactionID, envelope.DropTransactionID)
+		var dupInput domain.DuplicateMergeInput
+		if err := json.Unmarshal(rawBytes, &dupInput); err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "Invalid duplicate merge payload.")
+			return
+		}
+		if _, ok := rawMap["account_id"]; ok {
+			dupInput.HasAccountID = true
+		}
+		tx, err := domain.DuplicateMergeTransactions(gdb, dupInput)
 		if err != nil {
 			httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)
 			return

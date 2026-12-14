@@ -4,6 +4,7 @@ import type {
   MonthlySpendingSummary,
   PaginatedTransactionsResponse,
   TransactionEnrichmentPreview,
+  MergeTransactionResult,
   TransactionListItem,
 } from "./types.generated"
 
@@ -218,7 +219,7 @@ export const duplicateMergeTransactionsApi = (input: {
   keepTransactionId: string
   dropTransactionId: string
 }) =>
-  apiFetch<TransactionListItem>("/api/transactions/merge", {
+  apiFetch<MergeTransactionResult>("/api/transactions/merge", {
     method: "POST",
     body: JSON.stringify({ mode: "duplicate", ...input }),
   })
@@ -234,7 +235,7 @@ export const combineTransactionsApi = (input: {
   occurred_at_utc: string
   note?: string | null
 }) =>
-  apiFetch<TransactionListItem>("/api/transactions/merge", {
+  apiFetch<MergeTransactionResult>("/api/transactions/merge", {
     method: "POST",
     body: JSON.stringify({ mode: "combine", ...input }),
   })

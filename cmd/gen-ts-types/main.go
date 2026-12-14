@@ -143,6 +143,16 @@ var typeSpecs = []structSpec{
 		},
 	},
 	{
+		tsName: "MergeTransactionResult",
+		goType: reflect.TypeOf(domain.MergeTransactionResult{}),
+		overrides: map[string]string{
+			"source_type":     `"gmail" | "manual"`,
+			"manual_override": `0 | 1`,
+			"reviewed":        `0 | 1`,
+			"sourceRoles":     `Array<"card_charge" | "receipt">`,
+		},
+	},
+	{
 		tsName: "GhostRowItem",
 		goType: reflect.TypeOf(domain.GhostRowItem{}),
 	},

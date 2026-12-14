@@ -53,6 +53,12 @@ type AccountOption struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Currency string `json:"currency"`
+	Status   string `json:"status"`
+}
+
+type EmptiedProvisionalAccount struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 func isValidAccountType(t string) bool {
@@ -160,9 +166,44 @@ func ListAccounts(gdb *gorm.DB) ([]AccountSummary, error) {
 
 func ListAccountOptions(gdb *gorm.DB) ([]AccountOption, error) {
 	options := []AccountOption{}
-	err := gdb.Model(&db.Account{}).Select("id", "name", "type", "currency").
+	err := gdb.Model(&db.Account{}).Select("id", "name", "type", "currency", "status").
 		Order("created_at_utc ASC, name ASC").Find(&options).Error
 	return options, err
+}
+
+func findEmptiedProvisionalAccounts(tx *gorm.DB, candidateIDs []string) ([]EmptiedProvisionalAccount, error) {
+	emptied := []EmptiedProvisionalAccount{}
+	seen := map[string]struct{}{}
+	ids := make([]string, 0, len(candidateIDs))
+	for _, id := range candidateIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return emptied, nil
+	}
+	var candidates []EmptiedProvisionalAccount
+	if err := tx.Model(&db.Account{}).Select("id", "name").
+		Where("id IN ? AND status = ?", ids, "provisional").Order("name ASC").Find(&candidates).Error; err != nil {
+		return nil, err
+	}
+	for _, candidate := range candidates {
+		hasRows, err := hasAccountLedgerRows(tx, candidate.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !hasRows {
+			emptied = append(emptied, candidate)
+		}
+	}
+	return emptied, nil
 }
 
 func listAccountsAt(gdb *gorm.DB, now time.Time) ([]AccountSummary, error) {

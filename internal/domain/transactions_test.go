@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"cashnote/internal/db"
@@ -1446,4 +1447,306 @@ func TestDomainMutations_TypedErrors(t *testing.T) {
 	usd := "USD"
 	_, err = UpdateLocaleSettings(gdb, UpdateLocaleInput{CountryCode: "ID", Currency: &usd})
 	assertConflict("locked currency change", err)
+}
+
+func seedBulkProvisionalAccount(t *testing.T, gdb *gorm.DB, id, name string) string {
+	t.Helper()
+	seedTestAccount(t, gdb, id, name, "IDR")
+	if err := gdb.Model(&db.Account{}).Where("id = ?", id).Update("status", "provisional").Error; err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func seedBulkGmailExpense(t *testing.T, gdb *gorm.DB, emailID, accountID string) string {
+	t.Helper()
+	seedTestEmail(t, gdb, emailID, 1795252000000, "2026-11-21T09:00:00Z")
+	id, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: emailID, EmailKind: "receipt", AmountMinor: 20000, Currency: "IDR",
+		OccurredAtUtc: "2026-11-21T09:00:00Z", MerchantRaw: "Shop", Category: "Food", ResolvedAccountID: &accountID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func loadBulkTx(t *testing.T, gdb *gorm.DB, id string) db.Transaction {
+	t.Helper()
+	var tx db.Transaction
+	if err := gdb.Where("id = ?", id).First(&tx).Error; err != nil {
+		t.Fatal(err)
+	}
+	return tx
+}
+
+func bulkTxTagIDs(t *testing.T, gdb *gorm.DB, id string) []string {
+	t.Helper()
+	var ids []string
+	if err := gdb.Model(&db.TransactionTag{}).Where("transaction_id = ?", id).Order("tag_id ASC").Pluck("tag_id", &ids).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ids == nil {
+		ids = []string{}
+	}
+	return ids
+}
+
+func categoryNameByID(t *testing.T, gdb *gorm.DB, id string) string {
+	t.Helper()
+	var cat db.Category
+	if err := gdb.Where("id = ?", id).First(&cat).Error; err != nil {
+		t.Fatal(err)
+	}
+	return cat.Name
+}
+
+func TestBulkUpdateTransactions_AccountCategoryTagsAndReviewed(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctA := seedTestAccount(t, gdb, "bulk-a", "Card A", "IDR")
+	acctB := seedTestAccount(t, gdb, "bulk-b", "Card B", "IDR")
+	tx1 := seedBulkGmailExpense(t, gdb, "bulk-e1", acctA)
+	tx2 := seedBulkGmailExpense(t, gdb, "bulk-e2", acctA)
+	tag, err := CreateTag(gdb, CreateTagInput{Name: "BulkTag"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := "Dining Out"
+	result, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+		TransactionIDs: []string{tx1, tx2}, HasAccountID: true, AccountID: &acctB,
+		HasCategory: true, Category: &cat, HasTagIDs: true, TagIDs: []string{tag.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.UpdatedCount != 2 || result.EmptiedProvisionalAccounts == nil || len(result.EmptiedProvisionalAccounts) != 0 {
+		t.Fatalf("result = %#v, want count 2 and empty non-nil emptied list", result)
+	}
+	for _, id := range []string{tx1, tx2} {
+		row := loadBulkTx(t, gdb, id)
+		if row.AccountID == nil || *row.AccountID != acctB || categoryNameByID(t, gdb, row.CategoryID) != "Dining Out" {
+			t.Fatalf("row %s = %#v, want acct B / Dining Out", id, row.AccountID)
+		}
+		if row.SourceType != "gmail" || row.ManualOverride != 1 {
+			t.Fatalf("row %s manual_override = %d, want 1 for gmail", id, row.ManualOverride)
+		}
+		if row.Reviewed != 0 {
+			t.Fatalf("row %s reviewed = %d, want unchanged 0", id, row.Reviewed)
+		}
+		if got := bulkTxTagIDs(t, gdb, id); len(got) != 1 || got[0] != tag.ID {
+			t.Fatalf("row %s tags = %v, want [%s]", id, got, tag.ID)
+		}
+	}
+	result, err = BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{TransactionIDs: []string{tx1}, MarkReviewed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.UpdatedCount != 1 || loadBulkTx(t, gdb, tx1).Reviewed != 1 {
+		t.Fatalf("mark reviewed result = %#v reviewed=%d", result, loadBulkTx(t, gdb, tx1).Reviewed)
+	}
+}
+
+func TestBulkUpdateTransactions_MarkReviewedOnlyDoesNotSetManualOverrideAndTagClearing(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctA := seedTestAccount(t, gdb, "bulk-a", "Card A", "IDR")
+	tx1 := seedBulkGmailExpense(t, gdb, "bulk-e1", acctA)
+	tx2 := seedBulkGmailExpense(t, gdb, "bulk-e2", acctA)
+	tagA, _ := CreateTag(gdb, CreateTagInput{Name: "One"})
+	tagB, _ := CreateTag(gdb, CreateTagInput{Name: "Two"})
+	if err := setTransactionTags(gdb, tx1, []string{tagA.ID}, NowUtcIsoSeconds()); err != nil {
+		t.Fatal(err)
+	}
+	if err := setTransactionTags(gdb, tx2, []string{tagB.ID}, NowUtcIsoSeconds()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{TransactionIDs: []string{tx1, tx2}, MarkReviewed: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{tx1, tx2} {
+		row := loadBulkTx(t, gdb, id)
+		if row.Reviewed != 1 || row.ManualOverride != 0 {
+			t.Fatalf("row %s reviewed=%d manual=%d, want 1/0", id, row.Reviewed, row.ManualOverride)
+		}
+	}
+	if got := bulkTxTagIDs(t, gdb, tx1); len(got) != 1 || got[0] != tagA.ID {
+		t.Fatalf("tx1 tags after omitted HasTagIDs = %v", got)
+	}
+	if got := bulkTxTagIDs(t, gdb, tx2); len(got) != 1 || got[0] != tagB.ID {
+		t.Fatalf("tx2 tags after omitted HasTagIDs = %v", got)
+	}
+	if _, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{TransactionIDs: []string{tx1, tx2}, HasTagIDs: true, TagIDs: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(bulkTxTagIDs(t, gdb, tx1)) != 0 || len(bulkTxTagIDs(t, gdb, tx2)) != 0 {
+		t.Fatalf("tags not cleared: %v / %v", bulkTxTagIDs(t, gdb, tx1), bulkTxTagIDs(t, gdb, tx2))
+	}
+}
+
+func TestBulkUpdateTransactions_ClearAccountOnGmailExpense(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctA := seedTestAccount(t, gdb, "bulk-a", "Card A", "IDR")
+	tx1 := seedBulkGmailExpense(t, gdb, "bulk-e1", acctA)
+	if _, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{TransactionIDs: []string{tx1}, HasAccountID: true, AccountID: nil}); err != nil {
+		t.Fatal(err)
+	}
+	row := loadBulkTx(t, gdb, tx1)
+	if row.AccountID != nil || row.ManualOverride != 1 {
+		t.Fatalf("row account=%v manual=%d, want NULL/1", row.AccountID, row.ManualOverride)
+	}
+}
+
+func TestBulkUpdateTransactions_TransferConflictRollsBack(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	source := seedTestAccount(t, gdb, "bulk-source", "Funding", "IDR")
+	dest := seedTestAccount(t, gdb, "bulk-dest", "Receiving", "IDR")
+	acctA := seedTestAccount(t, gdb, "bulk-a", "Card A", "IDR")
+	tx1 := seedBulkGmailExpense(t, gdb, "bulk-e1", acctA)
+	transferred, err := ApplyTransfers(gdb, TransferInput{Action: "record", Items: []TransferItemInput{{
+		RequestID: uuid.NewString(), AccountID: source, DestinationAccountID: dest,
+		AmountMinor: 900000, OccurredAtUtc: "2026-11-23T08:00:00Z",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := "Dining Out"
+	_, err = BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+		TransactionIDs: []string{tx1, transferred.Items[0].ID}, HasCategory: true, Category: &cat,
+	})
+	var conflict *ConflictError
+	if !errors.As(err, &conflict) {
+		t.Fatalf("err = %v, want ConflictError", err)
+	}
+	if name := categoryNameByID(t, gdb, loadBulkTx(t, gdb, tx1).CategoryID); name != "Food" {
+		t.Fatalf("expense category changed to %q after rollback", name)
+	}
+}
+
+func TestBulkUpdateTransactions_IncomeRules(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctIDR := seedTestAccount(t, gdb, "bulk-idr", "IDR Card", "IDR")
+	acctUSD := seedTestAccount(t, gdb, "bulk-usd", "USD Card", "USD")
+	expAcct := seedTestAccount(t, gdb, "bulk-exp", "Expense Card", "IDR")
+	expTx := seedBulkGmailExpense(t, gdb, "bulk-e1", expAcct)
+	income, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		Kind: "income", AmountMinor: 50000, OccurredAtUtc: "2026-11-21T08:50:00Z", Remark: "Salary", AccountID: &acctIDR,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag, _ := CreateTag(gdb, CreateTagInput{Name: "IncomeTag"})
+	cat := "Dining Out"
+	result, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+		TransactionIDs: []string{expTx, income.ID}, HasAccountID: true, AccountID: &acctIDR,
+		HasCategory: true, Category: &cat, HasTagIDs: true, TagIDs: []string{tag.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.UpdatedCount != 2 {
+		t.Fatalf("count = %d, want 2", result.UpdatedCount)
+	}
+	// Nil account for income fails atomically.
+	if _, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{TransactionIDs: []string{expTx, income.ID}, HasAccountID: true, AccountID: nil}); err == nil {
+		t.Fatal("expected nil account for income to fail")
+	} else {
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("nil income account err = %v, want ValidationError", err)
+		}
+	}
+	if row := loadBulkTx(t, gdb, expTx); row.AccountID == nil || *row.AccountID != acctIDR {
+		t.Fatalf("expense changed after failed income update: %v", row.AccountID)
+	}
+	// Different-currency account for income fails atomically.
+	if _, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{TransactionIDs: []string{income.ID, expTx}, HasAccountID: true, AccountID: &acctUSD}); err == nil {
+		t.Fatal("expected diff-currency account for income to fail")
+	} else {
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("diff-currency err = %v, want ValidationError", err)
+		}
+	}
+	if row := loadBulkTx(t, gdb, expTx); row.AccountID == nil || *row.AccountID != acctIDR {
+		t.Fatalf("expense changed after diff-currency failure: %v", row.AccountID)
+	}
+}
+
+func TestBulkUpdateTransactions_ErrorPaths(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctA := seedTestAccount(t, gdb, "bulk-a", "Card A", "IDR")
+	tx1 := seedBulkGmailExpense(t, gdb, "bulk-e1", acctA)
+	blank := "  "
+	unknownCat := "No Such Category"
+	missingAcct := "missing-acct"
+	cases := []BulkUpdateTransactionsInput{
+		{TransactionIDs: []string{}},
+		{TransactionIDs: []string{tx1}},
+		{TransactionIDs: []string{tx1}, HasCategory: true, Category: nil},
+		{TransactionIDs: []string{tx1}, HasCategory: true, Category: &blank},
+		{TransactionIDs: []string{tx1}, HasCategory: true, Category: &unknownCat},
+		{TransactionIDs: []string{tx1}, HasAccountID: true, AccountID: &missingAcct},
+		{TransactionIDs: []string{tx1}, HasTagIDs: true, TagIDs: []string{"missing-tag"}},
+	}
+	for i, input := range cases {
+		_, err := BulkUpdateTransactions(gdb, input)
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("case %d err = %v, want ValidationError", i, err)
+		}
+	}
+	_, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{TransactionIDs: []string{"missing-tx"}, MarkReviewed: true})
+	var nfe *NotFoundError
+	if !errors.As(err, &nfe) {
+		t.Fatalf("missing tx err = %v, want NotFoundError", err)
+	}
+}
+
+func TestBulkUpdateTransactions_EmptiedProvisionalAccounts(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	confirmed := seedTestAccount(t, gdb, "bulk-confirmed", "Confirmed", "IDR")
+	provZ := seedBulkProvisionalAccount(t, gdb, "bulk-prov-z", "Zebra Provisional")
+	provA := seedBulkProvisionalAccount(t, gdb, "bulk-prov-a", "Alpha Provisional")
+	provWithRecon := seedBulkProvisionalAccount(t, gdb, "bulk-prov-recon", "Recon Provisional")
+	provWithOther := seedBulkProvisionalAccount(t, gdb, "bulk-prov-other", "Other Provisional")
+
+	txZ := seedBulkGmailExpense(t, gdb, "bulk-ez", provZ)
+	txA := seedBulkGmailExpense(t, gdb, "bulk-ea", provA)
+	txRecon := seedBulkGmailExpense(t, gdb, "bulk-erecon", provWithRecon)
+	txOtherMoved := seedBulkGmailExpense(t, gdb, "bulk-eother1", provWithOther)
+	_ = seedBulkGmailExpense(t, gdb, "bulk-eother2", provWithOther)
+	txConfirmed := seedBulkGmailExpense(t, gdb, "bulk-econf", confirmed)
+
+	if err := gdb.Create(&db.AccountReconciliation{
+		ID: "bulk-recon-1", AccountID: provWithRecon, Currency: "IDR",
+		ComputedBalanceMinor: 0, ActualBalanceMinor: 0, RecordedAtUtc: "2026-11-21T09:00:00Z",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+		TransactionIDs: []string{txZ, txA, txRecon, txOtherMoved, txConfirmed},
+		HasAccountID:   true, AccountID: &confirmed,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []EmptiedProvisionalAccount{
+		{ID: provA, Name: "Alpha Provisional"},
+		{ID: provZ, Name: "Zebra Provisional"},
+	}
+	if len(result.EmptiedProvisionalAccounts) != len(want) {
+		t.Fatalf("emptied = %#v, want %#v", result.EmptiedProvisionalAccounts, want)
+	}
+	for i := range want {
+		if result.EmptiedProvisionalAccounts[i] != want[i] {
+			t.Fatalf("emptied = %#v, want %#v", result.EmptiedProvisionalAccounts, want)
+		}
+	}
+	for _, id := range []string{provA, provZ} {
+		var cnt int64
+		gdb.Model(&db.Account{}).Where("id = ?", id).Count(&cnt)
+		if cnt != 1 {
+			t.Fatalf("provisional account %s was deleted, count=%d", id, cnt)
+		}
+	}
 }

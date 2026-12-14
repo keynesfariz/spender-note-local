@@ -48,12 +48,32 @@ func TestListAccountOptions_PreservesSummaryOrderAndCurrentNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []AccountOption{
-		{ID: secondID, Name: "First alphabetically", Type: "credit_card", Currency: "IDR"},
-		{ID: firstID, Name: "Renamed card", Type: "credit_card", Currency: "IDR"},
-		{ID: newestID, Name: "A more recent card", Type: "credit_card", Currency: "IDR"},
+		{ID: secondID, Name: "First alphabetically", Type: "credit_card", Currency: "IDR", Status: "confirmed"},
+		{ID: firstID, Name: "Renamed card", Type: "credit_card", Currency: "IDR", Status: "confirmed"},
+		{ID: newestID, Name: "A more recent card", Type: "credit_card", Currency: "IDR", Status: "confirmed"},
 	}
 	if !reflect.DeepEqual(options, want) {
 		t.Fatalf("options = %#v, want %#v", options, want)
+	}
+}
+
+func TestListAccountOptions_IncludesProvisionalStatus(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	confirmedID := seedTestAccount(t, gdb, "confirmed-acct", "Confirmed Card", "IDR")
+	provisionalID := seedTestAccount(t, gdb, "provisional-acct", "Provisional Card", "IDR")
+	if err := gdb.Model(&db.Account{}).Where("id = ?", provisionalID).Update("status", "provisional").Error; err != nil {
+		t.Fatal(err)
+	}
+	options, err := ListAccountOptions(gdb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusByID := map[string]string{}
+	for _, opt := range options {
+		statusByID[opt.ID] = opt.Status
+	}
+	if statusByID[confirmedID] != "confirmed" || statusByID[provisionalID] != "provisional" {
+		t.Fatalf("statuses = %#v, want confirmed/provisional", statusByID)
 	}
 }
 

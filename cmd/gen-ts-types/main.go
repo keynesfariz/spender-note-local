@@ -53,7 +53,21 @@ var typeSpecs = []structSpec{
 		tsName: "CountryLocaleInfo",
 		goType: reflect.TypeOf(domain.CountryLocaleInfo{}),
 	},
-	{tsName: "AccountOption", goType: reflect.TypeOf(domain.AccountOption{})},
+	{
+		tsName: "AccountOption",
+		goType: reflect.TypeOf(domain.AccountOption{}),
+		overrides: map[string]string{
+			"status": "AccountStatus",
+		},
+	},
+	{
+		tsName: "EmptiedProvisionalAccount",
+		goType: reflect.TypeOf(domain.EmptiedProvisionalAccount{}),
+	},
+	{
+		tsName: "BulkUpdateTransactionsResult",
+		goType: reflect.TypeOf(domain.BulkUpdateTransactionsResult{}),
+	},
 	{tsName: "TransactionInspectorSource", goType: reflect.TypeOf(domain.TransactionInspectorSource{})},
 	{tsName: "TransactionInspectorNeighbors", goType: reflect.TypeOf(domain.TransactionInspectorNeighbors{})},
 	{tsName: "TransactionInspectorView", goType: reflect.TypeOf(domain.TransactionInspectorView{})},

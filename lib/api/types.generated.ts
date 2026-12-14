@@ -73,6 +73,17 @@ export interface AccountOption {
   name: string
   type: string
   currency: string
+  status: AccountStatus
+}
+
+export interface EmptiedProvisionalAccount {
+  id: string
+  name: string
+}
+
+export interface BulkUpdateTransactionsResult {
+  updatedCount: number
+  emptiedProvisionalAccounts: EmptiedProvisionalAccount[]
 }
 
 export interface TransactionInspectorSource {

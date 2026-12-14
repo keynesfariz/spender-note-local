@@ -38,7 +38,7 @@ type TransactionListPaginationProps = {
   onPageChange: (nextPage: number) => void
 }
 
-type TransactionListActionProps = {
+export type TransactionListActionProps = {
   onSelectTransaction: (id: string) => void
   onMarkAsTransfer: (selected: TransactionListItem[]) => void
   onMarkReviewed: (ids: string[]) => void
@@ -50,7 +50,7 @@ type TransactionListActionProps = {
   onResetDeleteError: () => void
 }
 
-type TransactionListSelectionProps = {
+export type TransactionListSelectionProps = {
   selectedTransactions: TransactionListItem[]
   deleteDialogOpen: boolean
   onDeleteDialogOpenChange: (open: boolean) => void

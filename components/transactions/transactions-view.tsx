@@ -371,43 +371,44 @@ function ConfiguredTransactionsView({
               unreviewed: !queryState.filters.unreviewed,
             })
           }
-          selectedTransactions={controller.selectedTransactions}
-          deleteDialogOpen={controller.deleteDialogOpen}
-          onDeleteDialogOpenChange={controller.setDeleteDialogOpen}
-          onToggleRow={controller.selection.toggleRow}
-          onToggleSelectAll={controller.selection.toggleSelectAll}
-          onOpenMerge={controller.openMerge}
-          onBulkEdit={controller.openBulkEdit}
-          onSelectTransaction={controller.review.open}
-          onMarkAsTransfer={(selected) =>
-            controller.setTransferTargets(
-              selected.map((transaction) => ({
-                transaction,
-                title: transaction.remark,
-              }))
-            )
-          }
-          onMarkReviewed={controller.mutations.markReviewedMutation.mutate}
-          isMarkingReviewed={
-            controller.mutations.markReviewedMutation.isPending
-          }
-          reviewErrorMessage={getQueryErrorMessage(
-            controller.mutations.markReviewedMutation.isError,
-            controller.mutations.markReviewedMutation.error,
-            "Failed to mark transactions reviewed."
-          )}
-          onDeleteSelected={(ids) =>
-            controller.mutations.deleteTransactionsMutation.mutate(ids)
-          }
-          isDeleting={controller.mutations.deleteTransactionsMutation.isPending}
-          deleteErrorMessage={getQueryErrorMessage(
-            controller.mutations.deleteTransactionsMutation.isError,
-            controller.mutations.deleteTransactionsMutation.error,
-            "Failed to delete transactions."
-          )}
-          onResetDeleteError={
-            controller.mutations.deleteTransactionsMutation.reset
-          }
+          selection={{
+            selectedTransactions: controller.selectedTransactions,
+            deleteDialogOpen: controller.deleteDialogOpen,
+            onDeleteDialogOpenChange: controller.setDeleteDialogOpen,
+            onToggleRow: controller.selection.toggleRow,
+            onToggleSelectAll: controller.selection.toggleSelectAll,
+            onOpenMerge: controller.openMerge,
+            onBulkEdit: controller.openBulkEdit,
+          }}
+          actions={{
+            onSelectTransaction: controller.review.open,
+            onMarkAsTransfer: (selected) =>
+              controller.setTransferTargets(
+                selected.map((transaction) => ({
+                  transaction,
+                  title: transaction.remark,
+                }))
+              ),
+            onMarkReviewed: controller.mutations.markReviewedMutation.mutate,
+            isMarkingReviewed:
+              controller.mutations.markReviewedMutation.isPending,
+            reviewErrorMessage: getQueryErrorMessage(
+              controller.mutations.markReviewedMutation.isError,
+              controller.mutations.markReviewedMutation.error,
+              "Failed to mark transactions reviewed."
+            ),
+            onDeleteSelected: (ids) =>
+              controller.mutations.deleteTransactionsMutation.mutate(ids),
+            isDeleting:
+              controller.mutations.deleteTransactionsMutation.isPending,
+            deleteErrorMessage: getQueryErrorMessage(
+              controller.mutations.deleteTransactionsMutation.isError,
+              controller.mutations.deleteTransactionsMutation.error,
+              "Failed to delete transactions."
+            ),
+            onResetDeleteError:
+              controller.mutations.deleteTransactionsMutation.reset,
+          }}
         />
 
         <TabsContent value="skipped">

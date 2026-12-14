@@ -5,13 +5,16 @@ import dynamic from "next/dynamic"
 import Link from "next/link"
 import type { ComponentProps } from "react"
 
-import type { ManualMergeMode } from "@/components/transactions/manual-merge-dialog"
 import {
   AllDatesButton,
   ThisMonthButton,
   TransactionDateNavigation,
 } from "@/components/transactions/transaction-date-navigation"
-import { TransactionList } from "@/components/transactions/transaction-list"
+import {
+  TransactionList,
+  type TransactionListActionProps,
+  type TransactionListSelectionProps,
+} from "@/components/transactions/transaction-list"
 import { TransactionListFilters } from "@/components/transactions/transaction-list-filters"
 import { preloadAddTransactionDialog } from "@/components/transactions/transaction-ledger-dialogs"
 import {
@@ -264,22 +267,8 @@ type TransactionsLedgerTabPanelProps = {
   onUpdateRange: (range: { from: string; to: string }) => void
   onToggleAllDates: () => void
   onToggleUnreviewed: () => void
-  selectedTransactions: TransactionListItem[]
-  deleteDialogOpen: boolean
-  onDeleteDialogOpenChange: (open: boolean) => void
-  onToggleRow: (id: string, checked: boolean) => void
-  onToggleSelectAll: (ids: string[], checked: boolean) => void
-  onOpenMerge: (mode: ManualMergeMode) => void
-  onBulkEdit: () => void
-  onSelectTransaction: (id: string) => void
-  onMarkAsTransfer: (selected: TransactionListItem[]) => void
-  onMarkReviewed: (ids: string[]) => void
-  isMarkingReviewed: boolean
-  reviewErrorMessage: string | null
-  onDeleteSelected: (ids: string[]) => void
-  isDeleting: boolean
-  deleteErrorMessage: string | null
-  onResetDeleteError: () => void
+  selection: TransactionListSelectionProps
+  actions: TransactionListActionProps
 }
 
 export function TransactionsLedgerTabPanel(
@@ -343,26 +332,8 @@ export function TransactionsLedgerTabPanel(
           totalCount: props.totalCount,
           onPageChange: props.onPageChange,
         }}
-        selection={{
-          selectedTransactions: props.selectedTransactions,
-          deleteDialogOpen: props.deleteDialogOpen,
-          onDeleteDialogOpenChange: props.onDeleteDialogOpenChange,
-          onToggleRow: props.onToggleRow,
-          onToggleSelectAll: props.onToggleSelectAll,
-          onOpenMerge: props.onOpenMerge,
-          onBulkEdit: props.onBulkEdit,
-        }}
-        actions={{
-          onSelectTransaction: props.onSelectTransaction,
-          onMarkAsTransfer: props.onMarkAsTransfer,
-          onMarkReviewed: props.onMarkReviewed,
-          isMarkingReviewed: props.isMarkingReviewed,
-          reviewErrorMessage: props.reviewErrorMessage,
-          onDeleteSelected: props.onDeleteSelected,
-          isDeleting: props.isDeleting,
-          deleteErrorMessage: props.deleteErrorMessage,
-          onResetDeleteError: props.onResetDeleteError,
-        }}
+        selection={props.selection}
+        actions={props.actions}
       />
     </TabsContent>
   )

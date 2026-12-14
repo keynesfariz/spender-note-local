@@ -67,7 +67,7 @@ export function buildSentinelItems(
   )
 }
 
-export function getFallbackAccountItem(
+function getFallbackAccountItem(
   accounts: readonly AccountOption[],
   sentinels: readonly AccountSelectSentinel[],
   value: string | null | undefined,

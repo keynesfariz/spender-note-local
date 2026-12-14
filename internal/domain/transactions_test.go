@@ -1729,6 +1729,61 @@ func TestBulkUpdateTransactions_EmptiedProvisionalAccounts(t *testing.T) {
 	}
 }
 
+func TestBulkUpdateTransactions_TooManyIDsRejected(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctA := seedTestAccount(t, gdb, "bulk-a", "Card A", "IDR")
+	acctB := seedTestAccount(t, gdb, "bulk-b", "Card B", "IDR")
+	tx1 := seedBulkGmailExpense(t, gdb, "bulk-e1", acctA)
+	tag, err := CreateTag(gdb, CreateTagInput{Name: "CapTag"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setTransactionTags(gdb, tx1, []string{tag.ID}, NowUtcIsoSeconds()); err != nil {
+		t.Fatal(err)
+	}
+	cat := "Dining Out"
+
+	ids := make([]string, 0, 101)
+	ids = append(ids, tx1)
+	for i := 1; i <= 100; i++ {
+		ids = append(ids, fmt.Sprintf("missing-tx-%d", i))
+	}
+	before := loadBulkTx(t, gdb, tx1)
+	_, err = BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+		TransactionIDs: ids, HasAccountID: true, AccountID: &acctB,
+		HasCategory: true, Category: &cat, HasTagIDs: true, TagIDs: []string{},
+		MarkReviewed: true,
+	})
+	var ve *ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err = %v, want ValidationError", err)
+	}
+	after := loadBulkTx(t, gdb, tx1)
+	if after.AccountID == nil || *after.AccountID != *before.AccountID ||
+		after.CategoryID != before.CategoryID || after.Reviewed != before.Reviewed ||
+		after.ManualOverride != before.ManualOverride || after.UpdatedAtUtc != before.UpdatedAtUtc {
+		t.Fatalf("row changed after cap rejection: before=%#v after=%#v", before, after)
+	}
+	if got := bulkTxTagIDs(t, gdb, tx1); len(got) != 1 || got[0] != tag.ID {
+		t.Fatalf("tags after cap rejection = %v, want [%s]", got, tag.ID)
+	}
+
+	// More than 100 raw IDs that dedupe to 100 or fewer pass the cap.
+	repeated := make([]string, 0, 101)
+	for i := 0; i < 101; i++ {
+		repeated = append(repeated, tx1)
+	}
+	result, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+		TransactionIDs: repeated, MarkReviewed: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.UpdatedCount != 1 || loadBulkTx(t, gdb, tx1).Reviewed != 1 {
+		t.Fatalf("deduped result = %#v reviewed=%d, want count 1 / reviewed 1", result, loadBulkTx(t, gdb, tx1).Reviewed)
+	}
+}
+
 func seedMergeGmailExpense(t *testing.T, gdb *gorm.DB, emailID string, amount int64, currency string, accountID *string) string {
 	t.Helper()
 	seedTestEmail(t, gdb, emailID, 1795253000000, "2026-11-21T10:00:00Z")

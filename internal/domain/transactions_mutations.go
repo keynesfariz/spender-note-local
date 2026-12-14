@@ -634,6 +634,11 @@ func BulkUpdateTransactions(gdb *gorm.DB, input BulkUpdateTransactionsInput) (*B
 	if !input.HasAccountID && !input.HasCategory && !input.HasTagIDs && !input.MarkReviewed {
 		return nil, &ValidationError{Message: "Select at least one change to apply."}
 	}
+	// Cap after dedupe: a raw list longer than 100 that collapses to at most
+	// 100 distinct IDs still passes because the effective batch is bounded.
+	if len(ids) > 100 {
+		return nil, &ValidationError{Message: "Select at most 100 transactions to update."}
+	}
 
 	var result BulkUpdateTransactionsResult
 	err := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
@@ -702,25 +707,42 @@ func BulkUpdateTransactions(gdb *gorm.DB, input BulkUpdateTransactionsInput) (*B
 
 		dataChanged := input.HasAccountID || input.HasCategory || input.HasTagIDs
 		nowUtc := NowUtcIsoSeconds()
-		for _, row := range ordered {
-			updates := map[string]any{"updated_at_utc": nowUtc}
-			if input.HasAccountID {
-				updates["account_id"] = resolvedAccountID
-			}
-			if input.HasCategory {
-				updates["category_id"] = categoryID
-			}
-			if dataChanged && row.SourceType == "gmail" {
-				updates["manual_override"] = 1
-			}
-			if input.MarkReviewed {
-				updates["reviewed"] = 1
-			}
-			if err := tx.Model(&db.Transaction{}).Where("id = ?", row.ID).Updates(updates).Error; err != nil {
+		updates := map[string]any{"updated_at_utc": nowUtc}
+		if input.HasAccountID {
+			updates["account_id"] = resolvedAccountID
+		}
+		if input.HasCategory {
+			updates["category_id"] = categoryID
+		}
+		if input.MarkReviewed {
+			updates["reviewed"] = 1
+		}
+		if err := tx.Model(&db.Transaction{}).Where("id IN ?", ids).Updates(updates).Error; err != nil {
+			return err
+		}
+		if dataChanged {
+			if err := tx.Model(&db.Transaction{}).
+				Where("id IN ? AND source_type = 'gmail'", ids).
+				Update("manual_override", 1).Error; err != nil {
 				return err
 			}
-			if input.HasTagIDs {
-				if err := setTransactionTags(tx, row.ID, tagIDs, nowUtc); err != nil {
+		}
+		if input.HasTagIDs {
+			if err := tx.Where("transaction_id IN ?", ids).Delete(&db.TransactionTag{}).Error; err != nil {
+				return err
+			}
+			if len(tagIDs) > 0 {
+				rows := make([]db.TransactionTag, 0, len(ids)*len(tagIDs))
+				for _, id := range ids {
+					for _, tagID := range tagIDs {
+						rows = append(rows, db.TransactionTag{
+							TransactionID: id,
+							TagID:         tagID,
+							CreatedAtUtc:  nowUtc,
+						})
+					}
+				}
+				if err := tx.CreateInBatches(&rows, 100).Error; err != nil {
 					return err
 				}
 			}

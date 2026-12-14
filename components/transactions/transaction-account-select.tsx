@@ -12,9 +12,9 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
+  buildAccountSelectItems,
   buildSentinelItems,
   filterAccountsByCurrency,
-  getFallbackAccountItem,
   groupAccountOptions,
   isProvisionalAccount,
   type AccountSelectSentinel,
@@ -87,19 +87,93 @@ function sentinelFromPrimitive(
   return value ? { value, label: label ?? "" } : null
 }
 
-function composeAccountSelectItems(
-  grouped: ReturnType<typeof groupAccountOptions>,
-  sentinelItems: readonly AccountSelectSentinel[],
-  fallback: ReturnType<typeof getFallbackAccountItem>
+function useAccountSelectSentinel(
+  sentinel: AccountSelectSentinel | null | undefined
 ) {
-  const composed = [
-    ...sentinelItems,
-    ...[...grouped.confirmed, ...grouped.provisional].map((account) => ({
-      value: account.id,
-      label: account.name,
-    })),
-  ]
-  return fallback ? [...composed, fallback] : composed
+  const sentinelValue = sentinel?.value
+  const sentinelLabel = sentinel?.label
+  return useMemo(
+    () => sentinelFromPrimitive(sentinelValue, sentinelLabel),
+    [sentinelValue, sentinelLabel]
+  )
+}
+
+function SentinelRows({
+  sentinels,
+}: {
+  sentinels: readonly AccountSelectSentinel[]
+}) {
+  return (
+    <>
+      {sentinels.map((sentinel) => (
+        <AccountItemRow
+          key={sentinel.value}
+          value={sentinel.value}
+          label={sentinel.label}
+        />
+      ))}
+    </>
+  )
+}
+
+function ConfirmedGroup({ accounts }: { accounts: AccountOption[] }) {
+  return (
+    <SelectGroup>
+      {accounts.map((account) => (
+        <AccountItemRow
+          key={account.id}
+          value={account.id}
+          label={account.name}
+        />
+      ))}
+    </SelectGroup>
+  )
+}
+
+function FallbackRow({
+  items,
+  accounts,
+  sentinels,
+  value,
+}: {
+  items: ReturnType<typeof buildAccountSelectItems>
+  accounts: readonly AccountOption[]
+  sentinels: readonly AccountSelectSentinel[]
+  value: string
+}) {
+  const knownValues = new Set([
+    ...accounts.map((account) => account.id),
+    ...sentinels.map((sentinel) => sentinel.value),
+  ])
+  const fallbackItem = items.find(
+    (item) => item.value === value && !knownValues.has(item.value)
+  )
+  if (!fallbackItem) return null
+  return (
+    <AccountItemRow value={fallbackItem.value} label={fallbackItem.label} />
+  )
+}
+
+function AccountSelectTrigger({
+  ariaLabel,
+  placeholder,
+  provisional,
+  triggerClassName,
+}: {
+  ariaLabel?: string
+  placeholder?: string
+  provisional: boolean
+  triggerClassName?: string
+}) {
+  return (
+    <SelectTrigger
+      className={triggerClassName ?? "w-full"}
+      aria-label={ariaLabel}
+    >
+      <SelectValue placeholder={placeholder} />
+      {provisional ? <ProvisionalBadge className="ml-auto" /> : null}
+    </SelectTrigger>
+  )
 }
 
 export function TransactionAccountSelect({
@@ -123,32 +197,22 @@ export function TransactionAccountSelect({
     () => groupAccountOptions(filteredAccounts),
     [filteredAccounts]
   )
-  const noChangeValue = noChange?.value
-  const noChangeLabel = noChange?.label
-  const unassignedValue = unassigned?.value
-  const unassignedLabel = unassigned?.label
+  const noChangeSentinel = useAccountSelectSentinel(noChange)
+  const unassignedSentinel = useAccountSelectSentinel(unassigned)
   const sentinels = useMemo(
-    () =>
-      buildSentinelItems(
-        sentinelFromPrimitive(noChangeValue, noChangeLabel),
-        sentinelFromPrimitive(unassignedValue, unassignedLabel)
-      ),
-    [noChangeValue, noChangeLabel, unassignedValue, unassignedLabel]
+    () => buildSentinelItems(noChangeSentinel, unassignedSentinel),
+    [noChangeSentinel, unassignedSentinel]
   )
   const items = useMemo(
     () =>
-      composeAccountSelectItems(
-        grouped,
-        sentinels,
-        getFallbackAccountItem(filteredAccounts, sentinels, value, fallbackLabel)
-      ),
-    [grouped, filteredAccounts, sentinels, value, fallbackLabel]
-  )
-  const fallbackItem = getFallbackAccountItem(
-    filteredAccounts,
-    sentinels,
-    value,
-    fallbackLabel
+      buildAccountSelectItems({
+        accounts: filteredAccounts,
+        value,
+        noChange: noChangeSentinel,
+        unassigned: unassignedSentinel,
+        fallbackLabel,
+      }),
+    [filteredAccounts, value, noChangeSentinel, unassignedSentinel, fallbackLabel]
   )
   const selectedProvisional = isProvisionalAccount(filteredAccounts, value)
 
@@ -159,31 +223,22 @@ export function TransactionAccountSelect({
       disabled={disabled}
       onValueChange={(next) => onValueChange(next ?? "")}
     >
-      <SelectTrigger className={triggerClassName ?? "w-full"} aria-label={ariaLabel}>
-        <SelectValue placeholder={placeholder} />
-        {selectedProvisional ? <ProvisionalBadge className="ml-auto" /> : null}
-      </SelectTrigger>
+      <AccountSelectTrigger
+        ariaLabel={ariaLabel}
+        placeholder={placeholder}
+        provisional={selectedProvisional}
+        triggerClassName={triggerClassName}
+      />
       <SelectContent>
-        {sentinels.map((sentinel) => (
-          <AccountItemRow
-            key={sentinel.value}
-            value={sentinel.value}
-            label={sentinel.label}
-          />
-        ))}
-        <SelectGroup>
-          {grouped.confirmed.map((account) => (
-            <AccountItemRow
-              key={account.id}
-              value={account.id}
-              label={account.name}
-            />
-          ))}
-        </SelectGroup>
+        <SentinelRows sentinels={sentinels} />
+        <ConfirmedGroup accounts={grouped.confirmed} />
         <ProvisionalGroup accounts={grouped.provisional} />
-        {fallbackItem ? (
-          <AccountItemRow value={fallbackItem.value} label={fallbackItem.label} />
-        ) : null}
+        <FallbackRow
+          items={items}
+          accounts={filteredAccounts}
+          sentinels={sentinels}
+          value={value}
+        />
       </SelectContent>
     </Select>
   )

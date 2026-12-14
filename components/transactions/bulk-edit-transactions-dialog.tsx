@@ -214,6 +214,22 @@ function useBulkEditController({
     },
   })
 
+  const onAccountChange = (value: string) =>
+    setState((prev) => setBulkEditAccount(prev, value))
+  const onCategoryChange = (value: string) =>
+    setState((prev) => setBulkEditCategory(prev, value))
+  const onTagsChange: Dispatch<SetStateAction<string[]>> = (action) =>
+    setState((prev) =>
+      setBulkEditTags(prev, resolveNextTagIds(prev.selectedTagIds, action))
+    )
+  const onToggleSyncTags = () =>
+    setState((prev) => toggleBulkEditSyncTags(prev))
+  const onResetTags = () => setState((prev) => resetBulkEditTags(prev))
+  const onMarkReviewedChange = (checked: boolean) =>
+    setState((prev) => setBulkEditMarkReviewed(prev, checked))
+  const onTagCreatePendingChange = (pending: boolean) =>
+    setTagCreatePending(pending)
+
   const canApply = canApplyBulkEdit(state, tagCreatePending, mutation.isPending)
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -235,8 +251,13 @@ function useBulkEditController({
     canApply,
     isPending: mutation.isPending,
     handleSubmit,
-    setState,
-    setTagCreatePending,
+    onAccountChange,
+    onCategoryChange,
+    onTagsChange,
+    onToggleSyncTags,
+    onResetTags,
+    onMarkReviewedChange,
+    onTagCreatePendingChange,
   }
 }
 
@@ -255,13 +276,6 @@ export function BulkEditTransactionsDialog({
     onClose,
     onSuccess,
   })
-  const { setState } = controller
-  const patchTags: Dispatch<SetStateAction<string[]>> = (action) => {
-    setState((prev) =>
-      setBulkEditTags(prev, resolveNextTagIds(prev.selectedTagIds, action))
-    )
-  }
-
   return (
     <Dialog
       open={open}
@@ -297,21 +311,13 @@ export function BulkEditTransactionsDialog({
             sessionKey={sessionKey}
             selectedCount={transactions.length}
             formError={controller.formError}
-            onAccountChange={(value) =>
-              setState((prev) => setBulkEditAccount(prev, value))
-            }
-            onCategoryChange={(value) =>
-              setState((prev) => setBulkEditCategory(prev, value))
-            }
-            onTagsChange={patchTags}
-            onToggleSyncTags={() =>
-              setState((prev) => toggleBulkEditSyncTags(prev))
-            }
-            onResetTags={() => setState((prev) => resetBulkEditTags(prev))}
-            onMarkReviewedChange={(checked) =>
-              setState((prev) => setBulkEditMarkReviewed(prev, checked))
-            }
-            onTagCreatePendingChange={controller.setTagCreatePending}
+            onAccountChange={controller.onAccountChange}
+            onCategoryChange={controller.onCategoryChange}
+            onTagsChange={controller.onTagsChange}
+            onToggleSyncTags={controller.onToggleSyncTags}
+            onResetTags={controller.onResetTags}
+            onMarkReviewedChange={controller.onMarkReviewedChange}
+            onTagCreatePendingChange={controller.onTagCreatePendingChange}
           />
 
           <DialogFooter className="border-t px-6 py-3">

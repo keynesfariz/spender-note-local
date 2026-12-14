@@ -168,34 +168,23 @@ function sharedCategoryLabel(selected: readonly BulkEditSelectedRow[]): string {
   return `No change (${selected[0].category})`
 }
 
-function buildTagUnion(selected: readonly BulkEditSelectedRow[]): string[] {
+function collectSelectedTags(selected: readonly BulkEditSelectedRow[]): {
+  tagIds: string[]
+  options: TransactionTagItem[]
+} {
   const seen = new Set<string>()
-  const union: string[] = []
-  for (const tx of selected) {
-    for (const tag of tx.tags) {
-      if (!seen.has(tag.id)) {
-        seen.add(tag.id)
-        union.push(tag.id)
-      }
-    }
-  }
-  return union
-}
-
-function buildFallbackTagOptions(
-  selected: readonly BulkEditSelectedRow[]
-): TransactionTagItem[] {
-  const seen = new Set<string>()
+  const tagIds: string[] = []
   const options: TransactionTagItem[] = []
   for (const tx of selected) {
     for (const tag of tx.tags) {
       if (!seen.has(tag.id)) {
         seen.add(tag.id)
+        tagIds.push(tag.id)
         options.push({ id: tag.id, name: tag.name })
       }
     }
   }
-  return options
+  return { tagIds, options }
 }
 
 function sortedTagIdKey(tags: readonly TransactionTagItem[]): string {
@@ -216,11 +205,12 @@ function computeHasDifferingTags(
 export function deriveBulkEditInitialState(
   selected: readonly BulkEditSelectedRow[]
 ): BulkEditInitialState {
+  const { tagIds, options } = collectSelectedTags(selected)
   return {
     accountLabel: sharedAccountLabel(selected),
     categoryLabel: sharedCategoryLabel(selected),
-    initialTagIds: buildTagUnion(selected),
-    fallbackTagOptions: buildFallbackTagOptions(selected),
+    initialTagIds: tagIds,
+    fallbackTagOptions: options,
     hasDifferingTags: computeHasDifferingTags(selected),
     hasUnreviewed: selected.some((tx) => tx.reviewed === 0),
   }
@@ -229,7 +219,7 @@ export function deriveBulkEditInitialState(
 export function createBulkEditDraftState(
   selected: readonly BulkEditSelectedRow[]
 ): BulkEditDraftState {
-  const initialTagIds = buildTagUnion(selected)
+  const { tagIds: initialTagIds } = collectSelectedTags(selected)
   return {
     accountValue: BULK_EDIT_NO_CHANGE_ACCOUNT,
     accountDirty: false,

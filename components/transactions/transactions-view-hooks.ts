@@ -13,7 +13,7 @@ import {
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import type { TransactionSourceFilter } from "@/components/transactions/transaction-list-filters"
 import { useLedgerFreshnessPolling } from "@/hooks/use-ledger-freshness-polling"
@@ -295,29 +295,16 @@ export function useTransactionDialogSessions(
 ) {
   const [bulkEditSession, setBulkEditSession] =
     useState<TransactionDialogSession<TransactionListItem> | null>(null)
-  const bulkEditSessionRef =
-    useRef<TransactionDialogSession<TransactionListItem> | null>(null)
   const [mergeSession, setMergeSession] =
     useState<MergeDialogSession<TransactionListItem> | null>(null)
-  const mergeSessionRef =
-    useRef<MergeDialogSession<TransactionListItem> | null>(null)
   const openBulkEdit = useCallback(() => {
-    const session = createDialogSession(
-      bulkEditSessionRef.current,
-      selectedTransactions
-    )
-    bulkEditSessionRef.current = session
-    setBulkEditSession(session)
+    setBulkEditSession((prev) => createDialogSession(prev, selectedTransactions))
   }, [selectedTransactions])
   const openMerge = useCallback(
     (mode: "duplicate" | "combine") => {
-      const session = createMergeDialogSession(
-        mergeSessionRef.current,
-        mode,
-        selectedTransactions
+      setMergeSession((prev) =>
+        createMergeDialogSession(prev, mode, selectedTransactions)
       )
-      mergeSessionRef.current = session
-      setMergeSession(session)
     },
     [selectedTransactions]
   )

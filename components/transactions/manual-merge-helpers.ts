@@ -53,8 +53,8 @@ export function resolveSyncedAccountValue(
 export function resolveDuplicateMergePayload(
   transactions: TransactionListItem[],
   keepId: string,
-  survivingAccountValue?: string,
-  accountsDiffer = false
+  survivingAccountValue: string,
+  accountsDiffer: boolean
 ): DuplicateMergePayload {
   if (transactions.length !== 2 || !keepId) {
     throw new Error("Choose which transaction to keep.")
@@ -67,7 +67,6 @@ export function resolveDuplicateMergePayload(
     keepTransactionId: keepId,
     dropTransactionId: dropTx.id,
   }
-  if (survivingAccountValue === undefined) return payload
   const keepTx = transactions.find((tx) => tx.id === keepId)
   return withSurvivingAccount(
     payload,

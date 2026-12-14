@@ -214,7 +214,7 @@ func resolveEnrichedRemark(result *llm.EnrichResult, examples []string, sources 
 }
 
 func EnrichTransactionsFromSources(gdb *gorm.DB, ctx context.Context, transactionIDs []string) (*TransactionEnrichmentPreview, error) {
-	ids := normalizeTransactionIDs(transactionIDs)
+	ids := normalizeIDs(transactionIDs)
 	if len(ids) == 0 {
 		return nil, &ValidationError{Message: "Select at least one transaction to enrich."}
 	}

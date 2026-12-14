@@ -147,10 +147,8 @@ func TestDuplicateMergeTransactions_TransfersEmailsWithoutDismissingAndMarksRevi
 func TestCombineTransactions_SumsAmountsLocksOverrideTransfersEmailsAndMarksReviewed(t *testing.T) {
 	gdb := openDomainTestDB(t)
 	acctA := seedTestAccount(t, gdb, "acct-a", "GoPay", "IDR")
-	acctB := seedTestAccount(t, gdb, "acct-b", "BCA", "IDR")
 	seedTestEmail(t, gdb, "e-food", 1795251000000, "2026-11-21T08:50:00Z")
 	seedTestEmail(t, gdb, "e-tip", 1795251060000, "2026-11-21T08:51:00Z")
-	seedTestEmail(t, gdb, "e-other", 1795251120000, "2026-11-21T08:52:00Z")
 
 	txFood, _ := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
 		EmailID: "e-food", EmailKind: "receipt", AmountMinor: 50000, Currency: "IDR",
@@ -160,14 +158,8 @@ func TestCombineTransactions_SumsAmountsLocksOverrideTransfersEmailsAndMarksRevi
 		EmailID: "e-tip", EmailKind: "receipt", AmountMinor: 10000, Currency: "IDR",
 		OccurredAtUtc: "2026-11-21T08:51:00Z", MerchantRaw: "Grab Tip", Category: "Food", ResolvedAccountID: &acctA,
 	})
-	txOtherAcct, _ := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
-		EmailID: "e-other", EmailKind: "receipt", AmountMinor: 5000, Currency: "IDR",
-		OccurredAtUtc: "2026-11-21T08:52:00Z", MerchantRaw: "Other", Category: "Food", ResolvedAccountID: &acctB,
-	})
-
 	cat := "Dining Out"
 	note := "Food + driver tip"
-	_ = txOtherAcct
 
 	combined, err := CombineTransactions(gdb, CombineTransactionsInput{
 		TransactionIDs: []string{txFood, txTip},
@@ -312,7 +304,6 @@ func TestMergeEligibilityEdgeCases_CurrencyNullAccountAndManualWithGmail(t *test
 	acctA := seedTestAccount(t, gdb, "acct-a", "BCA", "IDR")
 	seedTestEmail(t, gdb, "e-idr", 1795251000000, "2026-11-21T08:50:00Z")
 	seedTestEmail(t, gdb, "e-usd", 1795251005000, "2026-11-21T08:50:05Z")
-	seedTestEmail(t, gdb, "e-nil", 1795251010000, "2026-11-21T08:50:10Z")
 
 	txIDR, _ := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
 		EmailID: "e-idr", EmailKind: "card_charge", AmountMinor: 25000, Currency: "IDR",
@@ -322,15 +313,9 @@ func TestMergeEligibilityEdgeCases_CurrencyNullAccountAndManualWithGmail(t *test
 		EmailID: "e-usd", EmailKind: "card_charge", AmountMinor: 25000, Currency: "USD",
 		OccurredAtUtc: "2026-11-21T08:50:05Z", MerchantRaw: "Store", Category: "Food", ResolvedAccountID: &acctA,
 	})
-	txNilAcct, _ := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
-		EmailID: "e-nil", EmailKind: "receipt", AmountMinor: 25000, Currency: "IDR",
-		OccurredAtUtc: "2026-11-21T08:50:10Z", MerchantRaw: "Store", Category: "Food",
-	})
-
 	if _, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{KeepTransactionID: txIDR, DropTransactionID: txUSD}); err == nil {
 		t.Fatalf("expected mismatched currency (IDR vs USD) to be rejected")
 	}
-	_ = txNilAcct
 
 	manualSame, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
 		AmountMinor: 25000, OccurredAtUtc: "2026-11-21T08:50:00Z", Remark: "Manual Store", AccountID: &acctA,

@@ -12,7 +12,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
-  buildAccountSelectItems,
   buildSentinelItems,
   filterAccountsByCurrency,
   getFallbackAccountItem,
@@ -36,9 +35,9 @@ type TransactionAccountSelectProps = {
   triggerClassName?: string
 }
 
-function ProvisionalBadge() {
+export function ProvisionalBadge({ className }: { className?: string }) {
   return (
-    <Badge variant="outline" className="ml-auto">
+    <Badge variant="outline" className={className}>
       Provisional
     </Badge>
   )
@@ -56,7 +55,7 @@ function AccountItemRow({
   return (
     <SelectItem value={value}>
       <span>{label}</span>
-      {provisional ? <ProvisionalBadge /> : null}
+      {provisional ? <ProvisionalBadge className="ml-auto" /> : null}
     </SelectItem>
   )
 }
@@ -81,6 +80,28 @@ function ProvisionalGroup({ accounts }: { accounts: AccountOption[] }) {
   )
 }
 
+function sentinelFromPrimitive(
+  value: string | undefined,
+  label: string | undefined
+): AccountSelectSentinel | null {
+  return value ? { value, label: label ?? "" } : null
+}
+
+function composeAccountSelectItems(
+  grouped: ReturnType<typeof groupAccountOptions>,
+  sentinelItems: readonly AccountSelectSentinel[],
+  fallback: ReturnType<typeof getFallbackAccountItem>
+) {
+  const composed = [
+    ...sentinelItems,
+    ...[...grouped.confirmed, ...grouped.provisional].map((account) => ({
+      value: account.id,
+      label: account.name,
+    })),
+  ]
+  return fallback ? [...composed, fallback] : composed
+}
+
 export function TransactionAccountSelect({
   accounts,
   value,
@@ -102,18 +123,26 @@ export function TransactionAccountSelect({
     () => groupAccountOptions(filteredAccounts),
     [filteredAccounts]
   )
-  const sentinels = buildSentinelItems(noChange, unassigned)
+  const noChangeValue = noChange?.value
+  const noChangeLabel = noChange?.label
+  const unassignedValue = unassigned?.value
+  const unassignedLabel = unassigned?.label
+  const sentinels = useMemo(
+    () =>
+      buildSentinelItems(
+        sentinelFromPrimitive(noChangeValue, noChangeLabel),
+        sentinelFromPrimitive(unassignedValue, unassignedLabel)
+      ),
+    [noChangeValue, noChangeLabel, unassignedValue, unassignedLabel]
+  )
   const items = useMemo(
     () =>
-      buildAccountSelectItems({
-        accounts,
-        value,
-        requiredCurrency,
-        noChange,
-        unassigned,
-        fallbackLabel,
-      }),
-    [accounts, value, requiredCurrency, noChange, unassigned, fallbackLabel]
+      composeAccountSelectItems(
+        grouped,
+        sentinels,
+        getFallbackAccountItem(filteredAccounts, sentinels, value, fallbackLabel)
+      ),
+    [grouped, filteredAccounts, sentinels, value, fallbackLabel]
   )
   const fallbackItem = getFallbackAccountItem(
     filteredAccounts,
@@ -132,7 +161,7 @@ export function TransactionAccountSelect({
     >
       <SelectTrigger className={triggerClassName ?? "w-full"} aria-label={ariaLabel}>
         <SelectValue placeholder={placeholder} />
-        {selectedProvisional ? <ProvisionalBadge /> : null}
+        {selectedProvisional ? <ProvisionalBadge className="ml-auto" /> : null}
       </SelectTrigger>
       <SelectContent>
         {sentinels.map((sentinel) => (

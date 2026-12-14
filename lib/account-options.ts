@@ -24,7 +24,7 @@ type BuildAccountSelectItemsInput = {
   fallbackLabel?: string | null
 }
 
-function findAccountById(
+export function findAccountById(
   accounts: readonly AccountOption[],
   id: string | null | undefined
 ): AccountOption | undefined {

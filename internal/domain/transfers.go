@@ -51,7 +51,7 @@ func ApplyTransfers(gdb *gorm.DB, input TransferInput) (*TransferResult, error) 
 			if item.Action == "" {
 				item.Action = input.Action
 			}
-			item.EmailIDs = normalizeTransactionIDs(item.EmailIDs)
+			item.EmailIDs = normalizeIDs(item.EmailIDs)
 			for _, id := range item.EmailIDs {
 				if seenEmails[id] {
 					return errors.New("Select each email only once.")

@@ -3,6 +3,7 @@ import type {
   TagSummary,
   TransactionTagItem,
 } from "@/lib/api/types.generated"
+import { findAccountById } from "@/lib/account-options"
 import {
   hasBulkEditChanges,
   type BulkEditDraftState,
@@ -27,7 +28,7 @@ export function resolveAccountName(
   accounts: readonly AccountOption[],
   accountId: string
 ): string | null {
-  return accounts.find((account) => account.id === accountId)?.name ?? null
+  return findAccountById(accounts, accountId)?.name ?? null
 }
 
 export function canApplyBulkEdit(

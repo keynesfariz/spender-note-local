@@ -101,7 +101,7 @@ func setTransactionTags(tx *gorm.DB, transactionID string, tagIDs []string, nowU
 }
 
 func replaceTransactionTags(tx *gorm.DB, transactionID string, rawTagIDs []string, nowUtc string) error {
-	tagIDs := normalizeTransactionIDs(rawTagIDs)
+	tagIDs := normalizeIDs(rawTagIDs)
 	if err := validateSelectedTagIDs(tx, tagIDs); err != nil {
 		return err
 	}
@@ -109,7 +109,7 @@ func replaceTransactionTags(tx *gorm.DB, transactionID string, rawTagIDs []strin
 }
 
 func resolveAndReplaceTransactionTags(tx *gorm.DB, transactionID string, rawTagIDs []string, rawTagNames []string, nowUtc string) error {
-	callerTagIDs := normalizeTransactionIDs(rawTagIDs)
+	callerTagIDs := normalizeIDs(rawTagIDs)
 
 	pending := make([]struct {
 		name string
@@ -173,7 +173,7 @@ func resolveAndReplaceTransactionTags(tx *gorm.DB, transactionID string, rawTagI
 	if err := validateSelectedTagIDs(tx, callerTagIDs); err != nil {
 		return err
 	}
-	return setTransactionTags(tx, transactionID, normalizeTransactionIDs(allTagIDs), nowUtc)
+	return setTransactionTags(tx, transactionID, normalizeIDs(allTagIDs), nowUtc)
 }
 
 func appendTransactionTagNames(tx *gorm.DB, transactionID string, names []string, nowUtc string) error {
@@ -471,7 +471,7 @@ func UpdateTransaction(gdb *gorm.DB, id string, patch UpdateTransactionInput) (*
 	return &item, nil
 }
 
-func normalizeTransactionIDs(rawIDs []string) []string {
+func normalizeIDs(rawIDs []string) []string {
 	seen := make(map[string]struct{}, len(rawIDs))
 	ids := make([]string, 0, len(rawIDs))
 	for _, raw := range rawIDs {
@@ -513,7 +513,7 @@ func DeleteTransaction(gdb *gorm.DB, id string) error {
 }
 
 func DeleteTransactions(gdb *gorm.DB, transactionIDs []string) (int64, error) {
-	ids := normalizeTransactionIDs(transactionIDs)
+	ids := normalizeIDs(transactionIDs)
 	if len(ids) == 0 {
 		return 0, &ValidationError{Message: "Select at least one transaction to delete."}
 	}
@@ -547,7 +547,7 @@ func nullableStringEqual(a, b *string) bool {
 }
 
 func MarkTransactionsReviewed(gdb *gorm.DB, transactionIDs []string) (int64, error) {
-	ids := normalizeTransactionIDs(transactionIDs)
+	ids := normalizeIDs(transactionIDs)
 	if len(ids) == 0 {
 		return 0, &ValidationError{Message: "Select at least one transaction to mark reviewed."}
 	}
@@ -593,8 +593,41 @@ func validateBulkAccountForIncome(rows []db.Transaction, accountID *string, acco
 	return nil
 }
 
+func hasIncomeRow(rows []db.Transaction) bool {
+	for _, row := range rows {
+		if row.Kind == "income" {
+			return true
+		}
+	}
+	return false
+}
+
+func fetchAccountCurrency(tx *gorm.DB, accountID string) (string, error) {
+	var account db.Account
+	if err := tx.Select("currency").Where("id = ?", accountID).First(&account).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", &ValidationError{Message: "Selected account does not exist."}
+		}
+		return "", err
+	}
+	return account.Currency, nil
+}
+
+func bulkAccountCurrency(tx *gorm.DB, ordered []db.Transaction, resolvedAccountID *string) (string, error) {
+	if resolvedAccountID == nil {
+		return "", nil
+	}
+	if !hasIncomeRow(ordered) {
+		if err := AssertAccountExists(tx, *resolvedAccountID, ""); err != nil {
+			return "", err
+		}
+		return "", nil
+	}
+	return fetchAccountCurrency(tx, *resolvedAccountID)
+}
+
 func BulkUpdateTransactions(gdb *gorm.DB, input BulkUpdateTransactionsInput) (*BulkUpdateTransactionsResult, error) {
-	ids := normalizeTransactionIDs(input.TransactionIDs)
+	ids := normalizeIDs(input.TransactionIDs)
 	if len(ids) == 0 {
 		return nil, &ValidationError{Message: "Select at least one transaction to update."}
 	}
@@ -637,25 +670,21 @@ func BulkUpdateTransactions(gdb *gorm.DB, input BulkUpdateTransactionsInput) (*B
 
 		var resolvedAccountID *string
 		if input.HasAccountID {
-			resolved, err := resolveOptionalAccountID(tx, input.AccountID, true)
+			resolved, err := resolveOptionalAccountID(tx, input.AccountID, false)
 			if err != nil {
 				return err
 			}
 			resolvedAccountID = resolved
-			accountCurrency := ""
-			if resolvedAccountID != nil {
-				var account db.Account
-				if err := tx.Select("currency").Where("id = ?", *resolvedAccountID).First(&account).Error; err != nil {
-					return err
-				}
-				accountCurrency = account.Currency
+			accountCurrency, err := bulkAccountCurrency(tx, ordered, resolvedAccountID)
+			if err != nil {
+				return err
 			}
 			if err := validateBulkAccountForIncome(ordered, resolvedAccountID, accountCurrency); err != nil {
 				return err
 			}
 		}
 
-		tagIDs := normalizeTransactionIDs(input.TagIDs)
+		tagIDs := normalizeIDs(input.TagIDs)
 		if input.HasTagIDs {
 			if err := validateSelectedTagIDs(tx, tagIDs); err != nil {
 				return err
@@ -896,7 +925,7 @@ func loadValidatedCombineSources(tx *gorm.DB, ids []string) (db.Transaction, int
 }
 
 func CombineTransactions(gdb *gorm.DB, input CombineTransactionsInput) (*MergeTransactionResult, error) {
-	ids := normalizeTransactionIDs(input.TransactionIDs)
+	ids := normalizeIDs(input.TransactionIDs)
 	if len(ids) < 2 {
 		return nil, &ValidationError{Message: "Combine transactions requires at least 2 distinct transactions."}
 	}

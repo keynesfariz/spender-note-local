@@ -21,18 +21,29 @@ export function CategoryField({
   value,
   onChange,
   valid,
+  leadingOption,
+  fallbackValue = DEFAULT_CATEGORY,
 }: {
   categories?: readonly CategorySummary[]
   value: string
   onChange: (value: string) => void
   valid?: boolean
+  leadingOption?: { value: string; label: string } | null
+  fallbackValue?: string
 }) {
   const id = useId()
   const icons = useMemo(() => buildCategoryIconMap(categories), [categories])
-  const options = useMemo(
-    () => buildCategorySelectOptions(categories, value),
-    [categories, value]
-  )
+  const leadingValue = leadingOption?.value
+  const leadingLabel = leadingOption?.label
+  const options = useMemo(() => {
+    const base = buildCategorySelectOptions(
+      categories,
+      leadingValue === value ? undefined : value
+    )
+    return leadingValue
+      ? [{ value: leadingValue, label: leadingLabel ?? "" }, ...base]
+      : base
+  }, [categories, value, leadingValue, leadingLabel])
 
   return (
     <Field data-valid={valid || undefined}>
@@ -40,7 +51,7 @@ export function CategoryField({
       <Select
         items={options}
         value={value}
-        onValueChange={(nextValue) => onChange(nextValue ?? DEFAULT_CATEGORY)}
+        onValueChange={(nextValue) => onChange(nextValue ?? fallbackValue)}
       >
         <SelectTrigger id={id} className="w-full">
           <DynamicIcon

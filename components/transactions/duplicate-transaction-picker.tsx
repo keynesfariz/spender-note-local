@@ -1,4 +1,7 @@
-import { TransactionAccountSelect } from "./transaction-account-select"
+import {
+  ProvisionalBadge,
+  TransactionAccountSelect,
+} from "./transaction-account-select"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -18,18 +21,6 @@ function sourceBadgeLabel(tx: TransactionListItem): string {
 
 function accountBadgeLabel(tx: TransactionListItem): string {
   return tx.account_name ?? "Unassigned"
-}
-
-function ProvisionalAccountBadge({
-  accounts,
-  accountId,
-}: {
-  accounts: readonly AccountOption[]
-  accountId: string | null
-}) {
-  return isProvisionalAccount(accounts, accountId) ? (
-    <Badge variant="outline">Provisional</Badge>
-  ) : null
 }
 
 function DuplicateTransactionRow({
@@ -73,10 +64,9 @@ function DuplicateTransactionRow({
           <Badge variant="secondary">{tx.category}</Badge>
           <Badge variant="outline">{sourceBadgeLabel(tx)}</Badge>
           <Badge variant="outline">{accountBadgeLabel(tx)}</Badge>
-          <ProvisionalAccountBadge
-            accounts={accounts}
-            accountId={tx.account_id}
-          />
+          {isProvisionalAccount(accounts, tx.account_id) ? (
+            <ProvisionalBadge />
+          ) : null}
           <span>{formatUtcInTimezone(tx.occurred_at_utc, timezone)}</span>
         </div>
         {tx.note ? (

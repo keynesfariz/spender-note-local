@@ -173,19 +173,7 @@ func ListAccountOptions(gdb *gorm.DB) ([]AccountOption, error) {
 
 func findEmptiedProvisionalAccounts(tx *gorm.DB, candidateIDs []string) ([]EmptiedProvisionalAccount, error) {
 	emptied := []EmptiedProvisionalAccount{}
-	seen := map[string]struct{}{}
-	ids := make([]string, 0, len(candidateIDs))
-	for _, id := range candidateIDs {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
-	}
+	ids := normalizeIDs(candidateIDs)
 	if len(ids) == 0 {
 		return emptied, nil
 	}
@@ -194,12 +182,34 @@ func findEmptiedProvisionalAccounts(tx *gorm.DB, candidateIDs []string) ([]Empti
 		Where("id IN ? AND status = ?", ids, "provisional").Order("name ASC").Find(&candidates).Error; err != nil {
 		return nil, err
 	}
+	if len(candidates) == 0 {
+		return emptied, nil
+	}
+	candidateIDs = make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
-		hasRows, err := hasAccountLedgerRows(tx, candidate.ID)
-		if err != nil {
-			return nil, err
+		candidateIDs = append(candidateIDs, candidate.ID)
+	}
+	occupied := map[string]struct{}{}
+	var txAccountIDs, txDestinationIDs, reconciliationIDs []string
+	if err := tx.Model(&db.Transaction{}).Where("account_id IN ?", candidateIDs).
+		Distinct().Pluck("account_id", &txAccountIDs).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&db.Transaction{}).Where("destination_account_id IN ?", candidateIDs).
+		Distinct().Pluck("destination_account_id", &txDestinationIDs).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&db.AccountReconciliation{}).Where("account_id IN ?", candidateIDs).
+		Distinct().Pluck("account_id", &reconciliationIDs).Error; err != nil {
+		return nil, err
+	}
+	for _, group := range [][]string{txAccountIDs, txDestinationIDs, reconciliationIDs} {
+		for _, id := range group {
+			occupied[id] = struct{}{}
 		}
-		if !hasRows {
+	}
+	for _, candidate := range candidates {
+		if _, ok := occupied[candidate.ID]; !ok {
 			emptied = append(emptied, candidate)
 		}
 	}

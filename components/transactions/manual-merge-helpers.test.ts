@@ -38,10 +38,13 @@ test("resolveDuplicateMergePayload includes account_id when overridden or cross-
       account_id: "acct-3",
     }
   )
-  assert.deepEqual(resolveDuplicateMergePayload(rows, "tx-keep", "acct-1"), {
-    keepTransactionId: "tx-keep",
-    dropTransactionId: "tx-drop",
-  })
+  assert.deepEqual(
+    resolveDuplicateMergePayload(rows, "tx-keep", "acct-1", false),
+    {
+      keepTransactionId: "tx-keep",
+      dropTransactionId: "tx-drop",
+    }
+  )
   assert.deepEqual(
     resolveDuplicateMergePayload(rows, "tx-keep", "acct-1", true),
     {
@@ -50,10 +53,13 @@ test("resolveDuplicateMergePayload includes account_id when overridden or cross-
       account_id: "acct-1",
     }
   )
-  assert.deepEqual(resolveDuplicateMergePayload(rows, "tx-keep"), {
-    keepTransactionId: "tx-keep",
-    dropTransactionId: "tx-drop",
-  })
+  assert.deepEqual(
+    resolveDuplicateMergePayload(rows, "tx-keep", "acct-1", false),
+    {
+      keepTransactionId: "tx-keep",
+      dropTransactionId: "tx-drop",
+    }
+  )
 })
 
 test("resolveSyncedAccountValue tracks the kept row account", () => {

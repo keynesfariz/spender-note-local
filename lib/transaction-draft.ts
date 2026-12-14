@@ -1,4 +1,7 @@
-import type { updateTransactionApi } from "./api/transactions"
+import type {
+  combineTransactionsApi,
+  updateTransactionApi,
+} from "./api/transactions"
 import type { TransactionListItem } from "./api/types.generated"
 import {
   dateTimeInputToUtcIso,

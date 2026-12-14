@@ -2015,3 +2015,161 @@ func TestCombineTransactions_StillRejects(t *testing.T) {
 		t.Fatalf("<2 distinct err = %v, want ValidationError", err)
 	}
 }
+
+const staleSnapshotMessage = "Transactions changed since they were selected. Reload and try again."
+
+func TestBulkUpdateTransactions_StaleExpectedUpdatedAtConflictsWithoutWrites(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctA := seedTestAccount(t, gdb, "bulk-a", "Card A", "IDR")
+	acctB := seedTestAccount(t, gdb, "bulk-b", "Card B", "IDR")
+	tx1 := seedBulkGmailExpense(t, gdb, "bulk-e1", acctA)
+	tx2 := seedBulkGmailExpense(t, gdb, "bulk-e2", acctA)
+	tag, err := CreateTag(gdb, CreateTagInput{Name: "KeepTag"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setTransactionTags(gdb, tx1, []string{tag.ID}, NowUtcIsoSeconds()); err != nil {
+		t.Fatal(err)
+	}
+	before1 := loadBulkTx(t, gdb, tx1)
+	before2 := loadBulkTx(t, gdb, tx2)
+	cat := "Dining Out"
+	_, err = BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+		TransactionIDs: []string{tx1, tx2}, HasAccountID: true, AccountID: &acctB,
+		HasCategory: true, Category: &cat, HasTagIDs: true, TagIDs: []string{},
+		MarkReviewed:      true,
+		ExpectedUpdatedAt: map[string]string{tx1: "2000-01-01T00:00:00Z", tx2: before2.UpdatedAtUtc},
+	})
+	var ce *ConflictError
+	if !errors.As(err, &ce) {
+		t.Fatalf("stale bulk err = %v, want ConflictError", err)
+	}
+	if ce.Message != staleSnapshotMessage {
+		t.Fatalf("conflict message = %q, want %q", ce.Message, staleSnapshotMessage)
+	}
+	for id, before := range map[string]db.Transaction{tx1: before1, tx2: before2} {
+		after := loadBulkTx(t, gdb, id)
+		if !nullableStringEqual(after.AccountID, before.AccountID) ||
+			after.CategoryID != before.CategoryID || after.Reviewed != before.Reviewed ||
+			after.ManualOverride != before.ManualOverride || after.UpdatedAtUtc != before.UpdatedAtUtc {
+			t.Fatalf("row %s changed after stale rejection: before=%#v after=%#v", id, before, after)
+		}
+	}
+	if got := bulkTxTagIDs(t, gdb, tx1); len(got) != 1 || got[0] != tag.ID {
+		t.Fatalf("tx1 tags after stale rejection = %v, want [%s]", got, tag.ID)
+	}
+}
+
+func TestBulkUpdateTransactions_MatchingAndOmittedExpectedUpdatedAtSucceed(t *testing.T) {
+	setup := func(t *testing.T) (*gorm.DB, string, string, string) {
+		gdb := openDomainTestDB(t)
+		acctA := seedTestAccount(t, gdb, "bulk-a", "Card A", "IDR")
+		acctB := seedTestAccount(t, gdb, "bulk-b", "Card B", "IDR")
+		tx1 := seedBulkGmailExpense(t, gdb, "bulk-e1", acctA)
+		tx2 := seedBulkGmailExpense(t, gdb, "bulk-e2", acctA)
+		return gdb, acctB, tx1, tx2
+	}
+
+	t.Run("matching expected", func(t *testing.T) {
+		gdb, acctB, tx1, tx2 := setup(t)
+		expected := map[string]string{
+			tx1: loadBulkTx(t, gdb, tx1).UpdatedAtUtc,
+			tx2: loadBulkTx(t, gdb, tx2).UpdatedAtUtc,
+			// Entries for non-participating ids are ignored.
+			"not-selected": "2000-01-01T00:00:00Z",
+		}
+		result, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+			TransactionIDs: []string{tx1, tx2}, HasAccountID: true, AccountID: &acctB, MarkReviewed: true,
+			ExpectedUpdatedAt: expected,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.UpdatedCount != 2 {
+			t.Fatalf("count = %d, want 2", result.UpdatedCount)
+		}
+		for _, id := range []string{tx1, tx2} {
+			row := loadBulkTx(t, gdb, id)
+			if row.AccountID == nil || *row.AccountID != acctB || row.Reviewed != 1 {
+				t.Fatalf("row %s = %#v, want acct B / reviewed 1", id, row)
+			}
+		}
+	})
+
+	t.Run("omitted expected", func(t *testing.T) {
+		gdb, acctB, tx1, tx2 := setup(t)
+		if _, err := BulkUpdateTransactions(gdb, BulkUpdateTransactionsInput{
+			TransactionIDs: []string{tx1, tx2}, HasAccountID: true, AccountID: &acctB,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{tx1, tx2} {
+			row := loadBulkTx(t, gdb, id)
+			if row.AccountID == nil || *row.AccountID != acctB {
+				t.Fatalf("row %s account = %v, want acct B", id, row.AccountID)
+			}
+		}
+	})
+}
+
+func TestDuplicateMergeTransactions_StaleKeepExpectedUpdatedAtConflicts(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	confirmed := seedTestAccount(t, gdb, "merge-confirmed", "BCA Visa", "IDR")
+	keepID := seedMergeGmailExpense(t, gdb, "merge-e1", 20000, "IDR", &confirmed)
+	dropID := seedMergeGmailExpense(t, gdb, "merge-e2", 20000, "IDR", &confirmed)
+	beforeKeep := loadBulkTx(t, gdb, keepID)
+	beforeDrop := loadBulkTx(t, gdb, dropID)
+
+	_, err := DuplicateMergeTransactions(gdb, DuplicateMergeInput{
+		KeepTransactionID: keepID, DropTransactionID: dropID,
+		ExpectedUpdatedAt: map[string]string{
+			keepID: "2000-01-01T00:00:00Z",
+			dropID: beforeDrop.UpdatedAtUtc,
+		},
+	})
+	var ce *ConflictError
+	if !errors.As(err, &ce) {
+		t.Fatalf("stale duplicate merge err = %v, want ConflictError", err)
+	}
+	if ce.Message != staleSnapshotMessage {
+		t.Fatalf("conflict message = %q, want %q", ce.Message, staleSnapshotMessage)
+	}
+	for id, before := range map[string]db.Transaction{keepID: beforeKeep, dropID: beforeDrop} {
+		after := loadBulkTx(t, gdb, id)
+		if after.AmountMinor != before.AmountMinor || after.UpdatedAtUtc != before.UpdatedAtUtc ||
+			after.Reviewed != before.Reviewed || !nullableStringEqual(after.AccountID, before.AccountID) {
+			t.Fatalf("row %s changed after stale rejection: before=%#v after=%#v", id, before, after)
+		}
+	}
+}
+
+func TestCombineTransactions_StaleExpectedUpdatedAtConflictsWithoutWrites(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	confirmed := seedTestAccount(t, gdb, "comb-confirmed", "BCA Visa", "IDR")
+	tx1 := seedMergeGmailExpense(t, gdb, "comb-e1", 10000, "IDR", &confirmed)
+	tx2 := seedMergeGmailExpense(t, gdb, "comb-e2", 20000, "IDR", &confirmed)
+	before1 := loadBulkTx(t, gdb, tx1)
+	before2 := loadBulkTx(t, gdb, tx2)
+
+	_, err := CombineTransactions(gdb, CombineTransactionsInput{
+		TransactionIDs: []string{tx1, tx2}, Remark: "Combined", OccurredAtUtc: "2026-11-21T10:00:00Z",
+		ExpectedUpdatedAt: map[string]string{
+			tx1: before1.UpdatedAtUtc,
+			tx2: "2000-01-01T00:00:00Z",
+		},
+	})
+	var ce *ConflictError
+	if !errors.As(err, &ce) {
+		t.Fatalf("stale combine err = %v, want ConflictError", err)
+	}
+	if ce.Message != staleSnapshotMessage {
+		t.Fatalf("conflict message = %q, want %q", ce.Message, staleSnapshotMessage)
+	}
+	for id, before := range map[string]db.Transaction{tx1: before1, tx2: before2} {
+		after := loadBulkTx(t, gdb, id)
+		if after.AmountMinor != before.AmountMinor || after.UpdatedAtUtc != before.UpdatedAtUtc ||
+			after.Reviewed != before.Reviewed || !nullableStringEqual(after.AccountID, before.AccountID) {
+			t.Fatalf("row %s changed after stale rejection: before=%#v after=%#v", id, before, after)
+		}
+	}
+}

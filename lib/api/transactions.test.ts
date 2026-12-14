@@ -5,6 +5,7 @@ import {
   appendTransactionFilterParams,
   buildTransactionsSearchParams,
   bulkUpdateTransactionsApi,
+  combineTransactionsApi,
   duplicateMergeTransactionsApi,
 } from "./transactions"
 
@@ -109,6 +110,35 @@ test("bulkUpdateTransactionsApi sends category and markReviewed when supplied", 
   })
 })
 
+test("bulkUpdateTransactionsApi sends expectedUpdatedAt only when supplied", async () => {
+  const captured = installFetchMock()
+  await bulkUpdateTransactionsApi({
+    transactionIds: ["tx-1", "tx-2"],
+    category: "Transport",
+    expectedUpdatedAt: {
+      "tx-1": "2026-11-24T01:00:00Z",
+      "tx-2": "2026-11-24T02:00:00Z",
+    },
+  })
+  await bulkUpdateTransactionsApi({
+    transactionIds: ["tx-1"],
+    category: "Transport",
+  })
+
+  assert.deepEqual(JSON.parse(String(captured[0]?.init?.body)), {
+    transactionIds: ["tx-1", "tx-2"],
+    category: "Transport",
+    expectedUpdatedAt: {
+      "tx-1": "2026-11-24T01:00:00Z",
+      "tx-2": "2026-11-24T02:00:00Z",
+    },
+  })
+  assert.deepEqual(JSON.parse(String(captured[1]?.init?.body)), {
+    transactionIds: ["tx-1"],
+    category: "Transport",
+  })
+})
+
 test("duplicateMergeTransactionsApi omits account_id when not supplied", async () => {
   const captured = installFetchMock()
   await duplicateMergeTransactionsApi({
@@ -148,5 +178,58 @@ test("duplicateMergeTransactionsApi sends account_id only when supplied includin
     keepTransactionId: "tx-1",
     dropTransactionId: "tx-2",
     account_id: "acc-9",
+  })
+})
+
+test("duplicateMergeTransactionsApi sends expectedUpdatedAt only when supplied", async () => {
+  const captured = installFetchMock()
+  await duplicateMergeTransactionsApi({
+    keepTransactionId: "tx-1",
+    dropTransactionId: "tx-2",
+    expectedUpdatedAt: {
+      "tx-1": "2026-11-24T01:00:00Z",
+      "tx-2": "2026-11-24T02:00:00Z",
+    },
+  })
+
+  assert.deepEqual(JSON.parse(String(captured[0]?.init?.body)), {
+    mode: "duplicate",
+    keepTransactionId: "tx-1",
+    dropTransactionId: "tx-2",
+    expectedUpdatedAt: {
+      "tx-1": "2026-11-24T01:00:00Z",
+      "tx-2": "2026-11-24T02:00:00Z",
+    },
+  })
+})
+
+test("combineTransactionsApi sends expectedUpdatedAt only when supplied", async () => {
+  const captured = installFetchMock()
+  const base = {
+    transactionIds: ["tx-1", "tx-2"],
+    remark: "Combined",
+    occurred_at_utc: "2026-11-24T01:00:00Z",
+  }
+  await combineTransactionsApi({
+    ...base,
+    expectedUpdatedAt: {
+      "tx-1": "2026-11-24T01:00:00Z",
+      "tx-2": "2026-11-24T02:00:00Z",
+    },
+  })
+  await combineTransactionsApi(base)
+
+  assert.equal(captured[0]?.url, "/api/transactions/merge")
+  assert.deepEqual(JSON.parse(String(captured[0]?.init?.body)), {
+    mode: "combine",
+    ...base,
+    expectedUpdatedAt: {
+      "tx-1": "2026-11-24T01:00:00Z",
+      "tx-2": "2026-11-24T02:00:00Z",
+    },
+  })
+  assert.deepEqual(JSON.parse(String(captured[1]?.init?.body)), {
+    mode: "combine",
+    ...base,
   })
 })

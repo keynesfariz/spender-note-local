@@ -354,6 +354,21 @@ test("createCombineDraft and buildCombinePayload sort primary, union tags, and j
   assert.deepEqual(payload.tag_ids, ["t1", "t2"])
   assert.equal(payload.occurred_at_utc, "2026-11-24T01:00:00Z")
   assert.equal(payload.note, "second note / first note")
+  assert.equal("expectedUpdatedAt" in payload, false)
+
+  const expectedUpdatedAt = {
+    "tx-old": "2026-11-24T03:00:00Z",
+    "tx-new": "2026-11-24T04:00:00Z",
+  }
+  const payloadWithExpected = buildCombinePayload(
+    draft,
+    ["tx-old", "tx-new"],
+    "Asia/Jakarta",
+    expectedUpdatedAt
+  )
+  assert.deepEqual(payloadWithExpected.expectedUpdatedAt, expectedUpdatedAt)
+  assert.equal(payloadWithExpected.remark, "Newer Primary")
+  assert.deepEqual(payloadWithExpected.transactionIds, ["tx-old", "tx-new"])
 })
 
 const combineAccounts: AccountOption[] = [

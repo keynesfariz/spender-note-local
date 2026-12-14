@@ -1,6 +1,7 @@
 "use client"
 
 import dynamic from "next/dynamic"
+import { useState } from "react"
 
 import { TriageUndoToast } from "@/components/transactions/triage-undo-toast"
 import type {
@@ -110,6 +111,15 @@ function TransferDialogHost({
   )
 }
 
+function useRetainedSessionKey<S extends { key: number } | null>(
+  session: S
+): number {
+  const [retainedKey, setRetainedKey] = useState(0)
+  const sessionKey = session ? session.key : retainedKey
+  if (sessionKey !== retainedKey) setRetainedKey(sessionKey)
+  return sessionKey
+}
+
 function resolveMergeSessionProps(
   session: MergeDialogSession<TransactionListItem> | null
 ) {
@@ -132,12 +142,13 @@ function MergeDialogHost({
   TransferAndMergeDialogsProps,
   "mergeSession" | "accounts" | "timezone" | "onCloseMerge" | "onSuccess"
 >) {
+  const retainedKey = useRetainedSessionKey(mergeSession)
   const hasOpened = useHasOpened(mergeSession !== null)
   if (!hasOpened) return null
   const sessionProps = resolveMergeSessionProps(mergeSession)
   return (
     <ManualMergeDialog
-      key={sessionProps.sessionKey ?? 0}
+      key={retainedKey}
       mode={sessionProps.mode}
       transactions={sessionProps.transactions}
       accounts={accounts}
@@ -149,7 +160,8 @@ function MergeDialogHost({
 }
 
 function resolveBulkSessionProps(
-  session: TransactionDialogSession<TransactionListItem> | null
+  session: TransactionDialogSession<TransactionListItem> | null,
+  retainedKey: number
 ) {
   return session
     ? {
@@ -157,7 +169,7 @@ function resolveBulkSessionProps(
         sessionKey: session.key,
         transactions: session.transactions,
       }
-    : { open: false, sessionKey: 0, transactions: EMPTY_TRANSACTIONS }
+    : { open: false, sessionKey: retainedKey, transactions: EMPTY_TRANSACTIONS }
 }
 
 function BulkEditDialogHost({
@@ -169,9 +181,10 @@ function BulkEditDialogHost({
   TransferAndMergeDialogsProps,
   "bulkEditSession" | "accounts" | "onCloseBulkEdit" | "onSuccess"
 >) {
+  const retainedKey = useRetainedSessionKey(bulkEditSession)
   const hasOpened = useHasOpened(bulkEditSession !== null)
   if (!hasOpened) return null
-  const sessionProps = resolveBulkSessionProps(bulkEditSession)
+  const sessionProps = resolveBulkSessionProps(bulkEditSession, retainedKey)
   return (
     <BulkEditTransactionsDialog
       key={sessionProps.sessionKey}

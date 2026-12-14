@@ -128,7 +128,8 @@ export function buildCombinePayload(
     | "note"
   >,
   transactionIds: readonly string[],
-  timezone?: string | null
+  timezone?: string | null,
+  expectedUpdatedAt?: Record<string, string>
 ): Parameters<typeof combineTransactionsApi>[0] {
   const trimmedRemark = state.remark.trim()
   if (!trimmedRemark) {
@@ -153,5 +154,6 @@ export function buildCombinePayload(
     account_id: normalizeAccountId(state.accountId),
     occurred_at_utc: occurredAtUtc,
     note: state.note.trim() || null,
+    ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
   }
 }

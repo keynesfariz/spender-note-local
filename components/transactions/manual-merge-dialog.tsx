@@ -92,6 +92,14 @@ function useManualMergeMutations({
   }
 }
 
+function collectExpectedUpdatedAt(
+  transactions: readonly Pick<TransactionListItem, "id" | "updated_at_utc">[]
+): Record<string, string> {
+  return Object.fromEntries(
+    transactions.map((tx) => [tx.id, tx.updated_at_utc])
+  )
+}
+
 function dispatchMergeSubmission({
   mode,
   transactions,
@@ -114,14 +122,15 @@ function dispatchMergeSubmission({
   onCombine: (payload: ReturnType<typeof buildCombinePayload>) => void
 }) {
   if (mode === "duplicate") {
-    onDuplicate(
-      resolveDuplicateMergePayload(
+    onDuplicate({
+      ...resolveDuplicateMergePayload(
         transactions,
         keepId,
         survivingAccountValue,
         accountsDiffer
-      )
-    )
+      ),
+      expectedUpdatedAt: collectExpectedUpdatedAt(transactions),
+    })
     return
   }
   if (mode === "combine") {
@@ -129,7 +138,8 @@ function dispatchMergeSubmission({
       buildCombinePayload(
         draft,
         transactions.map((tx) => tx.id),
-        timezone
+        timezone,
+        collectExpectedUpdatedAt(transactions)
       )
     )
   }
@@ -357,7 +367,12 @@ export function ManualMergeDialog({
     <Dialog
       open={mode !== null}
       onOpenChange={(open) => {
-        if (!open && !controller.isPending) onClose()
+        if (
+          !open &&
+          !controller.isPending &&
+          !controller.draftState.draft.tagCreatePending
+        )
+          onClose()
       }}
     >
       <DialogContent className="max-h-[85vh] gap-0 overflow-hidden p-0 sm:max-w-lg">
@@ -411,7 +426,10 @@ export function ManualMergeDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={controller.isPending}
+                  disabled={
+                    controller.isPending ||
+                    controller.draftState.draft.tagCreatePending
+                  }
                 />
               }
             >

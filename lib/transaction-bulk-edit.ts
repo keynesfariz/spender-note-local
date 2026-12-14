@@ -57,6 +57,7 @@ export type BulkEditPayload = {
   category?: string
   tag_ids?: string[]
   markReviewed?: boolean
+  expectedUpdatedAt: Record<string, string>
 }
 
 export type BulkEditSummaryLookups = {
@@ -310,11 +311,14 @@ function reviewedPayloadFields(
 
 export function buildBulkEditPayload(
   state: BulkEditDraftState,
-  selectedIds: readonly string[]
+  selected: readonly Pick<TransactionListItem, "id" | "updated_at_utc">[]
 ): BulkEditPayload | null {
   if (!hasBulkEditChanges(state)) return null
   return {
-    transactionIds: [...selectedIds],
+    transactionIds: selected.map((tx) => tx.id),
+    expectedUpdatedAt: Object.fromEntries(
+      selected.map((tx) => [tx.id, tx.updated_at_utc])
+    ),
     ...accountPayloadFields(state),
     ...categoryPayloadFields(state),
     ...tagPayloadFields(state),

@@ -236,7 +236,7 @@ function useBulkEditController({
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!canApply) return
-    const payload = buildBulkEditPayload(state, selectedIds)
+    const payload = buildBulkEditPayload(state, transactions)
     if (!payload) return
     setFormError(null)
     mutation.mutate(payload)
@@ -250,6 +250,7 @@ function useBulkEditController({
     tagOptions,
     formError,
     canApply,
+    tagCreatePending,
     isPending: mutation.isPending,
     handleSubmit,
     onAccountChange,
@@ -281,7 +282,8 @@ export function BulkEditTransactionsDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !controller.isPending) onClose()
+        if (!next && !controller.isPending && !controller.tagCreatePending)
+          onClose()
       }}
     >
       <DialogContent className="max-h-[85vh] gap-0 overflow-hidden p-0 sm:max-w-lg">
@@ -325,7 +327,9 @@ export function BulkEditTransactionsDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={controller.isPending}
+                  disabled={
+                    controller.isPending || controller.tagCreatePending
+                  }
                 />
               }
             >

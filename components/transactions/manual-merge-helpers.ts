@@ -31,6 +31,7 @@ export type DuplicateMergePayload = {
   keepTransactionId: string
   dropTransactionId: string
   account_id?: string | null
+  expectedUpdatedAt?: Record<string, string>
 }
 
 function withSurvivingAccount(

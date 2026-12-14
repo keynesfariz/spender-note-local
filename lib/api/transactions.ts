@@ -222,6 +222,7 @@ type BulkUpdateTransactionsInput = {
   category?: string
   tag_ids?: string[]
   markReviewed?: boolean
+  expectedUpdatedAt?: Record<string, string>
 }
 
 const BULK_UPDATE_OPTIONAL_KEYS = [
@@ -229,6 +230,7 @@ const BULK_UPDATE_OPTIONAL_KEYS = [
   "category",
   "tag_ids",
   "markReviewed",
+  "expectedUpdatedAt",
 ] as const
 
 function copyDefinedFields<T extends object>(
@@ -261,13 +263,14 @@ export const duplicateMergeTransactionsApi = (input: {
   keepTransactionId: string
   dropTransactionId: string
   account_id?: string | null
+  expectedUpdatedAt?: Record<string, string>
 }) => {
   const body: Record<string, unknown> = {
     mode: "duplicate",
     keepTransactionId: input.keepTransactionId,
     dropTransactionId: input.dropTransactionId,
   }
-  copyDefinedFields(body, input, ["account_id"] as const)
+  copyDefinedFields(body, input, ["account_id", "expectedUpdatedAt"] as const)
   return apiFetch<MergeTransactionResult>("/api/transactions/merge", {
     method: "POST",
     body: JSON.stringify(body),
@@ -284,6 +287,7 @@ export const combineTransactionsApi = (input: {
   account_id?: string | null
   occurred_at_utc: string
   note?: string | null
+  expectedUpdatedAt?: Record<string, string>
 }) =>
   apiFetch<MergeTransactionResult>("/api/transactions/merge", {
     method: "POST",

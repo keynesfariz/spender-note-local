@@ -61,6 +61,12 @@ const row = (
 
 const tag = (id: string, name: string) => ({ id, name })
 
+const selectedSnapshots = (...ids: string[]) =>
+  ids.map((id) => ({ id, updated_at_utc: `updated-at-${id}` }))
+
+const expectedUpdatedAtFor = (...ids: string[]) =>
+  Object.fromEntries(ids.map((id) => [id, `updated-at-${id}`]))
+
 test("getBulkEditEligibility blocks transfers and empty selections", () => {
   const empty: BulkEditEligibility = getBulkEditEligibility([], ACCOUNTS)
   assert.equal(empty.canBulkEdit, false)
@@ -209,12 +215,13 @@ test("category-only change omits tag_ids and account_id despite non-empty initia
   assert.equal(draft.categoryValue, "Transport")
   assert.equal(isBulkEditTagsDirty(draft), false)
   assert.equal(hasBulkEditChanges(draft), true)
-  const payload: BulkEditPayload | null = buildBulkEditPayload(draft, [
-    "tx-1",
-    "tx-2",
-  ])
+  const payload: BulkEditPayload | null = buildBulkEditPayload(
+    draft,
+    selectedSnapshots("tx-1", "tx-2")
+  )
   assert.deepEqual(payload, {
     transactionIds: ["tx-1", "tx-2"],
+    expectedUpdatedAt: expectedUpdatedAtFor("tx-1", "tx-2"),
     category: "Transport",
   })
 })
@@ -229,14 +236,15 @@ test("syncTags payload emits the union without badge edits", () => {
 
   const untouched = createBulkEditDraftState(selected)
   assert.equal(canSyncBulkEditTags(untouched, initial.hasDifferingTags), true)
-  assert.equal(buildBulkEditPayload(untouched, ["tx-1", "tx-2"]), null)
+  assert.equal(buildBulkEditPayload(untouched, selectedSnapshots("tx-1", "tx-2")), null)
 
   const synced = toggleBulkEditSyncTags(untouched)
   assert.equal(synced.syncTags, true)
   assert.equal(synced.tagsEdited, false)
   assert.equal(isBulkEditTagsDirty(synced), true)
-  assert.deepEqual(buildBulkEditPayload(synced, ["tx-1", "tx-2"]), {
+  assert.deepEqual(buildBulkEditPayload(synced, selectedSnapshots("tx-1", "tx-2")), {
     transactionIds: ["tx-1", "tx-2"],
+    expectedUpdatedAt: expectedUpdatedAtFor("tx-1", "tx-2"),
     tag_ids: ["tag-tokyo"],
   })
   assert.deepEqual(buildBulkEditSummary(synced, 2, {}), [
@@ -244,7 +252,7 @@ test("syncTags payload emits the union without badge edits", () => {
   ])
 
   const unsynced = toggleBulkEditSyncTags(synced)
-  assert.equal(buildBulkEditPayload(unsynced, ["tx-1", "tx-2"]), null)
+  assert.equal(buildBulkEditPayload(unsynced, selectedSnapshots("tx-1", "tx-2")), null)
 })
 
 test("badge edits set tagsEdited and hide the sync toggle; reset restores the initial union", () => {
@@ -258,8 +266,9 @@ test("badge edits set tagsEdited and hide the sync toggle; reset restores the in
   ])
   assert.equal(edited.tagsEdited, true)
   assert.equal(canSyncBulkEditTags(edited, hasDifferingTags), false)
-  assert.deepEqual(buildBulkEditPayload(edited, ["tx-1", "tx-2"]), {
+  assert.deepEqual(buildBulkEditPayload(edited, selectedSnapshots("tx-1", "tx-2")), {
     transactionIds: ["tx-1", "tx-2"],
+    expectedUpdatedAt: expectedUpdatedAtFor("tx-1", "tx-2"),
     tag_ids: ["tag-tokyo"],
   })
 
@@ -273,14 +282,15 @@ test("badge edits set tagsEdited and hide the sync toggle; reset restores the in
   ])
   assert.equal(syncedThenReset.tagsEdited, false)
   assert.equal(syncedThenReset.syncTags, false)
-  assert.equal(buildBulkEditPayload(syncedThenReset, ["tx-1", "tx-2"]), null)
+  assert.equal(buildBulkEditPayload(syncedThenReset, selectedSnapshots("tx-1", "tx-2")), null)
 })
 
 test("clearing tags emits tag_ids: [] and the clear-all summary line", () => {
   const selected = [row({ tags: [tag("tag-tokyo", "tokyo")] })]
   const cleared = setBulkEditTags(createBulkEditDraftState(selected), [])
-  assert.deepEqual(buildBulkEditPayload(cleared, ["tx-1"]), {
+  assert.deepEqual(buildBulkEditPayload(cleared, selectedSnapshots("tx-1")), {
     transactionIds: ["tx-1"],
+    expectedUpdatedAt: expectedUpdatedAtFor("tx-1"),
     tag_ids: [],
   })
   assert.deepEqual(buildBulkEditSummary(cleared, 1, {}), [
@@ -295,8 +305,9 @@ test("Unassigned account for expenses emits account_id: null; re-picking No chan
 
   const unassigned = setBulkEditAccount(base, UNASSIGNED_ACCOUNT)
   assert.equal(hasBulkEditChanges(unassigned), true)
-  assert.deepEqual(buildBulkEditPayload(unassigned, ["tx-1"]), {
+  assert.deepEqual(buildBulkEditPayload(unassigned, selectedSnapshots("tx-1")), {
     transactionIds: ["tx-1"],
+    expectedUpdatedAt: expectedUpdatedAtFor("tx-1"),
     account_id: null,
   })
   assert.deepEqual(buildBulkEditSummary(unassigned, 1, {}), [
@@ -305,11 +316,12 @@ test("Unassigned account for expenses emits account_id: null; re-picking No chan
 
   const repicked = setBulkEditAccount(unassigned, BULK_EDIT_NO_CHANGE_ACCOUNT)
   assert.equal(hasBulkEditChanges(repicked), false)
-  assert.equal(buildBulkEditPayload(repicked, ["tx-1"]), null)
+  assert.equal(buildBulkEditPayload(repicked, selectedSnapshots("tx-1")), null)
 
   const picked = setBulkEditAccount(base, "acc-confirmed-idr")
-  assert.deepEqual(buildBulkEditPayload(picked, ["tx-1"]), {
+  assert.deepEqual(buildBulkEditPayload(picked, selectedSnapshots("tx-1")), {
     transactionIds: ["tx-1"],
+    expectedUpdatedAt: expectedUpdatedAtFor("tx-1"),
     account_id: "acc-confirmed-idr",
   })
   const lookups: BulkEditSummaryLookups = { accountName: "BCA Visa" }
@@ -327,23 +339,24 @@ test("re-picking No change category clears category dirtiness", () => {
   ])
   const reverted = setBulkEditCategory(changed, BULK_EDIT_NO_CHANGE_CATEGORY)
   assert.equal(hasBulkEditChanges(reverted), false)
-  assert.equal(buildBulkEditPayload(reverted, ["tx-1"]), null)
+  assert.equal(buildBulkEditPayload(reverted, selectedSnapshots("tx-1")), null)
 })
 
-test("mark-reviewed-only payload carries no field keys", () => {
+test("mark-reviewed-only payload still carries expectedUpdatedAt and no field keys", () => {
   const base = createBulkEditDraftState([row()])
   assert.equal(hasBulkEditChanges(base), false)
   const marked = setBulkEditMarkReviewed(base, true)
   assert.equal(hasBulkEditChanges(marked), true)
-  assert.deepEqual(buildBulkEditPayload(marked, ["tx-1"]), {
+  assert.deepEqual(buildBulkEditPayload(marked, selectedSnapshots("tx-1")), {
     transactionIds: ["tx-1"],
+    expectedUpdatedAt: expectedUpdatedAtFor("tx-1"),
     markReviewed: true,
   })
   assert.deepEqual(buildBulkEditSummary(marked, 2, {}), [
     "Mark 2 transactions as reviewed",
   ])
   const unmarked = setBulkEditMarkReviewed(marked, false)
-  assert.equal(buildBulkEditPayload(unmarked, ["tx-1"]), null)
+  assert.equal(buildBulkEditPayload(unmarked, selectedSnapshots("tx-1")), null)
 })
 
 test("formatTxCount singularizes and pluralizes", () => {

@@ -66,6 +66,11 @@
         "count": 1
       }
     },
+    "components/dashboard/daily-average-strip.tsx": {
+      "file_lines_moderate": {
+        "count": 1
+      }
+    },
     "components/dashboard/dashboard-charts.tsx": {
       "crap_moderate": {
         "count": 1
@@ -79,11 +84,6 @@
     "components/dashboard/monthly-summary.tsx": {
       "crap_moderate": {
         "count": 1
-      }
-    },
-    "components/date-picker.tsx": {
-      "crap_moderate": {
-        "count": 3
       }
     },
     "components/import/import-json-input.tsx": {
@@ -176,32 +176,22 @@
         "count": 4
       }
     },
-    "components/transactions/duplicate-transaction-picker.tsx": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
     "components/transactions/inspector-review-actions.tsx": {
       "crap_moderate": {
         "count": 1
       }
     },
     "components/transactions/manual-merge-combine-body.tsx": {
-      "complexity_moderate": {
+      "complexity_high": {
         "count": 1
       },
-      "crap_moderate": {
+      "crap_high": {
         "count": 1
       }
     },
     "components/transactions/manual-merge-dialog.tsx": {
       "crap_moderate": {
         "count": 1
-      }
-    },
-    "components/transactions/manual-merge-helpers.ts": {
-      "crap_moderate": {
-        "count": 2
       }
     },
     "components/transactions/skipped-transactions-list.tsx": {
@@ -242,9 +232,6 @@
     "components/transactions/transaction-list-bulk-bar.tsx": {
       "complexity_moderate": {
         "count": 1
-      },
-      "crap_moderate": {
-        "count": 1
       }
     },
     "components/transactions/transaction-list-filters.tsx": {
@@ -260,11 +247,6 @@
     "components/transactions/transaction-row.tsx": {
       "crap_moderate": {
         "count": 2
-      }
-    },
-    "components/transactions/transactions-view-hooks.ts": {
-      "crap_moderate": {
-        "count": 3
       }
     },
     "components/transactions/triage-undo-toast.tsx": {
@@ -301,28 +283,21 @@
       "crap_moderate": {
         "count": 4
       }
-    },
-    "lib/api/tags.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
     }
   },
   "runtime_coverage_findings": [],
   "target_keys": [
-    "components/date-picker.tsx:hidden coupling",
-    "components/app-shell.tsx:hidden coupling",
-    "components/settings/gmail-senders-tab.tsx:hidden coupling",
-    "components/accounts/account-form-dialog.tsx:hidden coupling",
-    "components/transactions/transactions-view.tsx:hidden coupling",
     "components/transactions/manual-merge-dialog.tsx:hidden coupling",
+    "components/transactions/transactions-view.tsx:hidden coupling",
+    "components/accounts/account-form-dialog.tsx:hidden coupling",
+    "components/settings/gmail-senders-tab.tsx:hidden coupling",
     "components/transactions/transaction-list.tsx:hidden coupling",
-    "components/accounts/accounts-view.tsx:hidden coupling",
     "components/transactions/transaction-form.tsx:hidden coupling",
-    "components/accounts/merge-account-dialog.tsx:hidden coupling",
-    "components/settings/llm-settings-tab.tsx:hidden coupling",
-    "components/transactions/transaction-list-filters.tsx:hidden coupling",
     "lib/errors.ts:high impact",
+    "components/settings/llm-settings-tab.tsx:hidden coupling",
+    "components/accounts/accounts-view.tsx:hidden coupling",
+    "components/accounts/merge-account-dialog.tsx:hidden coupling",
+    "components/transactions/transaction-list-filters.tsx:hidden coupling",
     "components/accounts/reconcile-account-dialog.tsx:hidden coupling",
     "components/transactions/skipped-transactions-list.tsx:hidden coupling",
     "components/transactions/transaction-inspector-form.tsx:hidden coupling",

@@ -137,13 +137,13 @@ function MergeDialogHost({
   const sessionProps = resolveMergeSessionProps(mergeSession)
   return (
     <ManualMergeDialog
+      key={sessionProps.sessionKey ?? 0}
       mode={sessionProps.mode}
       transactions={sessionProps.transactions}
       accounts={accounts}
       timezone={timezone}
       onClose={onCloseMerge}
       onSuccess={onSuccess}
-      sessionKey={sessionProps.sessionKey}
     />
   )
 }

@@ -4,6 +4,7 @@ import { test } from "node:test"
 import { getBulkEditButtonState } from "./transaction-list-bulk-bar"
 import {
   createDialogSession,
+  createDialogSessionTracker,
   deriveLedgerMetrics,
 } from "./transactions-view-hooks"
 
@@ -92,6 +93,40 @@ test("createDialogSession snapshots selection and bumps key on every open", () =
     reopened.transactions.map((tx) => tx.id),
     ["tx-1", "tx-2"]
   )
+})
+
+test("createDialogSessionTracker keeps keys monotonic across close and reopen", () => {
+  const tracker = createDialogSessionTracker<{ id: string }>()
+  const selection = [{ id: "tx-1" }, { id: "tx-2" }]
+
+  const first = tracker.next(selection)
+  // Closing the dialog drops the session but must not reset the key:
+  // a reopened dialog remounts by key, and reusing key 1 would keep
+  // stale draft state mounted.
+  const reopened = tracker.next(selection)
+  const third = tracker.next([{ id: "tx-9" }])
+
+  assert.deepEqual([first.key, reopened.key, third.key], [1, 2, 3])
+  assert.deepEqual(
+    reopened.transactions.map((tx) => tx.id),
+    ["tx-1", "tx-2"]
+  )
+})
+
+test("createDialogSessionTracker snapshots merge sessions with mode", () => {
+  const tracker = createDialogSessionTracker<{ id: string }>()
+  const selection = [{ id: "tx-1" }]
+
+  const merge = tracker.nextMerge("combine", selection)
+  selection.push({ id: "tx-2" })
+
+  assert.equal(merge.key, 1)
+  assert.equal(merge.mode, "combine")
+  assert.deepEqual(
+    merge.transactions.map((tx) => tx.id),
+    ["tx-1"]
+  )
+  assert.equal(tracker.nextMerge("duplicate", []).key, 2)
 })
 
 test("getBulkEditButtonState disables Edit for transfers or busy mutations", () => {

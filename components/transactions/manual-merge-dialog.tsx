@@ -332,7 +332,6 @@ export function ManualMergeDialog({
   timezone,
   onClose,
   onSuccess,
-  sessionKey,
 }: {
   mode: ManualMergeMode | null
   transactions: TransactionListItem[]
@@ -340,7 +339,6 @@ export function ManualMergeDialog({
   timezone: string | null | undefined
   onClose: () => void
   onSuccess: () => void
-  sessionKey?: number
 }) {
   const controller = useManualMergeController({
     mode,
@@ -363,10 +361,7 @@ export function ManualMergeDialog({
         if (!open && !controller.isPending) onClose()
       }}
     >
-      <DialogContent
-        key={sessionKey}
-        className="max-h-[85vh] gap-0 overflow-hidden p-0 sm:max-w-lg"
-      >
+      <DialogContent className="max-h-[85vh] gap-0 overflow-hidden p-0 sm:max-w-lg">
         <form
           onSubmit={controller.handleSubmit}
           className="flex max-h-[85vh] flex-col"

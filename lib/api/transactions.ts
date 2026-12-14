@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query"
 import { apiFetch } from "./client"
 import type {
+  BulkUpdateTransactionsResult,
   MonthlySpendingSummary,
   PaginatedTransactionsResponse,
   TransactionEnrichmentPreview,
@@ -215,14 +216,57 @@ export const splitTransactionSourceApi = (input: {
     }
   )
 
+type BulkUpdateTransactionsInput = {
+  transactionIds: string[]
+  account_id?: string | null
+  category?: string
+  tag_ids?: string[]
+  markReviewed?: boolean
+}
+
+const BULK_UPDATE_OPTIONAL_KEYS = [
+  "account_id",
+  "category",
+  "tag_ids",
+  "markReviewed",
+] as const
+
+function buildBulkUpdateBody(input: BulkUpdateTransactionsInput) {
+  const body: Record<string, unknown> = {
+    transactionIds: input.transactionIds,
+  }
+  for (const key of BULK_UPDATE_OPTIONAL_KEYS) {
+    if (input[key] !== undefined) body[key] = input[key]
+  }
+  return body
+}
+
+export const bulkUpdateTransactionsApi = (
+  input: BulkUpdateTransactionsInput
+) =>
+  apiFetch<BulkUpdateTransactionsResult>("/api/transactions/bulk", {
+    method: "POST",
+    body: JSON.stringify(buildBulkUpdateBody(input)),
+  })
+
 export const duplicateMergeTransactionsApi = (input: {
   keepTransactionId: string
   dropTransactionId: string
-}) =>
-  apiFetch<MergeTransactionResult>("/api/transactions/merge", {
+  account_id?: string | null
+}) => {
+  const body: Record<string, unknown> = {
+    mode: "duplicate",
+    keepTransactionId: input.keepTransactionId,
+    dropTransactionId: input.dropTransactionId,
+  }
+  if ("account_id" in input && input.account_id !== undefined) {
+    body.account_id = input.account_id
+  }
+  return apiFetch<MergeTransactionResult>("/api/transactions/merge", {
     method: "POST",
-    body: JSON.stringify({ mode: "duplicate", ...input }),
+    body: JSON.stringify(body),
   })
+}
 
 export const combineTransactionsApi = (input: {
   transactionIds: string[]

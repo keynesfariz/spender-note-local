@@ -4,6 +4,8 @@ import { test } from "node:test"
 import {
   appendTransactionFilterParams,
   buildTransactionsSearchParams,
+  bulkUpdateTransactionsApi,
+  duplicateMergeTransactionsApi,
 } from "./transactions"
 
 test("appendTransactionFilterParams appends populated filter fields and maps destinationAccountType", () => {
@@ -54,4 +56,97 @@ test("buildTransactionsSearchParams serializes ledger range, filters, and pagina
 
 test("buildTransactionsSearchParams returns empty search params when params are omitted", () => {
   assert.equal(buildTransactionsSearchParams().toString(), "")
+})
+
+type CapturedRequest = { url: string; init?: RequestInit }
+
+function installFetchMock(): CapturedRequest[] {
+  const captured: CapturedRequest[] = []
+  const original = globalThis.fetch
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    captured.push({ url: String(input), init })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    } as Response
+  }
+  test.after(() => {
+    globalThis.fetch = original
+  })
+  return captured
+}
+
+test("bulkUpdateTransactionsApi sends only supplied keys preserving account_id null and tag_ids []", async () => {
+  const captured = installFetchMock()
+  await bulkUpdateTransactionsApi({
+    transactionIds: ["tx-1", "tx-2"],
+    account_id: null,
+    tag_ids: [],
+  })
+
+  assert.equal(captured[0]?.url, "/api/transactions/bulk")
+  assert.equal(captured[0]?.init?.method, "POST")
+  assert.deepEqual(JSON.parse(String(captured[0]?.init?.body)), {
+    transactionIds: ["tx-1", "tx-2"],
+    account_id: null,
+    tag_ids: [],
+  })
+})
+
+test("bulkUpdateTransactionsApi sends category and markReviewed when supplied", async () => {
+  const captured = installFetchMock()
+  await bulkUpdateTransactionsApi({
+    transactionIds: ["tx-1"],
+    category: "Transport",
+    markReviewed: true,
+  })
+
+  assert.deepEqual(JSON.parse(String(captured[0]?.init?.body)), {
+    transactionIds: ["tx-1"],
+    category: "Transport",
+    markReviewed: true,
+  })
+})
+
+test("duplicateMergeTransactionsApi omits account_id when not supplied", async () => {
+  const captured = installFetchMock()
+  await duplicateMergeTransactionsApi({
+    keepTransactionId: "tx-1",
+    dropTransactionId: "tx-2",
+  })
+
+  assert.equal(captured[0]?.url, "/api/transactions/merge")
+  assert.deepEqual(JSON.parse(String(captured[0]?.init?.body)), {
+    mode: "duplicate",
+    keepTransactionId: "tx-1",
+    dropTransactionId: "tx-2",
+  })
+})
+
+test("duplicateMergeTransactionsApi sends account_id only when supplied including null", async () => {
+  const captured = installFetchMock()
+  await duplicateMergeTransactionsApi({
+    keepTransactionId: "tx-1",
+    dropTransactionId: "tx-2",
+    account_id: null,
+  })
+  await duplicateMergeTransactionsApi({
+    keepTransactionId: "tx-1",
+    dropTransactionId: "tx-2",
+    account_id: "acc-9",
+  })
+
+  assert.deepEqual(JSON.parse(String(captured[0]?.init?.body)), {
+    mode: "duplicate",
+    keepTransactionId: "tx-1",
+    dropTransactionId: "tx-2",
+    account_id: null,
+  })
+  assert.deepEqual(JSON.parse(String(captured[1]?.init?.body)), {
+    mode: "duplicate",
+    keepTransactionId: "tx-1",
+    dropTransactionId: "tx-2",
+    account_id: "acc-9",
+  })
 })

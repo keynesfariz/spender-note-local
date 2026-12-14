@@ -4,7 +4,7 @@ import {
   ClipboardCheck,
   MailIcon,
 } from "lucide-react"
-import { useId, useMemo, type ComponentProps, type ReactNode } from "react"
+import { useId, type ComponentProps, type ReactNode } from "react"
 
 import { CategoryField } from "@/components/categories/category-field"
 import { DatePicker } from "@/components/date-picker"
@@ -14,13 +14,7 @@ import { TagMultiSelect } from "@/components/tags/tag-multi-select"
 import { Badge } from "@/components/ui/badge"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { TransactionAccountSelect } from "./transaction-account-select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import type { AccountOption, CategorySummary } from "@/lib/api/types.generated"
@@ -77,6 +71,12 @@ type TransactionFormFieldsProps = {
   meta: TransactionFormMeta
 }
 
+function accountFieldLabels(receivingAccount?: boolean) {
+  return receivingAccount
+    ? { label: "Receiving account", unassignedLabel: "Choose an account" }
+    : { label: "Account", unassignedLabel: "Unassigned" }
+}
+
 function TransactionAccountField({
   accounts,
   accountId,
@@ -94,27 +94,7 @@ function TransactionAccountField({
   fullWidth: boolean
   onAccountChange: (value: string) => void
 }) {
-  const accountItems = useMemo(() => {
-    const items = [
-      {
-        value: UNASSIGNED_ACCOUNT,
-        label: receivingAccount ? "Choose an account" : "Unassigned",
-      },
-      ...accounts.map((account) => ({
-        value: account.id,
-        label: account.name,
-      })),
-    ]
-    if (!items.some((item) => item.value === accountId)) {
-      items.push({
-        value: accountId,
-        label: missingAccountLabel || "Unknown account",
-      })
-    }
-    return items
-  }, [accounts, accountId, missingAccountLabel, receivingAccount])
-
-  const label = receivingAccount ? "Receiving account" : "Account"
+  const { label, unassignedLabel } = accountFieldLabels(receivingAccount)
 
   return (
     <Field className={fullWidth ? "sm:col-span-2" : undefined}>
@@ -126,22 +106,19 @@ function TransactionAccountField({
           </IconTooltip>
         ) : null}
       </FieldLabel>
-      <Select
-        items={accountItems}
+      <TransactionAccountSelect
+        accounts={accounts}
         value={accountId}
-        onValueChange={(value) => onAccountChange(value ?? UNASSIGNED_ACCOUNT)}
-      >
-        <SelectTrigger className="w-full" aria-label={label}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {accountItems.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        onValueChange={(value) =>
+          onAccountChange(value || UNASSIGNED_ACCOUNT)
+        }
+        unassigned={{
+          value: UNASSIGNED_ACCOUNT,
+          label: unassignedLabel,
+        }}
+        fallbackLabel={missingAccountLabel}
+        ariaLabel={label}
+      />
     </Field>
   )
 }

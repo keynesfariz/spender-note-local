@@ -30,7 +30,7 @@ Every `<Select>` in the app displayed its raw underlying value (enum keys like `
 
 ## Solution
 
-1. **Require `items` on the shared `Select` wrapper** in `components/ui/select.tsx` (note: on `main`, `components/ui/select.tsx` was regenerated back to `const Select = SelectPrimitive.Root`, so compile-time enforcement is not currently active unless this typed wrapper is re-applied):
+1. **Require `items` on the shared `Select` wrapper** in `components/ui/select.tsx` — **not currently active**: on `main`, `components/ui/select.tsx` is `const Select = SelectPrimitive.Root` (shadcn regeneration reverted the typed wrapper), so `items` is passed by per-call-site convention only, with no compile-time enforcement. Re-applying this wrapper restores the enforcement:
 
 ```tsx
 function Select<Value, Multiple extends boolean | undefined = false>(
@@ -42,7 +42,7 @@ function Select<Value, Multiple extends boolean | undefined = false>(
 }
 ```
 
-2. **Pass a single `{ value, label }[]` source of truth** to both `<Select items={...}>` and `<SelectItem>` across all 18 `<Select>` call sites (8 components):
+2. **Pass a single `{ value, label }[]` source of truth** to both `<Select items={...}>` and `<SelectItem>` at every `<Select>` call site (now ~25 `items={...}` sites across settings, dashboard, transactions, import, transfer, and categories):
 
 ```tsx
 const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{
@@ -69,16 +69,16 @@ const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{
 ```
 
 3. **Handle async/missing IDs and empty states:**
-   - In `components/transactions/transaction-form.tsx` (used by transaction inspector and manual merge), append a fallback entry to `accountItems` using the transaction's `account_name` (or `'Unknown account'`) whenever `accountId` is neither `UNASSIGNED_ACCOUNT` nor present in `accounts`.
+   - In `components/transactions/transaction-form.tsx`, `TransactionAccountField` passes `fallbackLabel={missingAccountLabel}` to `TransactionAccountSelect`; `buildGroupedAccountSelectItems` in `lib/account-options.ts` merges a fallback entry (`{ value, label: fallbackLabel || "Unknown account" }`) into `items` whenever the account ID is neither `UNASSIGNED_ACCOUNT` nor present in `accounts`.
    - Normalize empty unselected values to `null` (`value={countryCode || null}`, `value={targetId || null}`, etc.) to match Base UI's `null` empty-value convention, and provide `placeholder` on `<SelectValue />` where an empty state is reachable (such as `components/accounts/merge-account-dialog.tsx`).
 
 ## Why This Works
 - In `node_modules/@base-ui/react/select/value/SelectValue.mjs`, `SelectValue` resolves the displayed label via `resolveSelectedLabel(value, items, itemToStringLabel)`.
 - In `node_modules/@base-ui/react/internals/resolveValueLabel.mjs`, `resolveSelectedLabel` looks up `value` in `items` (supporting both `Record<string, ReactNode>` and `ReadonlyArray<{ value, label }>`); when `items` is omitted or does not contain `value`, it falls back to `stringifyAsLabel(value)`, rendering the raw value string.
-- Requiring `items` on `Select` in `components/ui/select.tsx` turns accidental omissions into `tsc --noEmit` errors instead of silent UI regressions.
+- Requiring `items` on `Select` in `components/ui/select.tsx` (the typed wrapper in Solution step 1, not currently applied) would turn accidental omissions into `tsc --noEmit` errors instead of silent UI regressions; today the same omissions are caught only by convention and review.
 
 ## Prevention
-- **Preserve the `items` requirement when updating `components/ui/select.tsx`:** Regenerating `components/ui/select.tsx` via shadcn CLI will revert `Select` back to `const Select = SelectPrimitive.Root`; keep the typed wrapper requiring `items`.
+- **Know the enforcement state of `components/ui/select.tsx`:** Regenerating it via shadcn CLI reverts `Select` to `const Select = SelectPrimitive.Root`, which is its current state — the typed `items`-requiring wrapper is not applied, so `items` at every call site is convention, not a compile-time guarantee. Re-apply the wrapper (Solution step 1) if/when compile-time enforcement is wanted; do not assume it exists.
 - **Share one option array between `items` and `<SelectItem>`:** Base UI types `items` and `SelectItem` `value` as `any`, so generating both from one `{ value, label }[]` array prevents compile-time-invisible label drift.
 - **Add a fallback entry for async/stale IDs:** Whenever a controlled `value` can arrive before its option list loads, include a fallback `{ value, label }` entry so `resolveSelectedLabel` never falls back to a raw UUID.
 

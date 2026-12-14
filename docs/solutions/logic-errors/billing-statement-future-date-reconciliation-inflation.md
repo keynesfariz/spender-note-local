@@ -27,29 +27,29 @@ When a monthly credit card billing statement email is misclassified as a `card_c
 - A single `gmail` transaction row (`Unknown Merchant`, `Other`) has `occurred_at_utc` weeks in the future (the statement's `Due Date`, e.g., `2026-12-08`) while its `raw_emails` source is a monthly billing statement (`Billing Statement of Jenius Credit Card Platinum d-Card`).
 
 ## What Didn't Work
-- **Relying solely on a single `non_transaction` prompt bullet in `lib/llm/types.ts`:** Small local GGUF models still classified a billing statement email containing `Total Billing (IDR): 9,139,549.26` and `Due Date: 08 Dec 2026` as `card_charge` when prompted only with `"bank statements... are non_transaction"`.
-- **Re-reconciling the account at "now":** Because `computeAccountBalance` summed `WHERE account_id = ? AND occurred_at_utc > ?` with no upper time bound, any transaction dated after `now` stayed permanently above every new reconciliation anchor.
+- **Relying solely on a single `non_transaction` prompt bullet:** Small local GGUF models still classified a billing statement email containing `Total Billing (IDR): 9,139,549.26` and `Due Date: 08 Dec 2026` as `card_charge` when prompted only with `"bank statements... are non_transaction"` (the prompt now lives in `internal/llm/prompt.go`).
+- **Re-reconciling the account at "now":** Because the balance sum had no upper time bound, any transaction dated after `now` stayed permanently above every new reconciliation anchor.
 
 ## Solution
 
-1. **Bound live balance and net flow queries to `occurred_at_utc <= asOfUtc` and surface future-dated rows (`internal/domain/accounts_balance.go`):**
-   - Refactored `computeAccountBalance` to `computeAccountBalanceAsOf(gdb, account, asOfUtc, nowUtc)` so both anchored (`occurred_at_utc > anchorTime AND occurred_at_utc <= asOfUtc`) and unanchored (`anchorBalance == nil`, `occurred_at_utc <= asOfUtc`) branches exclude future-dated transactions.
-   - Added `future_transaction_count` (`WHERE account_id = ? AND occurred_at_utc > ?`) to `AccountSummary` and rendered an exclusion badge in `components/accounts/account-card.tsx` so mis-dated rows remain visible for manual cleanup.
-   - Evaluated `ReconcileAccount` (`reconcileAccountAt`) as of `recorded_at_utc` and rejected future `recorded_at_utc > nowUtc`.
+1. **Bound live balance queries by posted-at and surface future-dated rows (`internal/domain/accounts_balance.go`):**
+   - `computeAccountBalanceAsOf(gdb, account, asOfUtc, nowUtc)`, now delegating to `projectAccountSummaries` over `movementAggregateQuery`, bounds balance aggregates with `posted <= asOf` (posted = `COALESCE(source_posted_at_utc, occurred_at_utc)`) and counts rows posted after now separately. The balance invariant itself is stated in `CONCEPTS.md` (Reconciliation) and restated for query rewrites in [sqlite-covering-indexes-and-query-plan-guards.md](../database-issues/sqlite-covering-indexes-and-query-plan-guards.md); keep this learning for the incident and the filter below.
+   - `future_transaction_count` on `AccountSummary` (`internal/domain/accounts.go`) and the exclusion badge in `components/accounts/account-card.tsx` keep mis-dated rows visible for manual cleanup.
+   - `reconcileAccountAt` evaluates as-of `recorded_at_utc` and rejects future `recorded_at_utc > nowUtc`.
 
 2. **Filter billing statement emails deterministically before LLM extraction (`internal/domain/email_admission.go`, `internal/llm/prompt.go`):**
-   - Added `IsBillingStatementEmail(subject, cleanedText, countryCode)` to catch unmistakable statement subjects (`billing statement`, `e-statement`, `credit card statement`, `tagihan kartu kredit`, `lembar tagihan`, `ringkasan tagihan`) and paired statement-body cues (`total billing` / `total tagihan` / `statement balance` + `minimum payment` / `due date` / `tanggal jatuh tempo`).
-   - During email admission, matching emails are recorded as `non_transaction` (`extraction_model = 'rule:billing_statement'`) before invoking the LLM, and the extraction prompt explicitly reinforces never classifying billing statements or their due dates as `card_charge`.
+   - `IsBillingStatementEmail(subject, cleanedText, countryCode)` catches unmistakable statement subjects and paired statement-body cues; the universal lists live in `internal/domain/email_admission.go` and the Indonesian phrases in `countries/ID.json` (`billingStatementFilter`), layered in by country code.
+   - `ScreenPendingEmail` records matching emails as `non_transaction` (`extraction_model = 'rule:billing_statement'`) before invoking the LLM, and the extraction prompt (`internal/llm/prompt.go`) explicitly reinforces never classifying a billing statement or its due date as `card_charge`.
 
 ## Why This Works
-- **Upper-bounded anchor queries prevent time-travel corruption:** An anchor-based ledger (`anchor + SUM(tx after anchor)`) only reflects the balance "as of T" when the sum is bounded by `occurred_at_utc <= T`. Without that upper bound, any row with `occurred_at_utc > T` escapes every reconciliation until wall-clock time catches up.
+- **Upper-bounded anchor queries prevent time-travel corruption:** An anchor-based ledger (`anchor + SUM(tx after anchor)`) only reflects the balance "as of T" when the sum is bounded by posted-at `<= T`. Without that upper bound, any row posted after `T` escapes every reconciliation until wall-clock time catches up.
 - **Deterministic pre-filtering removes prompt-compliance risk for known non-transactions:** Monthly billing statements have high-signal structural phrases and paired fields (`Total Billing` + `Minimum Payment` / `Due Date`). Filtering them in Go before invoking the local GGUF model prevents mis-extraction and saves inference time, while keeping legitimate receipts and card charge alerts untouched.
 
 ## Prevention
 - **Regression tests:**
   - `internal/domain/accounts_test.go` (`TestFutureDatedTransactions_ExcludedFromBalanceAndCounted`, `TestCreditCardStatementReconciliation_PreservesUnbilledSpending`, `TestBackdatedReconciliation_PreservesNewerAnchor`) verifies that future-dated transactions are excluded from both confirmed and provisional account balances, counted in `future_transaction_count`, and that future reconciliation timestamps are rejected.
   - `internal/domain/email_admission_test.go` (`TestIsBillingStatementEmail_DetectsStatementsWithoutFalsePositives`) verifies billing statements are skipped without calling the LLM while legitimate card charges and receipts pass through.
-- **Ledger query invariant:** Any balance or net-flow query anchored to a timestamp `T` must apply both a lower bound (when anchored) and an upper bound (`occurred_at_utc <= T`) across every branch, including unanchored/provisional accounts.
+- **Ledger query invariant:** Any balance or net-flow query anchored to a timestamp `T` must apply both a lower bound (when anchored) and an upper bound (posted-at `<= T`) across every branch, including unanchored/provisional accounts.
 
 ## Related Issues
 - `docs/solutions/logic-errors/gmail-sync-sender-cursor-and-timestamp-null.md` — sibling Gmail sync runner learning in `internal/syncrunner/runner.go`.

@@ -1,7 +1,7 @@
 ---
 title: Next.js experimental.goRoutes dynamic [id] directories break root go test ./..., go vet, and go mod tidy
 date: 2026-11-23
-last_updated: 2026-12-11
+last_updated: 2026-12-15
 category: workflow-issues
 module: Next.js goRoutes & Go Toolchain
 problem_type: workflow_issue
@@ -18,15 +18,15 @@ tags: [nextjs-goroutes, go-test, go-vet, go-mod-tidy, dynamic-routes, app-router
 
 ## Context
 
-In PortSpenderNote, `next.config.ts` enables `experimental: { goRoutes: true }`, with Go API route handlers placed inside Next.js App Router directories (`app/api/**/route.go`), including dynamic `[id]` segment directories (`app/api/accounts/[id]/route.go`, `app/api/accounts/[id]/confirm/route.go`, `app/api/accounts/[id]/reconciliations/route.go`, `app/api/categories/[id]/route.go`, `app/api/senders/[id]/route.go`, `app/api/tags/[id]/route.go`, `app/api/transactions/[id]/route.go`, `app/api/transactions/[id]/split/route.go`, and more — 14 bracketed route directories in total under `app/api/**/[param]/**/route.go`: the 8 listed above plus `app/api/assistant/threads/[id]/route.go`, `app/api/assistant/threads/[id]/messages/route.go`, `app/api/triage/ignored/[emailId]/route.go`, `app/api/triage/ignored/[emailId]/promote/route.go`, `app/api/triage/policies/[id]/route.go`, and `app/api/triage/skipped/[emailId]/route.go`).
+In this repo (module `cashnote`), `next.config.ts` enables `experimental: { goRoutes: true }`, with Go API route handlers placed inside Next.js App Router directories (`app/api/**/route.go`), including dynamic `[id]` segment directories (`app/api/accounts/[id]/route.go`, `app/api/accounts/[id]/confirm/route.go`, `app/api/accounts/[id]/reconciliations/route.go`, `app/api/categories/[id]/route.go`, `app/api/senders/[id]/route.go`, `app/api/tags/[id]/route.go`, `app/api/transactions/[id]/route.go`, `app/api/transactions/[id]/split/route.go`, and more — 14 bracketed route directories in total under `app/api/**/[param]/**/route.go`: the 8 listed above plus `app/api/assistant/threads/[id]/route.go`, `app/api/assistant/threads/[id]/messages/route.go`, `app/api/triage/ignored/[emailId]/route.go`, `app/api/triage/ignored/[emailId]/promote/route.go`, `app/api/triage/policies/[id]/route.go`, and `app/api/triage/skipped/[emailId]/route.go`).
 
 When verifying Go changes across the repository, three standard Go CLI invocation patterns fail:
 
 1. **Root wildcard expansion (`go test ./...` or `go vet ./...`):**
 
    ```text
-   malformed import path "portspendernote/app/api/accounts/[id]": invalid char '['
-   FAIL	portspendernote/app/api/accounts/[id] [setup failed]
+   malformed import path "cashnote/app/api/accounts/[id]": invalid char '['
+   FAIL	cashnote/app/api/accounts/[id] [setup failed]
    ```
 
    The Go toolchain expands `./...` across every directory containing `.go` files (including `app/api/` and vendored `node_modules/` packages) and validates each directory's module-relative import path. Because square brackets (`[` and `]`) are illegal in Go import paths, every bracketed route directory fails package setup (`[setup failed]`) and causes the overall command to fail.
@@ -39,7 +39,7 @@ When verifying Go changes across the repository, three standard Go CLI invocatio
 
 3. **Root module tidy (`go mod tidy`):**
    ```text
-   go: portspendernote/app/api/assistant/threads/[id]/messages: malformed import path "portspendernote/app/api/assistant/threads/[id]/messages": invalid char '['
+   go: cashnote/app/api/assistant/threads/[id]/messages: malformed import path "cashnote/app/api/assistant/threads/[id]/messages": invalid char '['
    ```
    `go mod tidy` loads every package in the main module, so it validates the same bracketed import paths and aborts (exit 1) without writing `go.mod`/`go.sum`. Route handlers import only the standard library and this module's own `internal/...` packages, so nothing they need is reachable only through the bracketed directories.
 
@@ -69,7 +69,7 @@ When verifying Go changes across the repository, three standard Go CLI invocatio
 
 ## Why This Matters
 
-Every `route.go` handler under `app/api/` declares `package route` and serves as its own standalone entry point for Next.js `goRoutes`, rather than a shared Go library package. Because `go.mod` (`module portspendernote`) sits at the repository root, the Go toolchain discovers all `app/api/**/[id]/**/route.go` directories whenever `./...` is expanded from root or the module is tidied. Scoping `go test` to `./internal/... ./cmd/...`, vetting each `route.go` file individually, and tidying with `go mod tidy -e` avoids bracketed-import-path failures while covering every package and handler.
+Every `route.go` handler under `app/api/` declares `package route` and serves as its own standalone entry point for Next.js `goRoutes`, rather than a shared Go library package. Because `go.mod` (`module cashnote`) sits at the repository root, the Go toolchain discovers all `app/api/**/[id]/**/route.go` directories whenever `./...` is expanded from root or the module is tidied. Scoping `go test` to `./internal/... ./cmd/...`, vetting each `route.go` file individually, and tidying with `go mod tidy -e` avoids bracketed-import-path failures while covering every package and handler.
 
 ## When to Apply
 
@@ -107,3 +107,4 @@ go mod tidy -e
 
 - `next.config.ts` (`experimental: { goRoutes: true }`)
 - `docs/solutions/database-issues/sqlite-table-rebuild-begin-immediate-goroutes.md` — related Next.js `goRoutes` multi-process execution behavior on startup
+- `docs/solutions/workflow-issues/nextjs-edge-instrumentation-node-only-imports.md` — sibling `goRoutes` pitfall: Node-only imports must load conditionally from `instrumentation.ts`

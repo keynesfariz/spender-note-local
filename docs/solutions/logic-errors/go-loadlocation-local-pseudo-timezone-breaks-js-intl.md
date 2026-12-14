@@ -33,7 +33,7 @@ Go's `time.LoadLocation` (wrapped by `LoadTimezone` in `internal/domain/time.go`
 
 ## Solution
 
-1. Explicitly reject `"Local"` (case-insensitive via `strings.EqualFold(tz, "Local")`) alongside empty-string checks before calling `LoadTimezone` in `validateCountryPack` (`internal/domain/countries.go`):
+1. Explicitly reject `"Local"` (case-insensitive via `strings.EqualFold(tz, "Local")`) alongside empty-string checks before calling `LoadTimezone` in `validateCountryPack` (`internal/domain/countries.go`) — applied at both the `timezones` list and the `defaultTimezone` field:
 
 ```go
 if strings.EqualFold(tz, "Local") {
@@ -53,7 +53,7 @@ Go's `time.LoadLocation` documents `"Local"` and `""` as special built-in names 
 ## Prevention
 
 - Whenever a Go endpoint or config loader validates an IANA timezone that will be stored in SQLite or consumed by TypeScript `Intl.DateTimeFormat`, explicitly reject `"Local"` (case-insensitive) in addition to calling `LoadTimezone` / `time.LoadLocation`.
-- **Recommended follow-up (owner consolidation):** Move the `strings.EqualFold(tz, "Local")` rejection directly into `LoadTimezone` in `internal/domain/time.go` so callers like `UpdateLocaleSettings` (`internal/domain/settings.go`) also reject `"Local"` automatically.
+- **Open follow-up (owner consolidation, not yet implemented as of 2026-12-15):** Move the `strings.EqualFold(tz, "Local")` rejection directly into `LoadTimezone` in `internal/domain/time.go` so callers like `UpdateLocaleSettings` (`internal/domain/settings.go`) also reject `"Local"` automatically. Until then, `UpdateLocaleSettings` still validates only via `LoadTimezone`, so `"Local"` submitted through locale settings remains a known gap on that path (country-pack validation above is covered).
 - Keep `TestLoadCountryPacksFromDir_FailsFastOnInvalidFiles/Local_pseudo-timezone_rejected` (`internal/domain/countries_test.go`) covering the startup boundary.
 
 ## Related Issues

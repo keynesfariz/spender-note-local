@@ -22,7 +22,7 @@ During the Email admission refactor, provisional account creation (`CreateProvis
 
 - Wrap any best-effort multi-statement write inside `db.RunImmediateTx` with `SAVEPOINT <name>` before the call and `RELEASE SAVEPOINT <name>` on success.
 - On error, execute `ROLLBACK TO SAVEPOINT <name>` **followed by** `RELEASE SAVEPOINT <name>`. In SQLite, `ROLLBACK TO SAVEPOINT` reverts changes but leaves the savepoint on the transaction stack; omitting `RELEASE SAVEPOINT` leaks savepoints when the helper runs in a loop (such as `ApplyTriageVerdict` promoting sibling emails).
-- Never swallow `tx.Statement.Context.Err() != nil` or an error returned by `ROLLBACK TO SAVEPOINT` / `RELEASE SAVEPOINT`. Propagate those errors so `db.RunImmediateTx` rolls back the outer transaction cleanly on the single pooled SQLite connection (`SetMaxOpenConns(1)`).
+- Never swallow a canceled context: when `tx.Statement.Context.Err() != nil`, stop best-effort cleanup and propagate that context error so `db.RunImmediateTx` rolls back the outer transaction cleanly on the single pooled SQLite connection (`SetMaxOpenConns(1)`). Cleanup errors on that cancellation path may be discarded in favor of the context error (as `createProvisionalAccountBestEffortInTx` does); on non-cancellation paths, propagate `ROLLBACK TO SAVEPOINT` / `RELEASE SAVEPOINT` errors.
 - Keep the regression test at the domain interface using a SQLite `BEFORE INSERT` trigger on the secondary table (`account_identifiers`) to prove zero orphan rows remain after a mid-operation failure. See [Email admission tests](../../../internal/domain/email_admission_test.go).
 
 ## Why This Matters

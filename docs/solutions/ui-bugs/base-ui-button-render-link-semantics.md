@@ -68,7 +68,7 @@ The same pattern applies to plain `<a>` elements (such as full-page OAuth redire
 </a>
 ```
 
-Updated all 6 affected link-button call sites across:
+Updated all 6 affected link-button call sites across (the original fix sites; the same `buttonVariants`-on-link pattern has since spread to additional feature components):
 - `components/app-shell.tsx` (`AppShell` primary nav links and expired-Gmail reconnect link)
 - `components/locale/locale-setup-alert.tsx` (`LocaleSetupAlert` setup link to `/settings`, shared across views such as Accounts and Dashboard)
 - `components/dashboard/dashboard-view.tsx` (`DashboardView` setup link to `/settings`)
@@ -84,7 +84,7 @@ Updated all 6 affected link-button call sites across:
 
 ## Prevention
 - **Standing rule for button-styled links:** Never pass `<Link>` or `<a>` to `<Button render={...}>` (with or without `nativeButton={false}`). Always render `<Link>` or `<a>` directly with `className={buttonVariants({ variant, size })}`.
-- **Recommended automated check:** Add an ESLint `no-restricted-syntax` rule in `eslint.config.mjs` rejecting `Button` JSX elements whose `render` prop contains `<Link>` or `<a>`, or add a component smoke test mounting `AppShell` and asserting zero `console.error` calls and `role="link"` on nav items.
+- **Recommended automated check (not yet implemented as of 2026-12-15):** Add an ESLint `no-restricted-syntax` rule in `eslint.config.mjs` rejecting `Button` JSX elements whose `render` prop contains `<Link>` or `<a>`, or add a component smoke test mounting `AppShell` and asserting zero `console.error` calls and `role="link"` on nav items. `eslint.config.mjs` currently has no such rule, so this doc remains the sole carrier of the standing rule. Scope note: `render={<Link … />}` on non-Button components (e.g. `Badge` in `components/dashboard/monthly-summary.tsx`) is not this violation — the rule is specific to `Button`.
 
 ## Related Issues
 - None.

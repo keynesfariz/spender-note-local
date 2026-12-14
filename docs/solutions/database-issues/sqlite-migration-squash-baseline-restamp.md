@@ -23,7 +23,7 @@ After four migrations (`000001`–`000004` in this repo), the chain contained po
 2. **The obvious equivalence check false-halts.** The live file's stored SQL carries rebuild artifacts — a quoted `"transactions"` table name from the `000002` rename, an `, llm_assistant_model` line appended by `000003`'s ALTER — that no cleanly authored `CREATE TABLE` reproduces byte-for-byte.
 3. **Version numbers are reused, and that is dangerous.** Serializing the live database's stamp from the old numbering onto the new one is the whole migration for existing data — but any *other* database still stamped 1–4 now collides with baseline versions 1–5 and, on first boot, attempts baseline steps whose objects already exist, wedging `schema_migrations` dirty.
 
-The chosen operation (commits on local branch `refactor/codebase-slimming-sweep` as of this writing; remote publication not verified): author five up-only baseline files fresh from the final live schema, prove semantic equivalence against the live file, re-stamp the live database in place, and guard the boot path against legacy stamps.
+The chosen operation — now shipped on `main` as five up-only baseline files (`000001_core` … `000005_indexes_seeds`): author the baseline fresh from the final live schema, prove semantic equivalence against the live file, re-stamp the live database in place, and guard the boot path against legacy stamps. The procedure below is the record of how that operation was performed; the guard and fresh-schema test remain the durable parts.
 
 ## Guidance
 

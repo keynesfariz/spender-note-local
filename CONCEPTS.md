@@ -48,11 +48,29 @@ The operation that consolidates two or more same-currency expense transactions, 
 
 A movement of funds between a source account and a destination account (including credit card payments) that updates both account balances without counting toward Net spending.
 
+Each leg of a Transfer has its own posting time — the datetime that leg is posted to its account — which defaults to the transaction time when left blank.
+
+### Unassigned account
+
+The state of a transaction that belongs to no account, held under a sentinel value in form state until the user assigns a real account or the transaction is saved without one. An Unassigned transaction affects no account balance.
+
+### Reviewed
+
+A transaction the user has explicitly marked as reviewed, as distinct from merely created or imported. Unreviewed transactions are the ones surfaced by the Needs review filter; the term here is about transactions, not accounts awaiting confirmation.
+
+### Remark
+
+The free-text label describing what an expense was for. It is required on expense transactions and optional on income.
+
 ## Ingestion and Triage
 
 ### Email admission
 
 The lifecycle that screens incoming emails before extraction (filtering billing statements and ignored templates), decides whether extracted emails become transactions, skipped drafts, or ignored items, and handles later promotion or statement-notice transitions.
+
+### Billing statement
+
+An email notice stating the balance due on a credit card for a billing cycle, as distinct from a charge notice for an individual purchase. Billing statements are screened out during Email admission before extraction; their total and due date never become a transaction.
 
 ### Sender triage policy
 

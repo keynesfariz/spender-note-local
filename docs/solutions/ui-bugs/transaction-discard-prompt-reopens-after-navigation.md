@@ -33,9 +33,11 @@ The original confirm handler started navigation. Moving away hid the controlled 
 Clear the pending discard in the confirm handler before calling navigation. Keep the transaction ID guard for the request that is currently pending. [TransactionInspectorDrawer](../../../components/transactions/transaction-inspector-drawer.tsx)
 
 ```tsx
-onClick={() => {
+// DiscardChangesDialog's AlertDialogAction calls onConfirm(direction) with
+// the confirmed direction; the drawer host (TransactionInspectorDrawer) handles it:
+onConfirm={(direction) => {
   setDiscard(null)
-  if (discardDirection) void review.navigate(discardDirection)
+  void review.navigate(direction)
 }}
 ```
 
@@ -43,7 +45,7 @@ onClick={() => {
 
 `AlertDialogAction` renders the project's `Button`, so its click handler owns any state change needed to close a controlled alert. `AlertDialogCancel` uses the close primitive. [Alert dialog wrappers](../../../components/ui/alert-dialog.tsx)
 
-In `TransactionInspectorDrawer`, the render derives `discardDirection` from the pending request and the current transaction ID. Clearing the request on confirmation makes that value empty even if the same transaction becomes current again. The confirmed direction is still available in the handler's closure. [TransactionInspectorDrawer](../../../components/transactions/transaction-inspector-drawer.tsx)
+In `TransactionInspectorDrawer`, the render derives `discardDirection` from the pending request and the current transaction ID. Clearing the request on confirmation makes that value empty even if the same transaction becomes current again. The confirmed direction is passed to the host handler as the `onConfirm(direction)` argument, so clearing the pending request first does not lose it. [TransactionInspectorDrawer](../../../components/transactions/transaction-inspector-drawer.tsx)
 
 ## Prevention
 

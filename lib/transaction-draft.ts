@@ -148,7 +148,7 @@ const DRAFT_ACTION_HANDLERS: DraftActionHandlers = {
   reset_inspector: (_state, action) =>
     createInspectorDraft(action.tx, action.timezone),
   reset_combine: (_state, action) =>
-    createCombineDraft(action.transactions, action.timezone),
+    createCombineDraft(action.transactions, action.timezone, action.accounts),
   edit: (state, action) => applyDraftEdit(state, action.field, action.patch),
   set_tag_create_pending: (state, action) =>
     setTagCreatePending(state, action.pending),

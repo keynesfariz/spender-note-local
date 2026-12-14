@@ -1,12 +1,16 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import type { TransactionListItem } from "./api/types.generated"
+import type {
+  AccountOption,
+  TransactionListItem,
+} from "./api/types.generated"
 import {
   buildCombinePayload,
   buildInspectorPatch,
   canStartMagicEnrich,
   createCombineDraft,
+  createEmptyDraft,
   createInspectorDraft,
   getInspectorBaselineKey,
   shouldSyncInspectorDraft,
@@ -350,4 +354,108 @@ test("createCombineDraft and buildCombinePayload sort primary, union tags, and j
   assert.deepEqual(payload.tag_ids, ["t1", "t2"])
   assert.equal(payload.occurred_at_utc, "2026-11-24T01:00:00Z")
   assert.equal(payload.note, "second note / first note")
+})
+
+const combineAccounts: AccountOption[] = [
+  {
+    id: "acct-a",
+    name: "Confirmed A",
+    type: "bank",
+    currency: "USD",
+    status: "confirmed",
+  },
+  {
+    id: "acct-b",
+    name: "Provisional B",
+    type: "bank",
+    currency: "USD",
+    status: "provisional",
+  },
+  {
+    id: "acct-c",
+    name: "Confirmed C",
+    type: "bank",
+    currency: "USD",
+    status: "confirmed",
+  },
+]
+
+function combineTx(
+  id: string,
+  accountId: string | null,
+  occurredAtUtc: string
+): TransactionListItem {
+  return makeTx({ id, account_id: accountId, occurred_at_utc: occurredAtUtc })
+}
+
+test("createCombineDraft pre-fills the sole distinct confirmed account", () => {
+  const provisionalPrimary = combineTx(
+    "tx-prov",
+    "acct-b",
+    "2026-11-25T01:00:00Z"
+  )
+  const confirmedOlder = combineTx(
+    "tx-conf",
+    "acct-a",
+    "2026-11-20T01:00:00Z"
+  )
+  assert.equal(
+    createCombineDraft(
+      [provisionalPrimary, confirmedOlder],
+      "Asia/Jakarta",
+      combineAccounts
+    ).accountId,
+    "acct-a"
+  )
+
+  const repeatedConfirmed = [
+    combineTx("tx-a1", "acct-a", "2026-11-20T01:00:00Z"),
+    combineTx("tx-a2", "acct-a", "2026-11-21T01:00:00Z"),
+    combineTx("tx-b", "acct-b", "2026-11-25T01:00:00Z"),
+  ]
+  assert.equal(
+    createCombineDraft(
+      repeatedConfirmed,
+      "Asia/Jakarta",
+      combineAccounts
+    ).accountId,
+    "acct-a"
+  )
+})
+
+test("createCombineDraft falls back to primary account without one confirmed account", () => {
+  const twoConfirmed = [
+    combineTx("tx-a", "acct-a", "2026-11-20T01:00:00Z"),
+    combineTx("tx-c", "acct-c", "2026-11-25T01:00:00Z"),
+  ]
+  assert.equal(
+    createCombineDraft(twoConfirmed, "Asia/Jakarta", combineAccounts)
+      .accountId,
+    "acct-c"
+  )
+
+  const noConfirmed = [
+    combineTx("tx-b", "acct-b", "2026-11-20T01:00:00Z"),
+    combineTx("tx-none", null, "2026-11-25T01:00:00Z"),
+  ]
+  assert.equal(
+    createCombineDraft(noConfirmed, "Asia/Jakarta", combineAccounts)
+      .accountId,
+    null
+  )
+})
+
+test("transactionDraftReducer reset_combine forwards accounts to createCombineDraft", () => {
+  const initial = createEmptyDraft()
+  const rows = [
+    combineTx("tx-prov", "acct-b", "2026-11-25T01:00:00Z"),
+    combineTx("tx-conf", "acct-a", "2026-11-20T01:00:00Z"),
+  ]
+  const draft = transactionDraftReducer(initial, {
+    type: "reset_combine",
+    transactions: rows,
+    timezone: "Asia/Jakarta",
+    accounts: combineAccounts,
+  })
+  assert.equal(draft.accountId, "acct-a")
 })

@@ -1,6 +1,6 @@
 "use client"
 
-import { DuplicateTransactionPicker } from "./duplicate-transaction-picker"
+import { DuplicateMergeSection } from "./duplicate-transaction-picker"
 import {
   CombineTransactionsBody,
   type CombineTransactionsBodyProps,
@@ -9,10 +9,15 @@ import {
   buildSelectionKey,
   canSubmitMerge,
   deriveCombineSummary,
+  getCombineResetTransactions,
   getMergeDialogCopy,
+  isSubmitBlocked,
   resolveDuplicateMergePayload,
+  resolveSyncedAccountValue,
+  type DuplicateMergePayload,
   type ManualMergeMode,
 } from "./manual-merge-helpers"
+import { notifyEmptiedProvisionalAccounts } from "./provisional-account-toast"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState, type SubmitEvent } from "react"
 
@@ -27,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { useToastManager } from "@/components/ui/toast"
 import { useTransactionDraft } from "@/hooks/use-transaction-draft"
 import {
   combineTransactionsApi,
@@ -35,9 +41,11 @@ import {
 } from "@/lib/api/transactions"
 import {
   type AccountOption,
+  type MergeTransactionResult,
   type TransactionListItem,
 } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
+import { getMergeEligibility } from "@/lib/transaction-merge"
 import { buildCombinePayload } from "@/lib/transaction-draft"
 
 export type { ManualMergeMode }
@@ -52,7 +60,12 @@ function useManualMergeMutations({
   onError: (message: string) => void
 }) {
   const queryClient = useQueryClient()
-  const handleMutationSuccess = () => {
+  const toastManager = useToastManager()
+  const handleMutationSuccess = (result: MergeTransactionResult) => {
+    notifyEmptiedProvisionalAccounts(
+      toastManager,
+      result.emptiedProvisionalAccounts
+    )
     invalidateTransactionRelatedQueries(queryClient)
     onSuccess()
     onClose()
@@ -85,6 +98,8 @@ function dispatchMergeSubmission({
   mode,
   transactions,
   keepId,
+  survivingAccountValue,
+  accountsDiffer,
   draft,
   timezone,
   onDuplicate,
@@ -93,16 +108,22 @@ function dispatchMergeSubmission({
   mode: ManualMergeMode | null
   transactions: TransactionListItem[]
   keepId: string
+  survivingAccountValue: string
+  accountsDiffer: boolean
   draft: ReturnType<typeof useTransactionDraft>["draft"]
   timezone: string | null | undefined
-  onDuplicate: (payload: {
-    keepTransactionId: string
-    dropTransactionId: string
-  }) => void
+  onDuplicate: (payload: DuplicateMergePayload) => void
   onCombine: (payload: ReturnType<typeof buildCombinePayload>) => void
 }) {
   if (mode === "duplicate") {
-    onDuplicate(resolveDuplicateMergePayload(transactions, keepId))
+    onDuplicate(
+      resolveDuplicateMergePayload(
+        transactions,
+        keepId,
+        survivingAccountValue,
+        accountsDiffer
+      )
+    )
     return
   }
   if (mode === "combine") {
@@ -120,30 +141,43 @@ function ManualMergeDialogBody({
   mode,
   keepId,
   setKeepId,
+  survivingAccountValue,
+  setSurvivingAccountValue,
+  accountsDiffer,
   timezone,
   formError,
   ...combineProps
-}: CombineTransactionsBodyProps & {
+}: Omit<CombineTransactionsBodyProps, "accountsDiffer"> & {
   mode: ManualMergeMode | null
   keepId: string
   setKeepId: (id: string) => void
+  survivingAccountValue: string
+  setSurvivingAccountValue: (value: string) => void
+  accountsDiffer: boolean
   timezone: string | null | undefined
   formError: string | null
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-5">
       {mode === "duplicate" && (
-        <div className="pt-4">
-          <DuplicateTransactionPicker
-            transactions={combineProps.transactions}
-            keepId={keepId}
-            setKeepId={setKeepId}
-            timezone={timezone}
-          />
-        </div>
+        <DuplicateMergeSection
+          transactions={combineProps.transactions}
+          accounts={combineProps.accounts}
+          keepId={keepId}
+          setKeepId={setKeepId}
+          survivingAccountValue={survivingAccountValue}
+          setSurvivingAccountValue={setSurvivingAccountValue}
+          accountsDiffer={accountsDiffer}
+          timezone={timezone}
+        />
       )}
 
-      {mode === "combine" && <CombineTransactionsBody {...combineProps} />}
+      {mode === "combine" && (
+        <CombineTransactionsBody
+          {...combineProps}
+          accountsDiffer={accountsDiffer}
+        />
+      )}
 
       {formError && (
         <Alert variant="destructive" className="mt-4">
@@ -154,20 +188,39 @@ function ManualMergeDialogBody({
   )
 }
 
+function useKeepAccountSync(
+  keepId: string,
+  transactions: TransactionListItem[],
+  setSurvivingAccountValue: (value: string) => void
+) {
+  const [previousKeepId, setPreviousKeepId] = useState<string>("")
+  if (previousKeepId !== keepId) {
+    setPreviousKeepId(keepId)
+    if (keepId) {
+      const keepTx = transactions.find((tx) => tx.id === keepId)
+      setSurvivingAccountValue(resolveSyncedAccountValue(keepTx))
+    }
+  }
+}
+
 function useManualMergeController({
   mode,
   transactions,
+  accounts,
   timezone,
   onClose,
   onSuccess,
 }: {
   mode: ManualMergeMode | null
   transactions: TransactionListItem[]
+  accounts: AccountOption[]
   timezone: string | null | undefined
   onClose: () => void
   onSuccess: () => void
 }) {
   const [keepId, setKeepId] = useState<string>("")
+  const [survivingAccountValue, setSurvivingAccountValue] =
+    useState<string>("")
   const [formError, setFormError] = useState<string | null>(null)
   const [previousSelectionKey, setPreviousSelectionKey] = useState<
     string | null
@@ -177,16 +230,21 @@ function useManualMergeController({
   const isCombine = mode === "combine"
   const combineSummary = deriveCombineSummary(isCombine, transactions)
   const selectionKey = buildSelectionKey(mode, transactions)
+  const accountsDiffer = getMergeEligibility(transactions).accountsDiffer
 
   if (previousSelectionKey !== selectionKey) {
     setPreviousSelectionKey(selectionKey)
     setFormError(null)
     setKeepId("")
+    setSurvivingAccountValue("")
     draftState.resetCombine(
-      isCombine && selectionKey ? transactions : [],
-      timezone
+      getCombineResetTransactions(isCombine, selectionKey, transactions),
+      timezone,
+      accounts
     )
   }
+
+  useKeepAccountSync(keepId, transactions, setSurvivingAccountValue)
 
   useEffect(
     () => draftState.abortEnrichment,
@@ -212,7 +270,13 @@ function useManualMergeController({
 
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (draftState.isEnriching || isPending || draftState.draft.tagCreatePending)
+    if (
+      isSubmitBlocked(
+        draftState.isEnriching,
+        isPending,
+        draftState.draft.tagCreatePending
+      )
+    )
       return
     setFormError(null)
     try {
@@ -220,6 +284,8 @@ function useManualMergeController({
         mode,
         transactions,
         keepId,
+        survivingAccountValue,
+        accountsDiffer,
         draft: draftState.draft,
         timezone,
         onDuplicate: (payload) => duplicateMutation.mutate(payload),
@@ -245,6 +311,9 @@ function useManualMergeController({
   return {
     keepId,
     setKeepId,
+    survivingAccountValue,
+    setSurvivingAccountValue,
+    accountsDiffer,
     formError,
     selectionKey,
     combineSummary,
@@ -263,6 +332,7 @@ export function ManualMergeDialog({
   timezone,
   onClose,
   onSuccess,
+  sessionKey,
 }: {
   mode: ManualMergeMode | null
   transactions: TransactionListItem[]
@@ -270,10 +340,12 @@ export function ManualMergeDialog({
   timezone: string | null | undefined
   onClose: () => void
   onSuccess: () => void
+  sessionKey?: number
 }) {
   const controller = useManualMergeController({
     mode,
     transactions,
+    accounts,
     timezone,
     onClose,
     onSuccess,
@@ -291,7 +363,10 @@ export function ManualMergeDialog({
         if (!open && !controller.isPending) onClose()
       }}
     >
-      <DialogContent className="max-h-[85vh] gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <DialogContent
+        key={sessionKey}
+        className="max-h-[85vh] gap-0 overflow-hidden p-0 sm:max-w-lg"
+      >
         <form
           onSubmit={controller.handleSubmit}
           className="flex max-h-[85vh] flex-col"
@@ -310,6 +385,11 @@ export function ManualMergeDialog({
             transactions={transactions}
             keepId={controller.keepId}
             setKeepId={controller.setKeepId}
+            survivingAccountValue={controller.survivingAccountValue}
+            setSurvivingAccountValue={
+              controller.setSurvivingAccountValue
+            }
+            accountsDiffer={controller.accountsDiffer}
             timezone={timezone}
             summedAmount={controller.combineSummary.summedAmount}
             sharedCurrency={controller.combineSummary.sharedCurrency}

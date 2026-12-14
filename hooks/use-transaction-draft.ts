@@ -13,7 +13,11 @@ import {
 
 import { patchTagsQueryCache, tagsQuery } from "@/lib/api/tags"
 import { enrichTransactionsApi } from "@/lib/api/transactions"
-import type { TagSummary, TransactionListItem } from "@/lib/api/types.generated"
+import type {
+  AccountOption,
+  TagSummary,
+  TransactionListItem,
+} from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
 import {
   canStartMagicEnrich,
@@ -105,9 +109,10 @@ function useDraftActions(dispatch: Dispatch<DraftAction>) {
   const resetCombine = useCallback(
     (
       transactions: readonly TransactionListItem[],
-      timezone?: string | null
+      timezone?: string | null,
+      accounts?: readonly AccountOption[]
     ) => {
-      dispatch({ type: "reset_combine", transactions, timezone })
+      dispatch({ type: "reset_combine", transactions, timezone, accounts })
     },
     [dispatch]
   )

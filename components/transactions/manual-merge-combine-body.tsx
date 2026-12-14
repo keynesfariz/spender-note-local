@@ -3,6 +3,7 @@
 import { isRemarkUserEdited } from "./manual-merge-helpers"
 import { useQuery } from "@tanstack/react-query"
 
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { MagicEnrichControl } from "@/components/transactions/magic-enrich"
 import {
   TransactionForm,
@@ -62,12 +63,42 @@ function CombineTotalBanner({
 }
 
 function getMissingAccountLabel(
-  primaryTransaction: TransactionListItem | undefined,
+  transactions: readonly TransactionListItem[],
   accountId: string
 ): string | null {
-  return primaryTransaction?.account_id === accountId
-    ? primaryTransaction.account_name
-    : null
+  return (
+    transactions.find((tx) => tx.account_id === accountId)?.account_name ??
+    null
+  )
+}
+
+function AccountMismatchNotice() {
+  return (
+    <Alert>
+      <AlertDescription>
+        These transactions are on different accounts. Choose the surviving
+        account for the combined transaction.
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+function CombineAccountMismatch({
+  accountsDiffer,
+}: {
+  accountsDiffer: boolean
+}) {
+  return accountsDiffer ? <AccountMismatchNotice /> : null
+}
+
+function resolveDraftAccountId(
+  draft: ReturnType<typeof useTransactionDraft>["draft"]
+): string {
+  return draft.accountId ?? UNASSIGNED_ACCOUNT
+}
+
+function resolveTagPickerKey(selectionKey: string | null): string | undefined {
+  return selectionKey ?? undefined
 }
 
 function buildCombineFieldHandlers(
@@ -101,6 +132,7 @@ export type CombineTransactionsBodyProps = {
   sharedCurrency: string
   hasSourceEmails: boolean
   accounts: AccountOption[]
+  accountsDiffer: boolean
   primaryTransaction: TransactionListItem | undefined
   selectionKey: string | null
   draft: ReturnType<typeof useTransactionDraft>["draft"]
@@ -125,6 +157,7 @@ export function CombineTransactionsBody({
   sharedCurrency,
   hasSourceEmails,
   accounts,
+  accountsDiffer,
   primaryTransaction,
   selectionKey,
   draft,
@@ -138,12 +171,13 @@ export function CombineTransactionsBody({
 }: CombineTransactionsBodyProps) {
   const catListQuery = useQuery(categoriesQuery())
   const tagListQuery = useQuery(tagsQuery())
-  const accountId = draft.accountId ?? UNASSIGNED_ACCOUNT
+  const accountId = resolveDraftAccountId(draft)
   const isBusy = isEnriching || isPending
   const tags = tagListQuery.data ?? []
 
   return (
     <div className="space-y-5">
+      <CombineAccountMismatch accountsDiffer={accountsDiffer} />
       <CombineTotalBanner
         transactionCount={transactions.length}
         summedAmount={summedAmount}
@@ -183,14 +217,14 @@ export function CombineTransactionsBody({
                 onCreatePendingChange: setTagCreatePending,
                 disabled: isBusy,
               },
-              tagPickerKey: selectionKey ?? undefined,
+              tagPickerKey: resolveTagPickerKey(selectionKey),
             }}
             handlers={buildCombineFieldHandlers(primaryTransaction, editDraft)}
             meta={{
               remarkRequired: true,
               remarkError: getRemarkError(draft.remark),
               missingAccountLabel: getMissingAccountLabel(
-                primaryTransaction,
+                transactions,
                 accountId
               ),
               dateLabel: "Occurred date and time",

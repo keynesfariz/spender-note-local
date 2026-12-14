@@ -1,4 +1,5 @@
 import type {
+  AccountOption,
   TagSummary,
   TransactionEnrichmentPreview,
   TransactionListItem,
@@ -72,6 +73,7 @@ export type TransactionDraftAction =
       type: "reset_combine"
       transactions: readonly TransactionListItem[]
       timezone?: string | null
+      accounts?: readonly AccountOption[]
     }
   | {
       type: "edit"

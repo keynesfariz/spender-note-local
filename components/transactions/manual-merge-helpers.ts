@@ -1,5 +1,9 @@
 import { type TransactionListItem } from "@/lib/api/types.generated"
-import { getPrimaryCombineTransaction } from "@/lib/transaction-draft"
+import {
+  getPrimaryCombineTransaction,
+  normalizeAccountId,
+  UNASSIGNED_ACCOUNT,
+} from "@/lib/transaction-draft"
 
 export type ManualMergeMode = "duplicate" | "combine"
 
@@ -23,10 +27,35 @@ export function getMergeDialogCopy(
   }
 }
 
+export type DuplicateMergePayload = {
+  keepTransactionId: string
+  dropTransactionId: string
+  account_id?: string | null
+}
+
+function withSurvivingAccount(
+  payload: DuplicateMergePayload,
+  survivingAccountId: string | null,
+  keepAccountId: string | null,
+  accountsDiffer: boolean
+): DuplicateMergePayload {
+  return accountsDiffer || survivingAccountId !== keepAccountId
+    ? { ...payload, account_id: survivingAccountId }
+    : payload
+}
+
+export function resolveSyncedAccountValue(
+  keepTx: TransactionListItem | undefined
+): string {
+  return keepTx?.account_id ?? UNASSIGNED_ACCOUNT
+}
+
 export function resolveDuplicateMergePayload(
   transactions: TransactionListItem[],
-  keepId: string
-): { keepTransactionId: string; dropTransactionId: string } {
+  keepId: string,
+  survivingAccountValue?: string,
+  accountsDiffer = false
+): DuplicateMergePayload {
   if (transactions.length !== 2 || !keepId) {
     throw new Error("Choose which transaction to keep.")
   }
@@ -34,7 +63,18 @@ export function resolveDuplicateMergePayload(
   if (!dropTx) {
     throw new Error("Could not determine the duplicate transaction to remove.")
   }
-  return { keepTransactionId: keepId, dropTransactionId: dropTx.id }
+  const payload: DuplicateMergePayload = {
+    keepTransactionId: keepId,
+    dropTransactionId: dropTx.id,
+  }
+  if (survivingAccountValue === undefined) return payload
+  const keepTx = transactions.find((tx) => tx.id === keepId)
+  return withSurvivingAccount(
+    payload,
+    normalizeAccountId(survivingAccountValue),
+    keepTx?.account_id ?? null,
+    accountsDiffer
+  )
 }
 
 function hasRequiredCombineFields(
@@ -107,6 +147,22 @@ export function isRemarkUserEdited(
     Boolean(primaryTransaction?.remark_user_edited) ||
     value.trim() !== (primaryTransaction?.remark ?? "").trim()
   )
+}
+
+export function getCombineResetTransactions(
+  isCombine: boolean,
+  selectionKey: string | null,
+  transactions: TransactionListItem[]
+): TransactionListItem[] {
+  return isCombine && selectionKey ? transactions : []
+}
+
+export function isSubmitBlocked(
+  isEnriching: boolean,
+  isPending: boolean,
+  tagCreatePending: boolean
+): boolean {
+  return isEnriching || isPending || tagCreatePending
 }
 
 export function buildSelectionKey(

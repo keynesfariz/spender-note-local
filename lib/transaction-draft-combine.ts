@@ -1,5 +1,8 @@
 import type { combineTransactionsApi } from "./api/transactions"
-import type { TransactionListItem } from "./api/types.generated"
+import type {
+  AccountOption,
+  TransactionListItem,
+} from "./api/types.generated"
 import {
   dateTimeInputToUtcIso,
   utcToDateInputValue,
@@ -44,9 +47,36 @@ function collectUnionTagIds(
   return unionTagIds
 }
 
+function collectConfirmedAccountIds(
+  transactions: readonly TransactionListItem[],
+  accounts: readonly AccountOption[]
+): Set<string> {
+  const statusById = new Map(accounts.map((account) => [account.id, account.status]))
+  const confirmedIds = new Set<string>()
+  for (const tx of transactions) {
+    if (tx.account_id && statusById.get(tx.account_id) === "confirmed") {
+      confirmedIds.add(tx.account_id)
+    }
+  }
+  return confirmedIds
+}
+
+function resolveCombineAccountId(
+  transactions: readonly TransactionListItem[],
+  primary: TransactionListItem,
+  accounts?: readonly AccountOption[]
+): string | null {
+  if (!accounts?.length) return primary.account_id ?? null
+  const confirmedIds = collectConfirmedAccountIds(transactions, accounts)
+  return confirmedIds.size === 1
+    ? [...confirmedIds][0]
+    : (primary.account_id ?? null)
+}
+
 export function createCombineDraft(
   transactions: readonly TransactionListItem[],
-  timezone?: string | null
+  timezone?: string | null,
+  accounts?: readonly AccountOption[]
 ): TransactionDraftState {
   if (transactions.length === 0) {
     return createEmptyDraft()
@@ -70,7 +100,7 @@ export function createCombineDraft(
     category: primary.category,
     selectedTagIds: collectUnionTagIds(sorted),
     draftTagNames: [],
-    accountId: primary.account_id ?? null,
+    accountId: resolveCombineAccountId(transactions, primary, accounts),
     date: utcToDateInputValue(primary.occurred_at_utc, timezone),
     time: utcToTimeInputValue(primary.occurred_at_utc, timezone) || "00:00",
     note: combinedNotes,

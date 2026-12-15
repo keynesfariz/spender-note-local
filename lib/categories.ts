@@ -21,6 +21,11 @@ const DEFAULT_CATEGORY_DEFINITIONS: ReadonlyArray<DefaultCategoryDefinition> =
 
 export const DEFAULT_CATEGORY = "Other"
 
+export type SelectOption = {
+  readonly value: string
+  readonly label: string
+}
+
 export function buildCategoryIconMap(
   categories?: ReadonlyArray<{ name: string; icon: string }>
 ): Map<string, string> {
@@ -36,7 +41,7 @@ export function buildCategoryIconMap(
 export function buildCategorySelectOptions(
   categories?: ReadonlyArray<{ name: string }>,
   activeCategory?: string
-): Array<{ value: string; label: string }> {
+): SelectOption[] {
   const opts = (categories ?? DEFAULT_CATEGORY_DEFINITIONS).map((c) => ({
     value: c.name,
     label: c.name,

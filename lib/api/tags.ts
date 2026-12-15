@@ -25,6 +25,12 @@ export const deleteTagApi = (id: string) =>
     method: "DELETE",
   })
 
+export const deleteTagsApi = (tagIds: string[]) =>
+  apiFetch<{ deletedCount: number }>("/api/tags/delete", {
+    method: "POST",
+    body: JSON.stringify({ tagIds }),
+  })
+
 export function patchTagsQueryCache(
   queryClient: QueryClient,
   tags: readonly TransactionTagItem[],

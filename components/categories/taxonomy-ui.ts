@@ -1,15 +1,26 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { type RefObject } from "react"
-
-export { formatTxCount } from "@/lib/format"
-
-export function getErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback
-}
+import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react"
 
 export type EditorFocus = {
-  trigger: HTMLButtonElement
+  trigger: HTMLButtonElement | null
   fallback: RefObject<HTMLButtonElement | null>
+}
+
+export function finalFocusFor(focus: EditorFocus): HTMLButtonElement | null {
+  return focus.trigger?.isConnected ? focus.trigger : focus.fallback.current
+}
+
+export function usePendingGuardedClose(
+  isPending: boolean,
+  setOpen: Dispatch<SetStateAction<boolean>>
+): (nextOpen: boolean) => void {
+  return useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen && isPending) return
+      setOpen(nextOpen)
+    },
+    [isPending, setOpen]
+  )
 }
 
 export function useTaxonomyInvalidation(key: "categories" | "tags") {

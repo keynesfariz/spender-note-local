@@ -40,3 +40,12 @@ export const deleteCategoryApi = (input: {
       replaceWithCategory: input.replaceWithCategory ?? DEFAULT_CATEGORY,
     }),
   })
+
+export const deleteCategoriesApi = (input: {
+  categoryIds: string[]
+  replaceWithCategory?: string
+}) =>
+  apiFetch<{ deletedCount: number }>("/api/categories/delete", {
+    method: "POST",
+    body: JSON.stringify(input),
+  })

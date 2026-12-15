@@ -5,39 +5,18 @@ import { CreateFormDrawer } from "@/components/detail-drawer-content"
 import { DynamicIcon } from "@/components/dynamic-icon"
 import { PaginationControls } from "@/components/pagination-controls"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import {
-  createCategoryApi,
-  deleteCategoryApi,
-  updateCategoryApi,
-} from "@/lib/api/categories"
+import { createCategoryApi, updateCategoryApi } from "@/lib/api/categories"
+import { getErrorMessage } from "@/lib/errors"
 import { type CategorySummary } from "@/lib/api/types.generated"
-import { DEFAULT_CATEGORY } from "@/lib/categories"
 import {
   resolveCategoryIconName,
   searchCategoryIcons,
 } from "@/lib/category-icons"
 import {
-  formatTxCount,
-  getErrorMessage,
+  finalFocusFor,
+  usePendingGuardedClose,
   type EditorFocus,
   useTaxonomyInvalidation,
 } from "./taxonomy-ui"
@@ -212,9 +191,8 @@ function CategoryFormErrorAlert({ error }: { error: unknown }) {
 
 export function CategoryEditor({
   category: editingCategory,
-  trigger,
-  fallback,
-}: EditorFocus & { category: CategorySummary | null }) {
+  focus,
+}: { category: CategorySummary | null } & { focus: EditorFocus }) {
   const categoryFormId = useId()
   const categoryNameInput = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(true)
@@ -227,11 +205,16 @@ export function CategoryEditor({
     catIcon,
     () => setOpen(false)
   )
+  const handleOpenChange = usePendingGuardedClose(
+    saveCategoryMutation.isPending,
+    setOpen
+  )
 
   return (
     <CreateFormDrawer
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={handleOpenChange}
+      cancelDisabled={saveCategoryMutation.isPending}
       title={defaults.copy.title}
       description={defaults.copy.description}
       formId={categoryFormId}
@@ -244,7 +227,7 @@ export function CategoryEditor({
       }
       submitDisabled={saveCategoryMutation.isPending}
       initialFocus={categoryNameInput}
-      finalFocus={() => (trigger.isConnected ? trigger : fallback.current)}
+      finalFocus={() => finalFocusFor(focus)}
     >
       <CategoryFormErrorAlert error={saveCategoryMutation.error} />
 
@@ -264,102 +247,3 @@ export function CategoryEditor({
   )
 }
 
-export function DeleteCategoryDialog({
-  category: deletingCategory,
-  categories,
-}: {
-  category: CategorySummary
-  categories: CategorySummary[]
-}) {
-  const [open, setOpen] = useState(true)
-  const [replacementCategory, setReplacementCategory] =
-    useState(DEFAULT_CATEGORY)
-  const invalidate = useTaxonomyInvalidation("categories")
-  const deleteCategoryMutation = useMutation({
-    mutationFn: deleteCategoryApi,
-    onSuccess: async () => {
-      await invalidate()
-      setOpen(false)
-    },
-  })
-  const deleteCatError = deleteCategoryMutation.error
-  const replacementItems = useMemo(() => {
-    const items = categories.flatMap((cat) =>
-      cat.id === deletingCategory.id
-        ? []
-        : [{ value: cat.name, label: cat.name }]
-    )
-    if (!items.some((item) => item.value === DEFAULT_CATEGORY)) {
-      items.push({ value: DEFAULT_CATEGORY, label: DEFAULT_CATEGORY })
-    }
-    if (
-      replacementCategory &&
-      !items.some((item) => item.value === replacementCategory)
-    ) {
-      items.push({ value: replacementCategory, label: replacementCategory })
-    }
-    return items
-  }, [categories, deletingCategory, replacementCategory])
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Delete category</DialogTitle>
-          <DialogDescription>
-            {deletingCategory.transaction_count > 0
-              ? `"${deletingCategory.name}" has ${formatTxCount(deletingCategory.transaction_count)}. Choose a replacement category before deleting.`
-              : `Delete "${deletingCategory.name}"? Any matching rules or records will fall back to the selected replacement category.`}
-          </DialogDescription>
-        </DialogHeader>
-
-        {deleteCatError ? (
-          <Alert variant="destructive">
-            <AlertDescription>
-              {getErrorMessage(deleteCatError, "Failed to delete category.")}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        <Field>
-          <FieldLabel>Replacement category</FieldLabel>
-          <Select
-            items={replacementItems}
-            value={replacementCategory}
-            onValueChange={(v) => setReplacementCategory(v ?? DEFAULT_CATEGORY)}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {replacementItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-
-        <DialogFooter>
-          <DialogClose render={<Button type="button" variant="outline" />}>
-            Cancel
-          </DialogClose>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={deleteCategoryMutation.isPending}
-            onClick={() => {
-              deleteCategoryMutation.mutate({
-                id: deletingCategory.id,
-                replaceWithCategory: replacementCategory,
-              })
-            }}
-          >
-            {deleteCategoryMutation.isPending ? "Deleting…" : "Delete category"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}

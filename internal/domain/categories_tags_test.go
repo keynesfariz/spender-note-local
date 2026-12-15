@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"testing"
 
 	"cashnote/internal/db"
@@ -244,5 +245,269 @@ func TestTags_CRUDCaseInsensitiveUniquenessAndCascadeDelete(t *testing.T) {
 	gdb.Model(&db.Transaction{}).Where("id = ?", tx.ID).Count(&txCnt)
 	if txCnt != 1 {
 		t.Fatalf("expected transaction to survive tag deletion, got count=%d", txCnt)
+	}
+}
+
+func requireValidationError(t *testing.T, err error) {
+	t.Helper()
+	var target *ValidationError
+	if !errors.As(err, &target) {
+		t.Fatalf("expected ValidationError, got %v", err)
+	}
+}
+
+func requireNotFoundError(t *testing.T, err error) {
+	t.Helper()
+	var target *NotFoundError
+	if !errors.As(err, &target) {
+		t.Fatalf("expected NotFoundError, got %v", err)
+	}
+}
+
+func TestCategories_DeleteBulkReassignsTransactionsAndExtractions(t *testing.T) {
+	gdb := openDomainTestDB(t)
+
+	coffee, err := CreateCategory(gdb, CreateCategoryInput{Name: "Coffee", Icon: "Coffee"})
+	if err != nil {
+		t.Fatalf("create Coffee: %v", err)
+	}
+	snacks, err := CreateCategory(gdb, CreateCategoryInput{Name: "Snacks", Icon: "Cookie"})
+	if err != nil {
+		t.Fatalf("create Snacks: %v", err)
+	}
+
+	seedTestEmail(t, gdb, "email-bulk-1", 1795251000000, "2026-11-21T08:50:00Z")
+	seedTestEmail(t, gdb, "email-bulk-2", 1795251001000, "2026-11-21T08:51:00Z")
+	seedTestEmail(t, gdb, "email-bulk-3", 1795251002000, "2026-11-21T08:52:00Z")
+	tx1, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: "email-bulk-1", EmailKind: "receipt", AmountMinor: 10000, Currency: "IDR",
+		OccurredAtUtc: "2026-11-21T08:50:00Z", MerchantRaw: "Coffee Shop", Category: "Coffee",
+	})
+	if err != nil {
+		t.Fatalf("save tx1: %v", err)
+	}
+	tx2, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: "email-bulk-2", EmailKind: "receipt", AmountMinor: 20000, Currency: "IDR",
+		OccurredAtUtc: "2026-11-21T08:51:00Z", MerchantRaw: "Bakery", Category: "Coffee",
+	})
+	if err != nil {
+		t.Fatalf("save tx2: %v", err)
+	}
+	tx3, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 30000, OccurredAtUtc: "2026-11-21T09:00:00Z", Remark: "Groceries", Category: &snacks.Name,
+	})
+	if err != nil {
+		t.Fatalf("save tx3: %v", err)
+	}
+	tx4, err := SaveExtractedTransaction(gdb, ExtractedTransactionInput{
+		EmailID: "email-bulk-3", EmailKind: "receipt", AmountMinor: 40000, Currency: "IDR",
+		OccurredAtUtc: "2026-11-21T08:52:00Z", MerchantRaw: "Bakery", Category: "Snacks",
+	})
+	if err != nil {
+		t.Fatalf("save tx4: %v", err)
+	}
+
+	oldUpdated := "2026-01-01T00:00:00Z"
+	if err := gdb.Model(&db.Transaction{}).Where("id = ?", tx1).
+		Update("updated_at_utc", oldUpdated).Error; err != nil {
+		t.Fatalf("age tx1: %v", err)
+	}
+
+	deleted, err := DeleteCategories(gdb, []string{coffee.ID, snacks.ID, coffee.ID}, "Food")
+	if err != nil {
+		t.Fatalf("DeleteCategories: %v", err)
+	}
+	if deleted != 2 {
+		t.Fatalf("expected deletedCount 2 (deduped), got %d", deleted)
+	}
+
+	for _, txID := range []string{tx1, tx2, tx3.ID, tx4} {
+		var got db.Transaction
+		if err := gdb.First(&got, "id = ?", txID).Error; err != nil {
+			t.Fatalf("load tx %s: %v", txID, err)
+		}
+		if got.CategoryID != "cat-food" {
+			t.Fatalf("expected tx %s reassigned to Food, got %q", txID, got.CategoryID)
+		}
+	}
+	var gotTx1 db.Transaction
+	if err := gdb.First(&gotTx1, "id = ?", tx1).Error; err != nil {
+		t.Fatalf("reload tx1: %v", err)
+	}
+	if gotTx1.UpdatedAtUtc == oldUpdated {
+		t.Fatalf("expected updated_at_utc refreshed on reassignment")
+	}
+	for _, emailID := range []string{"email-bulk-1", "email-bulk-2", "email-bulk-3"} {
+		var ext db.EmailExtraction
+		if err := gdb.First(&ext, "email_id = ?", emailID).Error; err != nil {
+			t.Fatalf("load extraction %s: %v", emailID, err)
+		}
+		if ext.Category == nil || *ext.Category != "Food" {
+			t.Fatalf("expected extraction %s category 'Food', got %v", emailID, ext.Category)
+		}
+	}
+	var remaining int64
+	gdb.Model(&db.Category{}).Where("id IN ?", []string{coffee.ID, snacks.ID}).Count(&remaining)
+	if remaining != 0 {
+		t.Fatalf("expected both categories deleted, remaining=%d", remaining)
+	}
+	var otherCount int64
+	gdb.Model(&db.Category{}).Where("id = ?", "cat-other").Count(&otherCount)
+	if otherCount != 1 {
+		t.Fatalf("expected Other category untouched")
+	}
+}
+
+func TestCategories_DeleteBulkDefaultsReplacementToOther(t *testing.T) {
+	gdb := openDomainTestDB(t)
+
+	pets, err := CreateCategory(gdb, CreateCategoryInput{Name: "Pets", Icon: "PawPrint"})
+	if err != nil {
+		t.Fatalf("create Pets: %v", err)
+	}
+	txID, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 10000, OccurredAtUtc: "2026-11-21T08:50:00Z", Remark: "Vet", Category: &pets.Name,
+	})
+	if err != nil {
+		t.Fatalf("create tx: %v", err)
+	}
+
+	if _, err := DeleteCategories(gdb, []string{pets.ID}, "   "); err != nil {
+		t.Fatalf("DeleteCategories blank replacement: %v", err)
+	}
+	var got db.Transaction
+	if err := gdb.First(&got, "id = ?", txID.ID).Error; err != nil {
+		t.Fatalf("load tx: %v", err)
+	}
+	if got.CategoryID != "cat-other" {
+		t.Fatalf("expected tx reassigned to Other, got %q", got.CategoryID)
+	}
+}
+
+func TestCategories_DeleteBulkValidationAndRollback(t *testing.T) {
+	gdb := openDomainTestDB(t)
+
+	coffee, err := CreateCategory(gdb, CreateCategoryInput{Name: "Coffee", Icon: "Coffee"})
+	if err != nil {
+		t.Fatalf("create Coffee: %v", err)
+	}
+	snacks, err := CreateCategory(gdb, CreateCategoryInput{Name: "Snacks", Icon: "Cookie"})
+	if err != nil {
+		t.Fatalf("create Snacks: %v", err)
+	}
+	txID, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 10000, OccurredAtUtc: "2026-11-21T08:50:00Z", Remark: "Coffee", Category: &coffee.Name,
+	})
+	if err != nil {
+		t.Fatalf("create tx: %v", err)
+	}
+
+	assertUntouched := func() {
+		t.Helper()
+		var count int64
+		gdb.Model(&db.Category{}).Where("id IN ?", []string{coffee.ID, snacks.ID}).Count(&count)
+		if count != 2 {
+			t.Fatalf("expected both categories to remain, got %d", count)
+		}
+		var got db.Transaction
+		if err := gdb.First(&got, "id = ?", txID.ID).Error; err != nil {
+			t.Fatalf("load tx: %v", err)
+		}
+		if got.CategoryID != coffee.ID {
+			t.Fatalf("expected tx untouched in %q, got %q", coffee.ID, got.CategoryID)
+		}
+	}
+
+	_, err = DeleteCategories(gdb, []string{"", "  "}, "")
+	requireValidationError(t, err)
+	assertUntouched()
+
+	_, err = DeleteCategories(gdb, []string{coffee.ID, "cat-missing"}, "Food")
+	requireNotFoundError(t, err)
+	assertUntouched()
+
+	_, err = DeleteCategories(gdb, []string{coffee.ID, "cat-other"}, "Food")
+	requireValidationError(t, err)
+	assertUntouched()
+
+	_, err = DeleteCategories(gdb, []string{coffee.ID}, "NoSuchCategory")
+	requireValidationError(t, err)
+	assertUntouched()
+
+	_, err = DeleteCategories(gdb, []string{coffee.ID, snacks.ID}, "Snacks")
+	requireValidationError(t, err)
+	assertUntouched()
+}
+
+func TestTags_DeleteBulkCascadesAndLeavesTransactions(t *testing.T) {
+	gdb := openDomainTestDB(t)
+
+	work, err := CreateTag(gdb, CreateTagInput{Name: "Work"})
+	if err != nil {
+		t.Fatalf("create Work tag: %v", err)
+	}
+	trip, err := CreateTag(gdb, CreateTagInput{Name: "Trip"})
+	if err != nil {
+		t.Fatalf("create Trip tag: %v", err)
+	}
+	tx1, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 10000, OccurredAtUtc: "2026-11-21T08:50:00Z", Remark: "Flight",
+	})
+	if err != nil {
+		t.Fatalf("create tx1: %v", err)
+	}
+	tx2, err := CreateManualTransaction(gdb, CreateManualTransactionInput{
+		AmountMinor: 20000, OccurredAtUtc: "2026-11-21T09:00:00Z", Remark: "Hotel",
+	})
+	if err != nil {
+		t.Fatalf("create tx2: %v", err)
+	}
+	for _, link := range []db.TransactionTag{
+		{TransactionID: tx1.ID, TagID: work.ID, CreatedAtUtc: NowUtcIsoSeconds()},
+		{TransactionID: tx1.ID, TagID: trip.ID, CreatedAtUtc: NowUtcIsoSeconds()},
+		{TransactionID: tx2.ID, TagID: work.ID, CreatedAtUtc: NowUtcIsoSeconds()},
+	} {
+		if err := gdb.Create(&link).Error; err != nil {
+			t.Fatalf("attach tag: %v", err)
+		}
+	}
+
+	deleted, err := DeleteTags(gdb, []string{work.ID, trip.ID, work.ID})
+	if err != nil {
+		t.Fatalf("DeleteTags: %v", err)
+	}
+	if deleted != 2 {
+		t.Fatalf("expected deletedCount 2 (deduped), got %d", deleted)
+	}
+	var linkCount int64
+	gdb.Model(&db.TransactionTag{}).Where("tag_id IN ?", []string{work.ID, trip.ID}).Count(&linkCount)
+	if linkCount != 0 {
+		t.Fatalf("expected transaction_tags cascade, got %d links", linkCount)
+	}
+	var txCount int64
+	gdb.Model(&db.Transaction{}).Where("id IN ?", []string{tx1.ID, tx2.ID}).Count(&txCount)
+	if txCount != 2 {
+		t.Fatalf("expected both transactions to survive, got %d", txCount)
+	}
+}
+
+func TestTags_DeleteBulkValidationAndRollback(t *testing.T) {
+	gdb := openDomainTestDB(t)
+
+	work, err := CreateTag(gdb, CreateTagInput{Name: "Work"})
+	if err != nil {
+		t.Fatalf("create Work tag: %v", err)
+	}
+
+	_, err = DeleteTags(gdb, []string{"", "  "})
+	requireValidationError(t, err)
+
+	_, err = DeleteTags(gdb, []string{work.ID, "tag-missing"})
+	requireNotFoundError(t, err)
+
+	var count int64
+	gdb.Model(&db.Tag{}).Where("id = ?", work.ID).Count(&count)
+	if count != 1 {
+		t.Fatalf("expected Work tag to survive rolled-back batch, got count=%d", count)
 	}
 }

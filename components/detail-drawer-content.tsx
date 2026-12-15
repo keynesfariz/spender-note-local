@@ -94,6 +94,7 @@ export function CreateFormDrawer({
   onInvalid,
   submitLabel,
   submitDisabled,
+  cancelDisabled,
   children,
   ...content
 }: Omit<DetailDrawerContentProps, "footer"> & {
@@ -106,6 +107,7 @@ export function CreateFormDrawer({
   onInvalid?: ComponentProps<"form">["onInvalid"]
   submitLabel: string
   submitDisabled?: boolean
+  cancelDisabled?: boolean
 }) {
   return (
     <Drawer
@@ -119,7 +121,10 @@ export function CreateFormDrawer({
         {...content}
         footer={
           <DrawerFooter className="flex-row flex-wrap justify-between border-t px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
-            <DrawerClose render={<Button type="button" variant="outline" />}>
+            <DrawerClose
+              render={<Button type="button" variant="outline" />}
+              disabled={cancelDisabled}
+            >
               Cancel
             </DrawerClose>
             <Button type="submit" form={formId} disabled={submitDisabled}>

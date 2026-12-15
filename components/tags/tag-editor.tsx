@@ -13,12 +13,13 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { createTagApi, deleteTagApi, updateTagApi } from "@/lib/api/tags"
+import { createTagApi, updateTagApi } from "@/lib/api/tags"
+import { getErrorMessage } from "@/lib/errors"
 import { type TagSummary } from "@/lib/api/types.generated"
 import {
+  finalFocusFor,
+  usePendingGuardedClose,
   type EditorFocus,
-  formatTxCount,
-  getErrorMessage,
   useTaxonomyInvalidation,
 } from "../categories/taxonomy-ui"
 
@@ -60,9 +61,8 @@ function useSaveTagMutation(
 
 export function TagEditor({
   tag: editingTag,
-  trigger,
-  fallback,
-}: EditorFocus & { tag: TagSummary | null }) {
+  focus,
+}: { tag: TagSummary | null } & { focus: EditorFocus }) {
   const tagFormId = useId()
   const tagNameInput = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(true)
@@ -72,12 +72,16 @@ export function TagEditor({
   )
   const copy = editingTag ? TAG_EDITOR_COPY.edit : TAG_EDITOR_COPY.create
   const tagFormError = saveTagMutation.error
+  const handleOpenChange = usePendingGuardedClose(
+    saveTagMutation.isPending,
+    setOpen
+  )
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         initialFocus={tagNameInput}
-        finalFocus={() => (trigger.isConnected ? trigger : fallback.current)}
+        finalFocus={() => finalFocusFor(focus)}
       >
         <form
           onSubmit={(event) => {
@@ -111,7 +115,10 @@ export function TagEditor({
           </Field>
 
           <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" />}>
+            <DialogClose
+              render={<Button type="button" variant="outline" />}
+              disabled={saveTagMutation.isPending}
+            >
               Cancel
             </DialogClose>
             <Button type="submit" disabled={saveTagMutation.isPending}>
@@ -124,53 +131,3 @@ export function TagEditor({
   )
 }
 
-export function DeleteTagDialog({ tag: deletingTag }: { tag: TagSummary }) {
-  const [open, setOpen] = useState(true)
-  const invalidate = useTaxonomyInvalidation("tags")
-  const deleteTagMutation = useMutation({
-    mutationFn: deleteTagApi,
-    onSuccess: async () => {
-      await invalidate()
-      setOpen(false)
-    },
-  })
-  const deleteTagError = deleteTagMutation.error
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Delete tag</DialogTitle>
-          <DialogDescription>
-            {deletingTag.transaction_count > 0
-              ? `Delete tag "${deletingTag.name}"? It will be removed from ${formatTxCount(deletingTag.transaction_count)}, and those transactions will remain intact.`
-              : `Delete tag "${deletingTag.name}"?`}
-          </DialogDescription>
-        </DialogHeader>
-
-        {deleteTagError ? (
-          <Alert variant="destructive">
-            <AlertDescription>
-              {getErrorMessage(deleteTagError, "Failed to delete tag.")}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        <DialogFooter>
-          <DialogClose render={<Button type="button" variant="outline" />}>
-            Cancel
-          </DialogClose>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={deleteTagMutation.isPending}
-            onClick={() => {
-              deleteTagMutation.mutate(deletingTag.id)
-            }}
-          >
-            {deleteTagMutation.isPending ? "Deleting…" : "Delete tag"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}

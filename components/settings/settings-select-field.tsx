@@ -9,10 +9,9 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-export type SelectOption = {
-  readonly value: string
-  readonly label: string
-}
+import type { SelectOption } from "@/lib/categories"
+
+export type { SelectOption } from "@/lib/categories"
 
 export function SettingsSelectField({
   label,

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -64,9 +65,9 @@ func ListCategoryNames(gdb *gorm.DB) ([]string, error) {
 	return llm.ResolveCategories(names), nil
 }
 
-func reassignExtractionCategory(tx *gorm.DB, fromName, toName string) error {
+func reassignExtractionCategory(tx *gorm.DB, fromNames []string, toName string) error {
 	return tx.Model(&db.EmailExtraction{}).
-		Where("category = ?", fromName).
+		Where("category IN ?", fromNames).
 		Update("category", toName).Error
 }
 
@@ -215,7 +216,7 @@ func UpdateCategory(gdb *gorm.DB, id string, input UpdateCategoryInput) (*Catego
 		}
 
 		if nextName != current.Name {
-			if err := reassignExtractionCategory(tx, current.Name, nextName); err != nil {
+			if err := reassignExtractionCategory(tx, []string{current.Name}, nextName); err != nil {
 				return err
 			}
 		}
@@ -241,6 +242,25 @@ func UpdateCategory(gdb *gorm.DB, id string, input UpdateCategoryInput) (*Catego
 	return updated, nil
 }
 
+const bulkCategoryNotFoundMessage = "Cannot delete: one or more selected categories no longer exist."
+
+func replacementCategoryName(raw string) string {
+	targetName := strings.TrimSpace(raw)
+	if targetName == "" {
+		return DefaultCategory
+	}
+	return targetName
+}
+
+func reassignTransactionsToCategory(tx *gorm.DB, ids []string, replacement *db.Category) error {
+	return tx.Model(&db.Transaction{}).
+		Where("category_id IN ?", ids).
+		Updates(map[string]any{
+			"category_id":    replacement.ID,
+			"updated_at_utc": NowUtcIsoSeconds(),
+		}).Error
+}
+
 func DeleteCategory(gdb *gorm.DB, id string, replaceWithCategory string) error {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -259,11 +279,7 @@ func DeleteCategory(gdb *gorm.DB, id string, replaceWithCategory string) error {
 			return errors.New("The default 'Other' category cannot be deleted.")
 		}
 
-		targetName := strings.TrimSpace(replaceWithCategory)
-		if targetName == "" {
-			targetName = DefaultCategory
-		}
-		replacement, err := lookupCategoryByName(tx, targetName)
+		replacement, err := lookupCategoryByName(tx, replacementCategoryName(replaceWithCategory))
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errors.New("Replacement category does not exist.")
@@ -274,18 +290,93 @@ func DeleteCategory(gdb *gorm.DB, id string, replaceWithCategory string) error {
 			return errors.New("Replacement category must be a different existing category.")
 		}
 
-		if err := tx.Model(&db.Transaction{}).
-			Where("category_id = ?", current.ID).
-			Updates(map[string]any{
-				"category_id":    replacement.ID,
-				"updated_at_utc": NowUtcIsoSeconds(),
-			}).Error; err != nil {
+		if err := reassignTransactionsToCategory(tx, []string{current.ID}, replacement); err != nil {
 			return err
 		}
-		if err := reassignExtractionCategory(tx, current.Name, replacement.Name); err != nil {
+		if err := reassignExtractionCategory(tx, []string{current.Name}, replacement.Name); err != nil {
 			return err
 		}
 
 		return tx.Where("id = ?", id).Delete(&db.Category{}).Error
 	})
+}
+
+func loadBulkCategoryTargets(tx *gorm.DB, ids []string) ([]db.Category, error) {
+	var targets []db.Category
+	if err := tx.Select("id", "name", "is_system").Where("id IN ?", ids).Find(&targets).Error; err != nil {
+		return nil, err
+	}
+	if len(targets) != len(ids) {
+		return nil, &NotFoundError{Message: bulkCategoryNotFoundMessage}
+	}
+	return targets, nil
+}
+
+func targetCategoryNames(targets []db.Category) []string {
+	names := make([]string, 0, len(targets))
+	for _, target := range targets {
+		names = append(names, target.Name)
+	}
+	return names
+}
+
+func resolveBulkReplacement(tx *gorm.DB, raw string, ids []string) (*db.Category, error) {
+	replacement, err := lookupCategoryByName(tx, replacementCategoryName(raw))
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, &ValidationError{Message: "Replacement category does not exist."}
+		}
+		return nil, err
+	}
+	if slices.Contains(ids, replacement.ID) {
+		return nil, &ValidationError{Message: "Replacement category must not be one of the categories being deleted."}
+	}
+	return replacement, nil
+}
+
+func reassignBulkCategoryTransactions(tx *gorm.DB, ids []string, targets []db.Category, replacement *db.Category) error {
+	if err := reassignTransactionsToCategory(tx, ids, replacement); err != nil {
+		return err
+	}
+	return reassignExtractionCategory(tx, targetCategoryNames(targets), replacement.Name)
+}
+
+func DeleteCategories(gdb *gorm.DB, rawIDs []string, replaceWithCategory string) (int64, error) {
+	ids := normalizeIDs(rawIDs)
+	if len(ids) == 0 {
+		return 0, &ValidationError{Message: "Select at least one category to delete."}
+	}
+
+	var deletedCount int64
+	err := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
+		targets, err := loadBulkCategoryTargets(tx, ids)
+		if err != nil {
+			return err
+		}
+		for _, target := range targets {
+			if target.IsSystem == 1 {
+				return &ValidationError{Message: "The default 'Other' category cannot be deleted."}
+			}
+		}
+		replacement, err := resolveBulkReplacement(tx, replaceWithCategory, ids)
+		if err != nil {
+			return err
+		}
+		if err := reassignBulkCategoryTransactions(tx, ids, targets, replacement); err != nil {
+			return err
+		}
+		res := tx.Where("id IN ?", ids).Delete(&db.Category{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if int(res.RowsAffected) != len(ids) {
+			return &NotFoundError{Message: bulkCategoryNotFoundMessage}
+		}
+		deletedCount = res.RowsAffected
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return deletedCount, nil
 }

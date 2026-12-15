@@ -166,3 +166,27 @@ func DeleteTag(gdb *gorm.DB, id string) error {
 	}
 	return nil
 }
+
+func DeleteTags(gdb *gorm.DB, rawIDs []string) (int64, error) {
+	ids := normalizeIDs(rawIDs)
+	if len(ids) == 0 {
+		return 0, &ValidationError{Message: "Select at least one tag to delete."}
+	}
+
+	var deletedCount int64
+	err := db.RunImmediateTx(gdb, func(tx *gorm.DB) error {
+		res := tx.Where("id IN ?", ids).Delete(&db.Tag{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if int(res.RowsAffected) != len(ids) {
+			return &NotFoundError{Message: "Cannot delete: one or more selected tags no longer exist."}
+		}
+		deletedCount = res.RowsAffected
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return deletedCount, nil
+}

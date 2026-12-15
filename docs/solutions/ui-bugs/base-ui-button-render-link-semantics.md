@@ -11,7 +11,7 @@ symptoms:
 root_cause: wrong_api
 resolution_type: code_fix
 severity: medium
-framework_version: "@base-ui/react 1.9.0 / next 16.5.0-canary.59"
+framework_version: "@base-ui/react 1.9.0 / next 16.5.1"
 tags: [base-ui, shadcn, button-variants, accessibility, next-link]
 ---
 

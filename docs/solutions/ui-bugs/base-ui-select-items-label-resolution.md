@@ -11,7 +11,7 @@ symptoms:
 root_cause: wrong_api
 resolution_type: code_fix
 severity: medium
-framework_version: "@base-ui/react 1.9.0 / next 16.5.0-canary.60"
+framework_version: "@base-ui/react 1.9.0 / next 16.5.1"
 tags: [base-ui, shadcn, select, items-prop, labels]
 ---
 
@@ -42,7 +42,7 @@ function Select<Value, Multiple extends boolean | undefined = false>(
 }
 ```
 
-2. **Pass a single `{ value, label }[]` source of truth** to both `<Select items={...}>` and `<SelectItem>` at every `<Select>` call site (now ~25 `items={...}` sites across settings, dashboard, transactions, import, transfer, and categories):
+2. **Pass a single `{ value, label }[]` source of truth** to both `<Select items={...}>` and `<SelectItem>` at every `<Select>` call site (many `items={...}` sites across settings, dashboard, transactions, import, transfer, and categories):
 
 ```tsx
 const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{

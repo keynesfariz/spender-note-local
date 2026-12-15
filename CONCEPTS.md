@@ -36,6 +36,12 @@ A reusable label in the shared library that can be attached to multiple transact
 
 Magic enrichment adds unmatched tag names to the transaction draft. Saving or confirming Combine resolves the names still selected to existing or newly created library tags.
 
+### Category
+
+The single classification each transaction belongs to at a time, chosen from the shared category library. Unlike a Tag, a transaction never has several categories at once.
+
+Deleting a category does not delete its transactions: they are reassigned to a replacement category, as are email extractions filed under the deleted category's name. The system default category, Other, is read-only and is the fallback replacement when none is chosen; it cannot be deleted or promoted into a user-editable category.
+
 ### Magic enrichment
 
 An action that uses source emails and each selected transaction's existing details to suggest updated fields and fills the form draft for review before saving.

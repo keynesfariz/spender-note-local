@@ -9,6 +9,7 @@ import {
   type SubmitEvent,
 } from "react"
 
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { useTransactionDraft } from "@/hooks/use-transaction-draft"
 import type { useTransactionReview } from "@/hooks/use-transaction-review"
 import { patchTagsQueryCache } from "@/lib/api/tags"
@@ -28,6 +29,7 @@ import type {
   TransactionListItem,
 } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
+import type { NumberFormatConfig } from "@/lib/number-format"
 import {
   buildInspectorPatch,
   createInspectorDraft,
@@ -61,6 +63,7 @@ function resolveAmountCurrency({
 function useInspectorMutations({
   detail,
   timezone,
+  numberFormat,
   resetInspector,
   onTransactionMutated,
   review,
@@ -69,7 +72,12 @@ function useInspectorMutations({
 }: {
   detail: TransactionInspectorView
   timezone: string | null | undefined
-  resetInspector: (tx: TransactionListItem, timezone?: string | null) => void
+  numberFormat: NumberFormatConfig
+  resetInspector: (
+    tx: TransactionListItem,
+    timezone: string | null | undefined,
+    numberFormat: NumberFormatConfig
+  ) => void
   onTransactionMutated?: () => void
   review: Review
   setFormError: (err: string | null) => void
@@ -102,7 +110,7 @@ function useInspectorMutations({
   const updateMutation = useMutation({
     mutationFn: updateTransactionApi,
     onSuccess: (updatedTx) => {
-      resetInspector(updatedTx, timezone)
+      resetInspector(updatedTx, timezone, numberFormat)
       patchInspector(() => updatedTx)
       patchTagsQueryCache(queryClient, updatedTx.tags ?? [], updatedTx.updated_at_utc)
       setFormError(null)
@@ -194,6 +202,7 @@ export function useTransactionInspector({
   const tx = detail.transaction
   const isTransfer = tx.kind === "transfer"
   const isIncome = tx.kind === "income"
+  const numberFormat = useNumberFormat()
 
   const {
     draft,
@@ -204,9 +213,10 @@ export function useTransactionInspector({
     onDraftTagNamesChange,
     resetInspector,
     setTagCreatePending,
-    formatAmount,
     runMagicEnrich,
-  } = useTransactionDraft(() => createInspectorDraft(tx, timezone))
+  } = useTransactionDraft(() =>
+    createInspectorDraft(tx, timezone, numberFormat)
+  )
 
   const accountId = draft.accountId ?? UNASSIGNED_ACCOUNT
   const receivingCurrency =
@@ -223,13 +233,17 @@ export function useTransactionInspector({
   const [formError, setFormError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
-  const sourceKey = getInspectorBaselineKey(tx.updated_at_utc, timezone)
+  const sourceKey = getInspectorBaselineKey(
+    tx.updated_at_utc,
+    timezone,
+    numberFormat
+  )
   const shouldSyncDraft = shouldSyncInspectorDraft(draft, sourceKey, {
     isEnriching,
   })
   useEffect(() => {
-    if (shouldSyncDraft) resetInspector(tx, timezone)
-  }, [shouldSyncDraft, resetInspector, tx, timezone])
+    if (shouldSyncDraft) resetInspector(tx, timezone, numberFormat)
+  }, [shouldSyncDraft, resetInspector, tx, timezone, numberFormat])
 
   const {
     updateMutation,
@@ -240,6 +254,7 @@ export function useTransactionInspector({
   } = useInspectorMutations({
     detail,
     timezone,
+    numberFormat,
     resetInspector,
     onTransactionMutated,
     review,
@@ -288,13 +303,17 @@ export function useTransactionInspector({
     setFormError(null)
     setStatusMessage(null)
     try {
-      const patch = buildInspectorPatch(draft, {
-        id: tx.id,
-        currency: tx.currency,
-        isIncome,
-        receivingCurrency,
-        localCurrency,
-      })
+      const patch = buildInspectorPatch(
+        draft,
+        {
+          id: tx.id,
+          currency: tx.currency,
+          isIncome,
+          receivingCurrency,
+          localCurrency,
+        },
+        numberFormat
+      )
       void review.write(() => updateMutation.mutateAsync(patch), advance)
     } catch (err) {
       setFormError(getErrorMessage(err, "Invalid input."))
@@ -339,7 +358,6 @@ export function useTransactionInspector({
     onSelectedTagIdsChange,
     onDraftTagNamesChange,
     setTagCreatePending,
-    formatAmount,
     handleSave,
     handleMagicEnrich,
     handleMarkReviewed,

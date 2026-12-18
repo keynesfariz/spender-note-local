@@ -1,9 +1,10 @@
 import { type AccountSummary } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
+import { dateTimeInputToUtcIso } from "@/lib/format"
 import {
-  dateTimeInputToUtcIso,
-  parseDecimalToMinorClient,
-} from "@/lib/format"
+  parseFormattedAmountToMinor,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
 
 export function isBackdatedBeforeLatest(
   isToday: boolean,
@@ -27,24 +28,34 @@ export function isBackdatedBeforeLatest(
   }
 }
 
-export function computeAdjustmentPreviewMinor(
+function canPreviewAdjustment(
   isToday: boolean,
   account: AccountSummary,
   actualBalance: string
+): boolean {
+  return (
+    isToday &&
+    Boolean(actualBalance.trim()) &&
+    account.computed_balance_minor !== null
+  )
+}
+
+export function computeAdjustmentPreviewMinor(
+  isToday: boolean,
+  account: AccountSummary,
+  actualBalance: string,
+  numberFormat: NumberFormatConfig
 ): number | null {
-  if (
-    !isToday ||
-    !actualBalance.trim() ||
-    account.computed_balance_minor === null
-  ) {
+  if (!canPreviewAdjustment(isToday, account, actualBalance)) {
     return null
   }
   try {
-    const actualMinor = parseDecimalToMinorClient(
+    const actualMinor = parseFormattedAmountToMinor(
       actualBalance,
-      account.currency
+      account.currency,
+      numberFormat
     )
-    return actualMinor - account.computed_balance_minor
+    return actualMinor - account.computed_balance_minor!
   } catch {
     return null
   }
@@ -54,6 +65,49 @@ type ReconcileValidationResult =
   | { ok: true; actualMinor: number; recordedAtUtc?: string }
   | { ok: false; field: "balance" | "date"; message: string }
 
+function parseReconcileBalance(
+  actualBalance: string,
+  currency: string,
+  numberFormat: NumberFormatConfig
+): { ok: true; actualMinor: number } | { ok: false; message: string } {
+  try {
+    return {
+      ok: true,
+      actualMinor: parseFormattedAmountToMinor(
+        actualBalance,
+        currency,
+        numberFormat
+      ),
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      message: getErrorMessage(err, "Enter a valid actual balance."),
+    }
+  }
+}
+
+function parseReconcileRecordedAt(
+  effectiveAsOfDate: string,
+  timezone: string | null | undefined
+): { ok: true; recordedAtUtc: string } | { ok: false; message: string } {
+  try {
+    return {
+      ok: true,
+      recordedAtUtc: dateTimeInputToUtcIso(
+        effectiveAsOfDate,
+        "23:59:59",
+        timezone
+      ),
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      message: getErrorMessage(err, "Enter a valid as-of date."),
+    }
+  }
+}
+
 export function validateReconcileInput({
   account,
   actualBalance,
@@ -61,6 +115,7 @@ export function validateReconcileInput({
   isFutureDate,
   effectiveAsOfDate,
   timezone,
+  numberFormat,
 }: {
   account: AccountSummary
   actualBalance: string
@@ -68,16 +123,15 @@ export function validateReconcileInput({
   isFutureDate: boolean
   effectiveAsOfDate: string
   timezone?: string | null
+  numberFormat: NumberFormatConfig
 }): ReconcileValidationResult {
-  let actualMinor: number
-  try {
-    actualMinor = parseDecimalToMinorClient(actualBalance, account.currency)
-  } catch (err) {
-    return {
-      ok: false,
-      field: "balance",
-      message: getErrorMessage(err, "Enter a valid actual balance."),
-    }
+  const balance = parseReconcileBalance(
+    actualBalance,
+    account.currency,
+    numberFormat
+  )
+  if (!balance.ok) {
+    return { ok: false, field: "balance", message: balance.message }
   }
   if (isFutureDate) {
     return {
@@ -87,21 +141,16 @@ export function validateReconcileInput({
     }
   }
   if (isToday) {
-    return { ok: true, actualMinor }
+    return { ok: true, actualMinor: balance.actualMinor }
   }
-  try {
-    const recordedAtUtc = dateTimeInputToUtcIso(
-      effectiveAsOfDate,
-      "23:59:59",
-      timezone
-    )
-    return { ok: true, actualMinor, recordedAtUtc }
-  } catch (err) {
-    return {
-      ok: false,
-      field: "date",
-      message: getErrorMessage(err, "Enter a valid as-of date."),
-    }
+  const recorded = parseReconcileRecordedAt(effectiveAsOfDate, timezone)
+  if (!recorded.ok) {
+    return { ok: false, field: "date", message: recorded.message }
+  }
+  return {
+    ok: true,
+    actualMinor: balance.actualMinor,
+    recordedAtUtc: recorded.recordedAtUtc,
   }
 }
 

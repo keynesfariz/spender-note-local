@@ -241,3 +241,12 @@ test("parseFormattedAmountToMinor and minorToFormattedInput enforce precision an
     /greater than zero/
   )
 })
+
+test("amount entry and display use the shared currency precision for 0, 3, and 4 decimals", () => {
+  assert.equal(parseFormattedAmountToMinor("100", "CLP", DEFAULT_NUMBER_FORMAT), 100)
+  assert.equal(minorToFormattedInput(100, "CLP", DEFAULT_NUMBER_FORMAT), "100")
+  assert.equal(parseFormattedAmountToMinor("1.234", "LYD", DEFAULT_NUMBER_FORMAT), 1234)
+  assert.equal(minorToFormattedInput(1234, "LYD", DEFAULT_NUMBER_FORMAT), "1.234")
+  assert.equal(parseFormattedAmountToMinor("1.2345", "CLF", DEFAULT_NUMBER_FORMAT), 12345)
+  assert.equal(minorToFormattedInput(12345, "CLF", DEFAULT_NUMBER_FORMAT), "1.2345")
+})

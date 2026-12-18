@@ -17,6 +17,7 @@ import { CreateFormDrawer } from "@/components/detail-drawer-content"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import {
   buildAccountFormState,
   parseAccountFormPayload,
@@ -32,6 +33,10 @@ import {
 } from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
+import {
+  minorToFormattedInput,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
 
 function useAccountSaveMutation({
   onSaved,
@@ -169,6 +174,54 @@ function AccountFormErrorAlert({
   )
 }
 
+function formatAccountInitialBalance(
+  account: AccountSummary | null | undefined,
+  currency: string,
+  numberFormat: NumberFormatConfig
+): string | null {
+  if (!account || account.initial_balance_minor === null) return null
+  return minorToFormattedInput(
+    account.initial_balance_minor,
+    account.currency || currency,
+    numberFormat
+  )
+}
+
+function useAccountFormState({
+  account,
+  currency,
+  timezone,
+  numberFormat,
+}: {
+  account?: AccountSummary | null
+  currency: string
+  timezone?: string | null
+  numberFormat: NumberFormatConfig
+}) {
+  const [form, setForm] = useState<AccountFormState>(() =>
+    buildAccountFormState(account, currency, timezone, numberFormat)
+  )
+  const [balanceDirty, setBalanceDirty] = useState(false)
+  const [syncedFormat, setSyncedFormat] = useState(numberFormat)
+
+  if (syncedFormat !== numberFormat) {
+    setSyncedFormat(numberFormat)
+    const refreshed = balanceDirty
+      ? null
+      : formatAccountInitialBalance(account, currency, numberFormat)
+    if (refreshed !== null) {
+      setForm((prev) => ({ ...prev, initialBalance: refreshed }))
+    }
+  }
+
+  function patchForm(patch: Partial<AccountFormState>) {
+    if ("initialBalance" in patch) setBalanceDirty(true)
+    setForm((prev) => ({ ...prev, ...patch }))
+  }
+
+  return { form, setForm, patchForm }
+}
+
 export function AccountFormDialog({
   open,
   onOpenChange,
@@ -187,6 +240,7 @@ export function AccountFormDialog({
   onSaved?: (message: string) => void
 }) {
   const formId = useId()
+  const numberFormat = useNumberFormat()
   const nameInput = useRef<HTMLInputElement>(null)
   const fieldIds: AccountFormFieldIds = {
     nameId: `${formId}-name`,
@@ -195,13 +249,12 @@ export function AccountFormDialog({
     statementDayId: `${formId}-statement-day`,
   }
 
-  const [form, setForm] = useState<AccountFormState>(() =>
-    buildAccountFormState(account, currency, timezone)
-  )
-
-  function patchForm(patch: Partial<AccountFormState>) {
-    setForm((prev) => ({ ...prev, ...patch }))
-  }
+  const { form, setForm, patchForm } = useAccountFormState({
+    account,
+    currency,
+    timezone,
+    numberFormat,
+  })
 
   const saveMutation = useAccountSaveMutation({
     onSaved,
@@ -246,6 +299,7 @@ export function AccountFormDialog({
       currency,
       timezone,
       fieldIds,
+      numberFormat,
     })
     if (!parsed.ok) {
       showFieldError(parsed.tab, parsed.fieldId, parsed.message)

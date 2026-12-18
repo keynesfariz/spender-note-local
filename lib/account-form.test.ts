@@ -3,10 +3,19 @@ import { test } from "node:test"
 
 import type { AccountSummary } from "@/lib/api/types.generated"
 import {
+  DEFAULT_NUMBER_FORMAT,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
+import {
   buildAccountFormState,
   parseAccountFormPayload,
   type AccountFormFieldIds,
 } from "./account-form"
+
+const DOT_COMMA: NumberFormatConfig = {
+  thousandSeparator: ".",
+  decimalSeparator: ",",
+}
 
 const FIELD_IDS: AccountFormFieldIds = {
   nameId: "form-name",
@@ -36,7 +45,7 @@ function makeAccount(overrides: Partial<AccountSummary> = {}): AccountSummary {
 }
 
 test("buildAccountFormState initializes defaults for a new account", () => {
-  const state = buildAccountFormState(null, "USD", "UTC")
+  const state = buildAccountFormState(null, "USD", "UTC", DEFAULT_NUMBER_FORMAT)
   assert.equal(state.activeTab, "details")
   assert.equal(state.name, "")
   assert.equal(state.type, "debit_card")
@@ -56,7 +65,12 @@ test("buildAccountFormState populates fields from an existing account", () => {
     initial_balance_as_of_utc: "2026-03-10T00:00:00.000Z",
     statement_day: 22,
   })
-  const state = buildAccountFormState(account, "IDR", "UTC")
+  const state = buildAccountFormState(
+    account,
+    "IDR",
+    "UTC",
+    DEFAULT_NUMBER_FORMAT
+  )
   assert.equal(state.activeTab, "details")
   assert.equal(state.name, "Jenius Visa")
   assert.equal(state.type, "credit_card")
@@ -72,7 +86,12 @@ test("buildAccountFormState populates fields from an existing account", () => {
 
 test("buildAccountFormState maps null initial_balance_minor to empty string", () => {
   const account = makeAccount({ initial_balance_minor: null })
-  const state = buildAccountFormState(account, "IDR", "UTC")
+  const state = buildAccountFormState(
+    account,
+    "IDR",
+    "UTC",
+    DEFAULT_NUMBER_FORMAT
+  )
   assert.equal(state.initialBalance, "")
 })
 
@@ -92,7 +111,12 @@ test("parseAccountFormPayload builds a valid create payload and trims identifier
       ],
       formError: null,
     },
-    { currency: "USD", timezone: "UTC", fieldIds: FIELD_IDS }
+    {
+      currency: "USD",
+      timezone: "UTC",
+      fieldIds: FIELD_IDS,
+      numberFormat: DEFAULT_NUMBER_FORMAT,
+    }
   )
 
   assert.equal(result.ok, true)
@@ -123,7 +147,13 @@ test("parseAccountFormPayload allows blank initial balance and omits unchanged a
       identifiers: [],
       formError: null,
     },
-    { account, currency: "IDR", timezone: "UTC", fieldIds: FIELD_IDS }
+    {
+      account,
+      currency: "IDR",
+      timezone: "UTC",
+      fieldIds: FIELD_IDS,
+      numberFormat: DEFAULT_NUMBER_FORMAT,
+    }
   )
 
   assert.equal(result.ok, true)
@@ -148,7 +178,13 @@ test("parseAccountFormPayload includes as-of date on edit when changed", () => {
       identifiers: [],
       formError: null,
     },
-    { account, currency: "IDR", timezone: "UTC", fieldIds: FIELD_IDS }
+    {
+      account,
+      currency: "IDR",
+      timezone: "UTC",
+      fieldIds: FIELD_IDS,
+      numberFormat: DEFAULT_NUMBER_FORMAT,
+    }
   )
 
   assert.equal(result.ok, true)
@@ -168,7 +204,12 @@ test("parseAccountFormPayload validates required name", () => {
       identifiers: [],
       formError: null,
     },
-    { currency: "USD", timezone: "UTC", fieldIds: FIELD_IDS }
+    {
+      currency: "USD",
+      timezone: "UTC",
+      fieldIds: FIELD_IDS,
+      numberFormat: DEFAULT_NUMBER_FORMAT,
+    }
   )
 
   assert.deepEqual(result, {
@@ -191,7 +232,12 @@ test("parseAccountFormPayload validates initial balance and as-of date", () => {
       identifiers: [],
       formError: null,
     },
-    { currency: "USD", timezone: "UTC", fieldIds: FIELD_IDS }
+    {
+      currency: "USD",
+      timezone: "UTC",
+      fieldIds: FIELD_IDS,
+      numberFormat: DEFAULT_NUMBER_FORMAT,
+    }
   )
   assert.equal(badBalance.ok, false)
   if (!badBalance.ok) {
@@ -210,7 +256,12 @@ test("parseAccountFormPayload validates initial balance and as-of date", () => {
       identifiers: [],
       formError: null,
     },
-    { currency: "USD", timezone: "UTC", fieldIds: FIELD_IDS }
+    {
+      currency: "USD",
+      timezone: "UTC",
+      fieldIds: FIELD_IDS,
+      numberFormat: DEFAULT_NUMBER_FORMAT,
+    }
   )
   assert.equal(badDate.ok, false)
   if (!badDate.ok) {
@@ -231,7 +282,12 @@ test("parseAccountFormPayload validates credit card statement day range and inte
       identifiers: [],
       formError: null,
     },
-    { currency: "USD", timezone: "UTC", fieldIds: FIELD_IDS }
+    {
+      currency: "USD",
+      timezone: "UTC",
+      fieldIds: FIELD_IDS,
+      numberFormat: DEFAULT_NUMBER_FORMAT,
+    }
   )
   assert.equal(valid.ok, true)
   if (valid.ok) {
@@ -250,7 +306,12 @@ test("parseAccountFormPayload validates credit card statement day range and inte
         identifiers: [],
         formError: null,
       },
-      { currency: "USD", timezone: "UTC", fieldIds: FIELD_IDS }
+      {
+      currency: "USD",
+      timezone: "UTC",
+      fieldIds: FIELD_IDS,
+      numberFormat: DEFAULT_NUMBER_FORMAT,
+    }
     )
     assert.deepEqual(res, {
       ok: false,
@@ -258,5 +319,29 @@ test("parseAccountFormPayload validates credit card statement day range and inte
       fieldId: FIELD_IDS.statementDayId,
       message: "Statement day must be a whole number between 1 and 31.",
     })
+  }
+})
+
+test("account form supports custom separators and signed negative balances", () => {
+  const account = makeAccount({
+    currency: "USD",
+    initial_balance_minor: -123456,
+  })
+  const state = buildAccountFormState(account, "USD", "UTC", DOT_COMMA)
+  assert.equal(state.initialBalance, "-1.234,56")
+
+  const parsed = parseAccountFormPayload(
+    { ...state, initialBalance: "-2.500,50" },
+    {
+      account,
+      currency: "USD",
+      timezone: "UTC",
+      fieldIds: FIELD_IDS,
+      numberFormat: DOT_COMMA,
+    }
+  )
+  assert.equal(parsed.ok, true)
+  if (parsed.ok) {
+    assert.equal(parsed.payload.initial_balance_minor, -250050)
   }
 })

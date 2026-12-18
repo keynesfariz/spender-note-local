@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { accountsQuery } from "@/lib/api/accounts"
 import { categoriesQuery } from "@/lib/api/categories"
 import { tagsQuery } from "@/lib/api/tags"
@@ -28,12 +29,12 @@ import {
 } from "@/lib/api/transactions"
 import { type AccountOption } from "@/lib/api/types.generated"
 import { DEFAULT_CATEGORY } from "@/lib/categories"
+import { dateTimeInputToUtcIso, getTodayDateString } from "@/lib/format"
 import {
-  dateTimeInputToUtcIso,
-  getTodayDateString,
-  groupAmountInput,
-  parseDecimalToMinorClient,
-} from "@/lib/format"
+  minorToFormattedInput,
+  parseFormattedAmountToMinor,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
 
 const TRANSACTION_TYPE_OPTIONS = [
   { value: "expense", label: "Expense" },
@@ -77,9 +78,15 @@ function createInitialFormState(
 function buildManualTransactionPayload(
   form: AddTransactionFormState,
   entryCurrency: string,
-  timezone: string | null | undefined
+  timezone: string | null | undefined,
+  numberFormat: NumberFormatConfig
 ) {
-  const amountMinor = parseDecimalToMinorClient(form.amount, entryCurrency)
+  const amountMinor = parseFormattedAmountToMinor(
+    form.amount,
+    entryCurrency,
+    numberFormat,
+    { requirePositive: true }
+  )
   const occurredAtUtc = dateTimeInputToUtcIso(form.date, form.time, timezone)
   const trimmedRemark = form.remark.trim()
   if (form.kind !== "income" && !trimmedRemark) {
@@ -186,11 +193,13 @@ function useAddTransactionForm({
   open,
   currency,
   timezone,
+  numberFormat,
   onOpenChange,
 }: {
   open: boolean
   currency: string
   timezone: string | null | undefined
+  numberFormat: NumberFormatConfig
   onOpenChange: (open: boolean) => void
 }) {
   const queryClient = useQueryClient()
@@ -257,7 +266,7 @@ function useAddTransactionForm({
     patchForm({ formError: null })
     try {
       addMutation.mutate(
-        buildManualTransactionPayload(form, entryCurrency, timezone)
+        buildManualTransactionPayload(form, entryCurrency, timezone, numberFormat)
       )
     } catch (err) {
       patchForm({
@@ -294,6 +303,7 @@ export function AddTransactionDialog({
   timezone: string | null | undefined
 }) {
   const formId = useId()
+  const numberFormat = useNumberFormat()
   const catListQuery = useQuery({ ...categoriesQuery(), enabled: open })
   const tagListQuery = useQuery({ ...tagsQuery(), enabled: open })
   const {
@@ -306,7 +316,13 @@ export function AddTransactionDialog({
     patchForm,
     updateSelectedTags,
     handleSubmit,
-  } = useAddTransactionForm({ open, currency, timezone, onOpenChange })
+  } = useAddTransactionForm({
+    open,
+    currency,
+    timezone,
+    numberFormat,
+    onOpenChange,
+  })
 
   const tagPicker = open
     ? {
@@ -385,10 +401,11 @@ export function AddTransactionDialog({
                 remarkPlaceholder: isIncome ? "Optional" : "Coffee Shop",
                 currency: entryCurrency,
                 amountInputProps: {
-                  onBlur: () =>
-                    patchForm({ amount: groupAmountInput(form.amount) }),
-                  className: "tabular-nums",
-                  placeholder: "0.00",
+                  placeholder: minorToFormattedInput(
+                    0,
+                    entryCurrency,
+                    numberFormat
+                  ),
                 },
                 receivingAccount: isIncome,
                 dateLabel: "Occurred date and time",

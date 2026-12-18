@@ -6,6 +6,7 @@ import {
 } from "lucide-react"
 import { useId, type ComponentProps, type ReactNode } from "react"
 
+import { AmountInput } from "@/components/amount-input"
 import { CategoryField } from "@/components/categories/category-field"
 import { DatePicker } from "@/components/date-picker"
 import { IconTooltip } from "@/components/icon-tooltip"
@@ -181,14 +182,13 @@ function TransactionAmountField({
   return (
     <Field>
       <FieldLabel htmlFor={id}>Amount ({currency})</FieldLabel>
-      <Input
+      <AmountInput
         {...inputProps}
         id={id}
-        type="text"
-        inputMode="decimal"
         required
+        currency={currency ?? ""}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onValueChange={onChange}
       />
     </Field>
   )

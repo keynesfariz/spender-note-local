@@ -16,10 +16,12 @@ import {
 } from "@/components/ui/drawer"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { reconcileAccountApi } from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
 import { getTodayDateString } from "@/lib/format"
+import type { NumberFormatConfig } from "@/lib/number-format"
 import {
   ReconcileActualBalanceField,
   ReconcileAsOfDateField,
@@ -70,11 +72,13 @@ function useReconcileMutation({
 function useReconcileAccountForm({
   account,
   timezone,
+  numberFormat,
   onClose,
   onReconciled,
 }: {
   account: AccountSummary
   timezone?: string | null
+  numberFormat: NumberFormatConfig
   onClose: () => void
   onReconciled?: (message: string) => void
 }) {
@@ -110,6 +114,7 @@ function useReconcileAccountForm({
       isFutureDate,
       effectiveAsOfDate,
       timezone,
+      numberFormat,
     })
     if (!result.ok) {
       const setFieldError =
@@ -166,9 +171,11 @@ function ReconcileAccountForm({
   const asOfDateId = useId()
   const actualBalanceId = useId()
   const noteId = useId()
+  const numberFormat = useNumberFormat()
   const form = useReconcileAccountForm({
     account,
     timezone,
+    numberFormat,
     onClose,
     onReconciled,
   })
@@ -185,7 +192,8 @@ function ReconcileAccountForm({
   const adjustmentPreviewMinor = computeAdjustmentPreviewMinor(
     form.isToday,
     account,
-    form.actualBalance
+    form.actualBalance,
+    numberFormat
   )
 
   return (

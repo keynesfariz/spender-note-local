@@ -12,6 +12,7 @@ import {
 
 import { CreateFormDrawer } from "@/components/detail-drawer-content"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { accountsQuery } from "@/lib/api/accounts"
 import { transactionInspectorQuery } from "@/lib/api/transaction-inspector"
 import {
@@ -19,6 +20,7 @@ import {
   type TransferMutationItem,
 } from "@/lib/api/transactions"
 import { invalidateTriageRelatedQueries } from "@/lib/api/triage"
+import type { NumberFormatConfig } from "@/lib/number-format"
 import {
   type Draft,
   type TransferTarget,
@@ -47,10 +49,73 @@ function getTransferErrorMessage(
 
 function createInitialDrafts(
   targets: TransferTarget[],
-  timezone?: string | null,
+  timezone: string | null | undefined,
+  numberFormat: NumberFormatConfig,
   defer?: boolean
 ): Draft[] {
-  return defer ? [] : targets.map((target) => initialDraft(target, timezone))
+  return defer
+    ? []
+    : targets.map((target) => initialDraft(target, timezone, numberFormat))
+}
+
+function reformatUntouchedDrafts(
+  current: Draft[],
+  targets: TransferTarget[],
+  timezone: string | null | undefined,
+  numberFormat: NumberFormatConfig
+): Draft[] {
+  return current.map((draft, index) => {
+    const refreshed = initialDraft(targets[index], timezone, numberFormat)
+    return { ...draft, amount: refreshed.amount, received: refreshed.received }
+  })
+}
+
+function useTransferDrafts({
+  open,
+  targets,
+  timezone,
+  numberFormat,
+  defer,
+}: {
+  open: boolean
+  targets: TransferTarget[]
+  timezone?: string | null
+  numberFormat: NumberFormatConfig
+  defer: boolean
+}) {
+  const [drafts, setDrafts] = useState(() =>
+    createInitialDrafts(targets, timezone, numberFormat, defer)
+  )
+  const [isDirty, setIsDirty] = useState(false)
+  const [syncedFormat, setSyncedFormat] = useState(numberFormat)
+
+  if (syncedFormat !== numberFormat) {
+    setSyncedFormat(numberFormat)
+    if (open && !isDirty) {
+      setDrafts((current) =>
+        reformatUntouchedDrafts(current, targets, timezone, numberFormat)
+      )
+    }
+  }
+
+  const updateDraft = useCallback((index: number, patch: Partial<Draft>) => {
+    setIsDirty(true)
+    setDrafts((current) =>
+      current.map((item, position) =>
+        position === index ? { ...item, ...patch } : item
+      )
+    )
+  }, [])
+
+  const resetDrafts = () => {
+    setIsDirty(false)
+    setSyncedFormat(numberFormat)
+    setDrafts(
+      targets.map((target) => initialDraft(target, timezone, numberFormat))
+    )
+  }
+
+  return { drafts, updateDraft, resetDrafts }
 }
 
 async function resolveTransferEmailIds(
@@ -136,18 +201,16 @@ export function TransferFormDialog({
 }) {
   const formId = useId()
   const queryClient = useQueryClient()
+  const numberFormat = useNumberFormat()
   const [open, setOpen] = useState(!trigger)
   const accounts = useQuery({ ...accountsQuery(), enabled: open })
-  const [drafts, setDrafts] = useState(() =>
-    createInitialDrafts(targets, timezone, Boolean(trigger))
-  )
-  const updateDraft = useCallback((index: number, patch: Partial<Draft>) => {
-    setDrafts((current) =>
-      current.map((item, position) =>
-        position === index ? { ...item, ...patch } : item
-      )
-    )
-  }, [])
+  const { drafts, updateDraft, resetDrafts } = useTransferDrafts({
+    open,
+    targets,
+    timezone,
+    numberFormat,
+    defer: Boolean(trigger),
+  })
   const saved = useRef(false)
   const evidenceIds = useRef(new Map<string, string[]>())
   const mutation = useMutation({
@@ -164,7 +227,8 @@ export function TransferFormDialog({
             drafts[index],
             accounts.data,
             emailIds,
-            timezone
+            timezone,
+            numberFormat
           )
         })
       )
@@ -187,7 +251,7 @@ export function TransferFormDialog({
     if (nextOpen && trigger) {
       saved.current = false
       evidenceIds.current.clear()
-      setDrafts(targets.map((target) => initialDraft(target, timezone)))
+      resetDrafts()
       mutation.reset()
     }
     setOpen(nextOpen)

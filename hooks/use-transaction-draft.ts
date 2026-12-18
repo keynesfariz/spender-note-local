@@ -19,6 +19,7 @@ import type {
   TransactionListItem,
 } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
+import type { NumberFormatConfig } from "@/lib/number-format"
 import {
   canStartMagicEnrich,
   createEmptyDraft,
@@ -100,8 +101,12 @@ function useDraftActions(dispatch: Dispatch<DraftAction>) {
   )
 
   const resetInspector = useCallback(
-    (tx: TransactionListItem, timezone?: string | null) => {
-      dispatch({ type: "reset_inspector", tx, timezone })
+    (
+      tx: TransactionListItem,
+      timezone: string | null | undefined,
+      numberFormat: NumberFormatConfig
+    ) => {
+      dispatch({ type: "reset_inspector", tx, timezone, numberFormat })
     },
     [dispatch]
   )
@@ -124,10 +129,6 @@ function useDraftActions(dispatch: Dispatch<DraftAction>) {
     [dispatch]
   )
 
-  const formatAmount = useCallback(() => {
-    dispatch({ type: "format_amount" })
-  }, [dispatch])
-
   return {
     edit,
     onSelectedTagIdsChange,
@@ -135,7 +136,6 @@ function useDraftActions(dispatch: Dispatch<DraftAction>) {
     resetInspector,
     resetCombine,
     setTagCreatePending,
-    formatAmount,
   }
 }
 

@@ -142,7 +142,6 @@ export function InspectorDetailsForm({
     onSelectedTagIdsChange,
     onDraftTagNamesChange,
     setTagCreatePending,
-    formatAmount,
     handleSave,
   } = inspector
 
@@ -183,10 +182,6 @@ export function InspectorDetailsForm({
           remarkRequired: !isIncome,
           remarkPlaceholder: isIncome ? "Income" : "Enter remark",
           currency: amountCurrency,
-          amountInputProps: {
-            onBlur: formatAmount,
-            className: "tabular-nums",
-          },
           receivingAccount: isIncome,
           missingAccountLabel:
             tx.account_id === accountId ? tx.account_name : null,

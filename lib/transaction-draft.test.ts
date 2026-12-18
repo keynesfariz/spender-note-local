@@ -6,6 +6,10 @@ import type {
   TransactionListItem,
 } from "./api/types.generated"
 import {
+  DEFAULT_NUMBER_FORMAT,
+  type NumberFormatConfig,
+} from "./number-format"
+import {
   buildCombinePayload,
   buildInspectorPatch,
   canStartMagicEnrich,
@@ -46,6 +50,12 @@ function makeTx(
   } as TransactionListItem
 }
 
+const FMT = DEFAULT_NUMBER_FORMAT
+const DOT_COMMA: NumberFormatConfig = {
+  thousandSeparator: ".",
+  decimalSeparator: ",",
+}
+
 const txMeta = {
   id: "tx-1",
   currency: "USD",
@@ -55,9 +65,9 @@ const txMeta = {
 }
 
 test("serializes only edited fields and preserves explicit clears", () => {
-  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta", FMT)
   assert.equal(
-    JSON.stringify(buildInspectorPatch(initial, txMeta)),
+    JSON.stringify(buildInspectorPatch(initial, txMeta, FMT)),
     '{"id":"tx-1"}'
   )
 
@@ -77,7 +87,9 @@ test("serializes only edited fields and preserves explicit clears", () => {
     patch: { note: "   " },
   })
 
-  const payload = JSON.parse(JSON.stringify(buildInspectorPatch(state, txMeta)))
+  const payload = JSON.parse(
+    JSON.stringify(buildInspectorPatch(state, txMeta, FMT))
+  )
   assert.deepEqual(payload, {
     id: "tx-1",
     tag_ids: [],
@@ -88,16 +100,16 @@ test("serializes only edited fields and preserves explicit clears", () => {
 })
 
 test("uses receiving currency for income and local currency for conversion", () => {
-  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta", FMT)
   const editedAmount = transactionDraftReducer(initial, {
     type: "edit",
     field: "amount",
     patch: { amount: "123" },
   })
 
-  assert.equal(buildInspectorPatch(editedAmount, txMeta).amount_minor, 12300)
+  assert.equal(buildInspectorPatch(editedAmount, txMeta, FMT).amount_minor, 12300)
   assert.equal(
-    buildInspectorPatch(editedAmount, { ...txMeta, isIncome: true })
+    buildInspectorPatch(editedAmount, { ...txMeta, isIncome: true }, FMT)
       .amount_minor,
     123
   )
@@ -107,24 +119,45 @@ test("uses receiving currency for income and local currency for conversion", () 
     field: "conversion",
     patch: { convertToLocalCurrency: true, amount: "123" },
   })
-  const patch = buildInspectorPatch(converted, txMeta)
+  const patch = buildInspectorPatch(converted, txMeta, FMT)
   assert.equal(patch.amount_minor, 123000)
   assert.equal(patch.convertToLocalCurrency, true)
 
   assert.throws(
-    () => buildInspectorPatch(editedAmount, { ...txMeta, currency: "EUR" }),
+    () => buildInspectorPatch(editedAmount, { ...txMeta, currency: "EUR" }, FMT),
     /currency changed/
   )
 })
 
+test("formats and parses inspector amounts with configured separators and requires positive", () => {
+  const initial = createInspectorDraft(
+    makeTx({ amount_minor: 123456, currency: "USD" }),
+    "Asia/Jakarta",
+    DOT_COMMA
+  )
+  assert.equal(initial.amount, "1.234,56")
+  const edited = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "amount",
+    patch: { amount: "2.500,75" },
+  })
+  assert.equal(buildInspectorPatch(edited, txMeta, DOT_COMMA).amount_minor, 250075)
+  const zero = transactionDraftReducer(initial, {
+    type: "edit",
+    field: "amount",
+    patch: { amount: "0" },
+  })
+  assert.throws(() => buildInspectorPatch(zero, txMeta, DOT_COMMA), /greater than zero/)
+})
+
 test("uses the baseline timezone for edited date and time", () => {
-  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta", FMT)
   const sameDate = transactionDraftReducer(initial, {
     type: "edit",
     field: "date",
     patch: {},
   })
-  assert.equal(buildInspectorPatch(sameDate, txMeta).occurred_at_utc, undefined)
+  assert.equal(buildInspectorPatch(sameDate, txMeta, FMT).occurred_at_utc, undefined)
 
   const changedTime = transactionDraftReducer(initial, {
     type: "edit",
@@ -132,7 +165,7 @@ test("uses the baseline timezone for edited date and time", () => {
     patch: { time: "07:15" },
   })
   assert.equal(
-    buildInspectorPatch(changedTime, txMeta).occurred_at_utc,
+    buildInspectorPatch(changedTime, txMeta, FMT).occurred_at_utc,
     "2026-11-24T00:15:00Z"
   )
 
@@ -142,29 +175,26 @@ test("uses the baseline timezone for edited date and time", () => {
     patch: { time: "" },
   })
   assert.throws(
-    () => buildInspectorPatch(missingTime, txMeta),
+    () => buildInspectorPatch(missingTime, txMeta, FMT),
     /Enter the occurred date and time/
   )
 })
 
 test("rejects blank remark on expense edit and trims valid remark", () => {
-  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta", FMT)
   const blankRemark = transactionDraftReducer(initial, {
     type: "edit",
     field: "remark",
     patch: { remark: "   " },
   })
-  assert.throws(
-    () => buildInspectorPatch(blankRemark, txMeta),
-    /Remark is required/
-  )
+  assert.throws(() => buildInspectorPatch(blankRemark, txMeta, FMT), /Remark is required/)
 
   const trimmed = transactionDraftReducer(initial, {
     type: "edit",
     field: "remark",
     patch: { remark: "  Edited Cafe  ", remarkUserEdited: true },
   })
-  assert.equal(buildInspectorPatch(trimmed, txMeta).remark, "Edited Cafe")
+  assert.equal(buildInspectorPatch(trimmed, txMeta, FMT).remark, "Edited Cafe")
 
   const blankIncome = transactionDraftReducer(initial, {
     type: "edit",
@@ -172,7 +202,7 @@ test("rejects blank remark on expense edit and trims valid remark", () => {
     patch: { remark: "  ", remarkUserEdited: false },
   })
   assert.equal(
-    buildInspectorPatch(blankIncome, { ...txMeta, isIncome: true }).remark,
+    buildInspectorPatch(blankIncome, { ...txMeta, isIncome: true }, FMT).remark,
     ""
   )
 })
@@ -186,7 +216,8 @@ test("magic_apply updates values and edits atomically and clears remarkUserEdite
       occurred_at_utc: "2026-11-23T05:00:00Z",
       note: "",
     }),
-    "Asia/Jakarta"
+    "Asia/Jakarta",
+    FMT
   )
 
   const afterMagic = transactionDraftReducer(initial, {
@@ -221,7 +252,7 @@ test("magic_apply updates values and edits atomically and clears remarkUserEdite
     assert.equal(afterMagic.edits.has(field), true, `expected edit ${field}`)
   }
 
-  const patch = buildInspectorPatch(afterMagic, txMeta)
+  const patch = buildInspectorPatch(afterMagic, txMeta, FMT)
   assert.equal(patch.remark, "GoFood: Sate Khas Senayan")
   assert.equal(patch.remark_user_edited, false)
   assert.equal(patch.category, "Food")
@@ -237,7 +268,8 @@ test("magic_apply preserves remarkUserEdited when preview matches current remark
       occurred_at_utc: "2026-11-23T05:14:00Z",
       note: "",
     }),
-    "Asia/Jakarta"
+    "Asia/Jakarta",
+    FMT
   )
 
   const afterMagic = transactionDraftReducer(initial, {
@@ -262,7 +294,7 @@ test("magic_apply preserves remarkUserEdited when preview matches current remark
 })
 
 test("canStartMagicEnrich enforces tag-create concurrency guard", () => {
-  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta", FMT)
   assert.equal(canStartMagicEnrich(initial, { isEnriching: false }), true)
   assert.equal(canStartMagicEnrich(initial, { isEnriching: true }), false)
 
@@ -274,48 +306,24 @@ test("canStartMagicEnrich enforces tag-create concurrency guard", () => {
 })
 
 test("shouldSyncInspectorDraft only syncs clean, non-enriching drafts when source key changes", () => {
-  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta")
-  const sameKey = getInspectorBaselineKey(
-    "2026-11-24T01:00:00Z",
-    "Asia/Jakarta"
-  )
-  const updatedKey = getInspectorBaselineKey(
-    "2026-11-24T02:00:00Z",
-    "Asia/Jakarta"
-  )
-  const timezoneChangedKey = getInspectorBaselineKey(
-    "2026-11-24T01:00:00Z",
-    "UTC"
-  )
+  const initial = createInspectorDraft(makeTx(), "Asia/Jakarta", FMT)
+  const sameKey = getInspectorBaselineKey("2026-11-24T01:00:00Z", "Asia/Jakarta", FMT)
+  const updatedKey = getInspectorBaselineKey("2026-11-24T02:00:00Z", "Asia/Jakarta", FMT)
+  const tzKey = getInspectorBaselineKey("2026-11-24T01:00:00Z", "UTC", FMT)
+  const fmtKey = getInspectorBaselineKey("2026-11-24T01:00:00Z", "Asia/Jakarta", DOT_COMMA)
 
-  assert.equal(
-    shouldSyncInspectorDraft(initial, sameKey, { isEnriching: false }),
-    false
-  )
-  assert.equal(
-    shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: false }),
-    true
-  )
-  assert.equal(
-    shouldSyncInspectorDraft(initial, timezoneChangedKey, {
-      isEnriching: false,
-    }),
-    true
-  )
-  assert.equal(
-    shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: true }),
-    false
-  )
+  assert.equal(shouldSyncInspectorDraft(initial, sameKey, { isEnriching: false }), false)
+  assert.equal(shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: false }), true)
+  assert.equal(shouldSyncInspectorDraft(initial, tzKey, { isEnriching: false }), true)
+  assert.equal(shouldSyncInspectorDraft(initial, fmtKey, { isEnriching: false }), true)
+  assert.equal(shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: true }), false)
 
   const edited = transactionDraftReducer(initial, {
     type: "edit",
     field: "remark",
     patch: { remark: "Unsaved edit" },
   })
-  assert.equal(
-    shouldSyncInspectorDraft(edited, updatedKey, { isEnriching: false }),
-    false
-  )
+  assert.equal(shouldSyncInspectorDraft(edited, fmtKey, { isEnriching: false }), false)
 })
 
 test("createCombineDraft and buildCombinePayload sort primary, union tags, and join notes", () => {

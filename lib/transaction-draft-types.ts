@@ -5,6 +5,7 @@ import type {
   TransactionListItem,
 } from "./api/types.generated"
 import { DEFAULT_CATEGORY } from "./categories"
+import type { NumberFormatConfig } from "./number-format"
 
 export const UNASSIGNED_ACCOUNT = "__unassigned__"
 
@@ -68,6 +69,7 @@ export type TransactionDraftAction =
       type: "reset_inspector"
       tx: TransactionListItem
       timezone?: string | null
+      numberFormat: NumberFormatConfig
     }
   | {
       type: "reset_combine"
@@ -99,9 +101,6 @@ export type TransactionDraftAction =
     }
   | {
       type: "magic_clear"
-    }
-  | {
-      type: "format_amount"
     }
 
 export function createEmptyDraft(): TransactionDraftState {

@@ -2,6 +2,7 @@
 
 import type { RefObject } from "react"
 
+import { AmountInput } from "@/components/amount-input"
 import { DatePicker } from "@/components/date-picker"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -12,13 +13,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import type {
   AccountFormError,
   AccountFormFieldIds,
   AccountFormState,
 } from "@/lib/account-form"
 import type { AccountSummary, AccountType } from "@/lib/api/types.generated"
-import { minorToDecimalInput } from "@/lib/format"
+import { minorToFormattedInput } from "@/lib/number-format"
 
 import {
   AccountFieldError,
@@ -163,6 +165,7 @@ function InitialBalanceFields({
   formError: AccountFormError | null
   onPatchForm: (patch: Partial<AccountFormState>) => void
 }) {
+  const numberFormat = useNumberFormat()
   const balanceLabel = isCreditCard
     ? `Initial balance owed (${effectiveCurrency})`
     : `Initial balance (${effectiveCurrency})`
@@ -171,14 +174,14 @@ function InitialBalanceFields({
     <div className="grid gap-4 sm:grid-cols-2">
       <Field>
         <FieldLabel htmlFor={balanceId}>{balanceLabel}</FieldLabel>
-        <Input
+        <AmountInput
           id={balanceId}
-          type="text"
-          inputMode="decimal"
           required={required}
+          currency={effectiveCurrency}
+          allowNegative
           value={initialBalance}
-          onChange={(e) => onPatchForm({ initialBalance: e.target.value })}
-          placeholder={minorToDecimalInput(0, effectiveCurrency)}
+          onValueChange={(value) => onPatchForm({ initialBalance: value })}
+          placeholder={minorToFormattedInput(0, effectiveCurrency, numberFormat)}
           {...getInvalidFieldProps(formError, balanceId)}
         />
         <AccountFieldError formError={formError} fieldId={balanceId} />

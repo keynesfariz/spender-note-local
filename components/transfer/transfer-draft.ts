@@ -6,11 +6,14 @@ import type {
 import {
   dateTimeInputToUtcIso,
   getTodayDateString,
-  minorToDecimalInput,
-  parseDecimalToMinorClient,
   utcToDateInputValue,
   utcToTimeInputValue,
 } from "@/lib/format"
+import {
+  minorToFormattedInput,
+  parseFormattedAmountToMinor,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
 
 export type TransferTarget = {
   title?: string
@@ -68,11 +71,12 @@ function toUtc(
 function formatMinorOrEmpty(
   amount: number | null | undefined,
   currency: string | null | undefined,
+  numberFormat: NumberFormatConfig,
   allowZero = false
 ): string {
   if (amount == null || !currency) return ""
   if (!allowZero && amount === 0) return ""
-  return minorToDecimalInput(amount, currency)
+  return minorToFormattedInput(amount, currency, numberFormat)
 }
 
 function initialDateTime(
@@ -87,7 +91,8 @@ function initialDateTime(
 
 export function initialDraft(
   target: TransferTarget,
-  timezone?: string | null
+  timezone: string | null | undefined,
+  numberFormat: NumberFormatConfig
 ): Draft {
   const tx = target.transaction
   const base: Draft = {
@@ -95,7 +100,7 @@ export function initialDraft(
     mode: "record",
     from: "",
     to: "",
-    amount: formatMinorOrEmpty(target.amountMinor, target.currency),
+    amount: formatMinorOrEmpty(target.amountMinor, target.currency, numberFormat),
     received: "",
     dateTime: initialDateTime(target.occurredAtUtc, timezone),
     sourcePosted: { date: "", time: "" },
@@ -111,11 +116,13 @@ export function initialDraft(
     to: tx.destination_account_id ?? "",
     amount: formatMinorOrEmpty(
       tx.amount_minor ?? target.amountMinor,
-      tx.currency ?? target.currency
+      tx.currency ?? target.currency,
+      numberFormat
     ),
     received: formatMinorOrEmpty(
       tx.destination_amount_minor,
       tx.destination_currency,
+      numberFormat,
       true
     ),
     dateTime: initialDateTime(tx.occurred_at_utc, timezone),
@@ -177,6 +184,37 @@ function buildCommonTransferFields(
   }
 }
 
+function parseTransferAmounts(
+  draft: Draft,
+  from: AccountSummary,
+  to: AccountSummary,
+  numberFormat: NumberFormatConfig
+): { amount: number; destinationAmount: number } {
+  const amount = parseFormattedAmountToMinor(
+    draft.amount,
+    from.currency,
+    numberFormat,
+    { requirePositive: true }
+  )
+  const destinationAmount =
+    from.currency === to.currency
+      ? amount
+      : parseFormattedAmountToMinor(draft.received, to.currency, numberFormat, {
+          requirePositive: true,
+        })
+  return { amount, destinationAmount }
+}
+
+function resolveTransferIdentity(
+  tx: TransactionListItem | undefined,
+  editing: boolean,
+  hasEmails: boolean,
+  requestId: string
+): { id: string | undefined; requestId: string | undefined } {
+  const id = editing && tx ? tx.id : undefined
+  return { id, requestId: id || hasEmails ? undefined : requestId }
+}
+
 function buildRecordTransferItem(
   target: TransferTarget,
   draft: Draft,
@@ -187,23 +225,30 @@ function buildRecordTransferItem(
     TransferMutationItem,
     "email_ids" | "expected_transaction_id" | "card_payment"
   >,
-  timezone?: string | null
+  timezone: string | null | undefined,
+  numberFormat: NumberFormatConfig
 ): TransferMutationItem {
   const tx = target.transaction
   const { from, to } = resolveTransferAccounts(accounts, draft.from, draft.to)
-  const amount = parseDecimalToMinorClient(draft.amount, from.currency)
-  const destinationAmount =
-    from.currency === to.currency
-      ? amount
-      : parseDecimalToMinorClient(draft.received, to.currency)
+  const { amount, destinationAmount } = parseTransferAmounts(
+    draft,
+    from,
+    to,
+    numberFormat
+  )
   const originalOccurredAt = tx ? tx.occurred_at_utc : target.occurredAtUtc
-  const id = editing && tx ? tx.id : undefined
+  const { id, requestId } = resolveTransferIdentity(
+    tx,
+    editing,
+    hasEmails,
+    draft.requestId
+  )
 
   return {
     ...common,
     action: "record",
     id,
-    request_id: id || hasEmails ? undefined : draft.requestId,
+    request_id: requestId,
     account_id: from.id,
     destination_account_id: to.id,
     amount_minor: amount,
@@ -219,7 +264,8 @@ export function buildTransferItem(
   draft: Draft,
   accounts: AccountSummary[] | undefined,
   emailIds: string[] | undefined,
-  timezone?: string | null
+  timezone: string | null | undefined,
+  numberFormat: NumberFormatConfig
 ): TransferMutationItem {
   const tx = target.transaction
   const editing = tx?.kind === "transfer"
@@ -243,6 +289,7 @@ export function buildTransferItem(
     editing,
     hasEmails,
     common,
-    timezone
+    timezone,
+    numberFormat
   )
 }

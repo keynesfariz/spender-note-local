@@ -1,16 +1,15 @@
-import type {
-  combineTransactionsApi,
-  updateTransactionApi,
-} from "./api/transactions"
+import type { updateTransactionApi } from "./api/transactions"
 import type { TransactionListItem } from "./api/types.generated"
 import {
   dateTimeInputToUtcIso,
-  groupAmountInput,
-  minorToDecimalInput,
-  parseDecimalToMinorClient,
   utcToDateInputValue,
   utcToTimeInputValue,
 } from "./format"
+import {
+  minorToFormattedInput,
+  parseFormattedAmountToMinor,
+  type NumberFormatConfig,
+} from "./number-format"
 import {
   buildCombinePayload,
   createCombineDraft,
@@ -49,9 +48,10 @@ export {
 
 export function getInspectorBaselineKey(
   updatedAtUtc: string,
-  timezone?: string | null
+  timezone: string | null | undefined,
+  numberFormat: NumberFormatConfig
 ): string {
-  return `${updatedAtUtc}|${timezone ?? ""}`
+  return `${updatedAtUtc}|${timezone ?? ""}|${numberFormat.thousandSeparator}|${numberFormat.decimalSeparator}`
 }
 
 export function shouldSyncInspectorDraft(
@@ -66,13 +66,14 @@ export function shouldSyncInspectorDraft(
 
 export function createInspectorDraft(
   tx: TransactionListItem,
-  timezone?: string | null
+  timezone: string | null | undefined,
+  numberFormat: NumberFormatConfig
 ): TransactionDraftState {
   const date = utcToDateInputValue(tx.occurred_at_utc, timezone)
   const time = utcToTimeInputValue(tx.occurred_at_utc, timezone)
   return {
     baseline: {
-      key: getInspectorBaselineKey(tx.updated_at_utc, timezone),
+      key: getInspectorBaselineKey(tx.updated_at_utc, timezone, numberFormat),
       currency: tx.currency,
       date,
       time,
@@ -81,7 +82,7 @@ export function createInspectorDraft(
     edits: new Set<InspectorDraftField>(),
     remark: tx.remark,
     remarkUserEdited: tx.remark_user_edited,
-    amount: groupAmountInput(minorToDecimalInput(tx.amount_minor, tx.currency)),
+    amount: minorToFormattedInput(tx.amount_minor, tx.currency, numberFormat),
     category: tx.category,
     selectedTagIds: (tx.tags ?? []).map((tag) => tag.id),
     draftTagNames: [],
@@ -124,13 +125,6 @@ function applyDraftEdit(
   }
 }
 
-function formatDraftAmount(
-  state: TransactionDraftState
-): TransactionDraftState {
-  const formatted = groupAmountInput(state.amount)
-  return formatted === state.amount ? state : { ...state, amount: formatted }
-}
-
 function setTagCreatePending(
   state: TransactionDraftState,
   pending: boolean
@@ -149,7 +143,7 @@ type DraftActionHandlers = {
 
 const DRAFT_ACTION_HANDLERS: DraftActionHandlers = {
   reset_inspector: (_state, action) =>
-    createInspectorDraft(action.tx, action.timezone),
+    createInspectorDraft(action.tx, action.timezone, action.numberFormat),
   reset_combine: (_state, action) =>
     createCombineDraft(action.transactions, action.timezone, action.accounts),
   edit: (state, action) => applyDraftEdit(state, action.field, action.patch),
@@ -164,7 +158,6 @@ const DRAFT_ACTION_HANDLERS: DraftActionHandlers = {
       action.knownTags,
       action.timezone
     ),
-  format_amount: (state) => formatDraftAmount(state),
 }
 
 export function transactionDraftReducer(
@@ -203,25 +196,34 @@ type InspectorPatchTx = {
   localCurrency: string
 }
 
+function resolveTargetCurrency(
+  tx: InspectorPatchTx,
+  convertToLocalCurrency: boolean
+): string {
+  if (tx.isIncome) return tx.receivingCurrency
+  return convertToLocalCurrency ? tx.localCurrency : tx.currency
+}
+
 function resolveInspectorAmountPatch(
   state: InspectorPatchState,
   baseline: TransactionDraftBaseline,
-  tx: InspectorPatchTx
+  tx: InspectorPatchTx,
+  numberFormat: NumberFormatConfig
 ): { amount_minor?: number; convertToLocalCurrency?: boolean } {
-  const saveAmount = state.edits.has("amount") || state.convertToLocalCurrency
-  if (!saveAmount) return {}
+  if (!state.edits.has("amount") && !state.convertToLocalCurrency) return {}
   if (baseline.currency !== tx.currency) {
     throw new Error(
       "The transaction currency changed. Reopen it before editing the amount."
     )
   }
-  const targetCurrency = tx.isIncome
-    ? tx.receivingCurrency
-    : state.convertToLocalCurrency
-      ? tx.localCurrency
-      : tx.currency
+  const targetCurrency = resolveTargetCurrency(tx, state.convertToLocalCurrency)
   return {
-    amount_minor: parseDecimalToMinorClient(state.amount, targetCurrency),
+    amount_minor: parseFormattedAmountToMinor(
+      state.amount,
+      targetCurrency,
+      numberFormat,
+      { requirePositive: true }
+    ),
     convertToLocalCurrency: state.convertToLocalCurrency,
   }
 }
@@ -257,7 +259,8 @@ function resolveInspectorRemarkPatch(
 
 export function buildInspectorPatch(
   state: InspectorPatchState,
-  tx: InspectorPatchTx
+  tx: InspectorPatchTx,
+  numberFormat: NumberFormatConfig
 ): Parameters<typeof updateTransactionApi>[0] {
   const { baseline, edits } = state
   if (!baseline) {
@@ -270,7 +273,7 @@ export function buildInspectorPatch(
   return {
     id: tx.id,
     ...resolveInspectorRemarkPatch(state, tx.isIncome),
-    ...resolveInspectorAmountPatch(state, baseline, tx),
+    ...resolveInspectorAmountPatch(state, baseline, tx, numberFormat),
     category: whenEdited("category", () => state.category),
     tag_ids: whenEdited("tags", () => state.selectedTagIds),
     tag_names: whenEdited("tags", () => state.draftTagNames),

@@ -6,10 +6,19 @@ import type {
   TransactionListItem,
 } from "@/lib/api/types.generated"
 import {
+  DEFAULT_NUMBER_FORMAT,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
+import {
   buildTransferItem,
   initialDraft,
   type TransferTarget,
 } from "./transfer-draft"
+
+const DOT_COMMA: NumberFormatConfig = {
+  thousandSeparator: ".",
+  decimalSeparator: ",",
+}
 
 function makeAccount(overrides: Partial<AccountSummary> = {}): AccountSummary {
   return {
@@ -52,7 +61,7 @@ test("initialDraft initializes from target without transaction", () => {
     currency: "USD",
     occurredAtUtc: "2026-11-15T10:30:00.000Z",
   }
-  const draft = initialDraft(target, "UTC")
+  const draft = initialDraft(target, "UTC", DEFAULT_NUMBER_FORMAT)
 
   assert.equal(draft.mode, "record")
   assert.equal(draft.from, "")
@@ -72,12 +81,12 @@ test("initialDraft initializes from an existing transfer transaction", () => {
     destination_currency: "IDR",
     source_posted_at_utc: "2026-11-16T08:00:00.000Z",
   })
-  const draft = initialDraft({ transaction: tx }, "UTC")
+  const draft = initialDraft({ transaction: tx }, "UTC", DEFAULT_NUMBER_FORMAT)
 
   assert.equal(draft.from, "acc-1")
   assert.equal(draft.to, "acc-2")
   assert.equal(draft.amount, "125.00")
-  assert.equal(draft.received, "1900000")
+  assert.equal(draft.received, "1,900,000")
   assert.deepEqual(draft.dateTime, { date: "2026-11-15", time: "10:30:00" })
   assert.deepEqual(draft.sourcePosted, { date: "2026-11-16", time: "08:00:00" })
   assert.equal(draft.note, "Monthly transfer")
@@ -92,14 +101,21 @@ test("buildTransferItem builds a same-currency record transfer", () => {
     occurredAtUtc: "2026-11-15T10:30:00.000Z",
   }
   const draft = {
-    ...initialDraft(target, "UTC"),
+    ...initialDraft(target, "UTC", DEFAULT_NUMBER_FORMAT),
     from: "acc-1",
     to: "acc-2",
     amount: "42.50",
     note: "  Savings  ",
   }
 
-  const item = buildTransferItem(target, draft, accounts, undefined, "UTC")
+  const item = buildTransferItem(
+    target,
+    draft,
+    accounts,
+    undefined,
+    "UTC",
+    DEFAULT_NUMBER_FORMAT
+  )
 
   assert.equal(item.action, "record")
   if (item.action !== "record") return
@@ -124,13 +140,20 @@ test("buildTransferItem builds a cross-currency edit transfer", () => {
   })
   const target: TransferTarget = { transaction: tx }
   const draft = {
-    ...initialDraft(target, "UTC"),
+    ...initialDraft(target, "UTC", DEFAULT_NUMBER_FORMAT),
     amount: "100.00",
-    received: "1600000",
+    received: "1,600,000",
     note: "   ",
   }
 
-  const item = buildTransferItem(target, draft, accounts, undefined, "UTC")
+  const item = buildTransferItem(
+    target,
+    draft,
+    accounts,
+    undefined,
+    "UTC",
+    DEFAULT_NUMBER_FORMAT
+  )
 
   assert.equal(item.action, "record")
   if (item.action !== "record") return
@@ -144,10 +167,21 @@ test("buildTransferItem builds a cross-currency edit transfer", () => {
 test("buildTransferItem builds a match item and validates matchId", () => {
   const tx = makeTx({ kind: "expense" })
   const target: TransferTarget = { transaction: tx, cardPayment: true }
-  const baseDraft = { ...initialDraft(target, "UTC"), mode: "match" as const }
+  const baseDraft = {
+    ...initialDraft(target, "UTC", DEFAULT_NUMBER_FORMAT),
+    mode: "match" as const,
+  }
 
   assert.throws(
-    () => buildTransferItem(target, baseDraft, [], ["email-1"], "UTC"),
+    () =>
+      buildTransferItem(
+        target,
+        baseDraft,
+        [],
+        ["email-1"],
+        "UTC",
+        DEFAULT_NUMBER_FORMAT
+      ),
     /Select the transfer to match\./
   )
 
@@ -156,7 +190,8 @@ test("buildTransferItem builds a match item and validates matchId", () => {
     { ...baseDraft, matchId: "tx-match" },
     [],
     ["email-1"],
-    "UTC"
+    "UTC",
+    DEFAULT_NUMBER_FORMAT
   )
   assert.deepEqual(item, {
     email_ids: ["email-1"],
@@ -169,7 +204,11 @@ test("buildTransferItem builds a match item and validates matchId", () => {
 
 test("buildTransferItem validates non-transfer email requirement and distinct accounts", () => {
   const nonTransferTx = makeTx({ kind: "expense" })
-  const draft = initialDraft({ transaction: nonTransferTx }, "UTC")
+  const draft = initialDraft(
+    { transaction: nonTransferTx },
+    "UTC",
+    DEFAULT_NUMBER_FORMAT
+  )
 
   assert.throws(
     () =>
@@ -178,7 +217,8 @@ test("buildTransferItem validates non-transfer email requirement and distinct ac
         draft,
         [],
         undefined,
-        "UTC"
+        "UTC",
+        DEFAULT_NUMBER_FORMAT
       ),
     /This transaction has no attached email\./
   )
@@ -191,8 +231,51 @@ test("buildTransferItem validates non-transfer email requirement and distinct ac
         { ...draft, from: "acc-1", to: "acc-1" },
         [acc],
         undefined,
-        "UTC"
+        "UTC",
+        DEFAULT_NUMBER_FORMAT
       ),
     /Choose two different accounts\./
+  )
+})
+
+test("transfer draft respects custom separators and requires positive amounts", () => {
+  const accounts = [
+    makeAccount({ id: "acc-1", currency: "USD" }),
+    makeAccount({ id: "acc-2", currency: "IDR" }),
+  ]
+  const tx = makeTx({
+    amount_minor: 123456,
+    destination_amount_minor: 1900000,
+    destination_currency: "IDR",
+  })
+  const draft = initialDraft({ transaction: tx }, "UTC", DOT_COMMA)
+  assert.equal(draft.amount, "1.234,56")
+  assert.equal(draft.received, "1.900.000")
+
+  const item = buildTransferItem(
+    { transaction: tx },
+    draft,
+    accounts,
+    undefined,
+    "UTC",
+    DOT_COMMA
+  )
+  assert.equal(item.action, "record")
+  if (item.action === "record") {
+    assert.equal(item.amount_minor, 123456)
+    assert.equal(item.destination_amount_minor, 1900000)
+  }
+
+  assert.throws(
+    () =>
+      buildTransferItem(
+        { transaction: tx },
+        { ...draft, amount: "0" },
+        accounts,
+        undefined,
+        "UTC",
+        DOT_COMMA
+      ),
+    /greater than zero/
   )
 })

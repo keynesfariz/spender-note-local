@@ -1,7 +1,7 @@
 import { memo, useId } from "react"
+import { AmountInput } from "@/components/amount-input"
 import { DatePicker } from "@/components/date-picker"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
@@ -198,12 +198,14 @@ function TransferAmountFields({
   draft,
   from,
   to,
+  sourceCurrency,
   setDraft,
 }: {
   id: string
   draft: Draft
   from: AccountSummary | undefined
   to: AccountSummary | undefined
+  sourceCurrency: string
   setDraft: (patch: Partial<Draft>) => void
 }) {
   const crossCurrency = Boolean(from && to && from.currency !== to.currency)
@@ -214,12 +216,12 @@ function TransferAmountFields({
         <FieldLabel htmlFor={`${id}-amount`}>
           Amount sent{from && ` (${from.currency})`}
         </FieldLabel>
-        <Input
+        <AmountInput
           id={`${id}-amount`}
           required
-          inputMode="decimal"
+          currency={sourceCurrency}
           value={draft.amount}
-          onChange={(event) => setDraft({ amount: event.target.value })}
+          onValueChange={(amount) => setDraft({ amount })}
         />
       </Field>
       {crossCurrency && to && (
@@ -227,12 +229,12 @@ function TransferAmountFields({
           <FieldLabel htmlFor={`${id}-received`}>
             Amount received ({to.currency})
           </FieldLabel>
-          <Input
+          <AmountInput
             id={`${id}-received`}
             required
-            inputMode="decimal"
+            currency={to.currency}
             value={draft.received}
-            onChange={(event) => setDraft({ received: event.target.value })}
+            onValueChange={(received) => setDraft({ received })}
           />
         </Field>
       )}
@@ -295,6 +297,7 @@ function TransferRecordFields({
         draft={draft}
         from={from}
         to={to}
+        sourceCurrency={getPreviousSourceCurrency(from, target) ?? ""}
         setDraft={setDraft}
       />
       <Field className="sm:col-span-2">

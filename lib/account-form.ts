@@ -7,10 +7,13 @@ import { getErrorMessage } from "@/lib/errors"
 import {
   dateInputToUtcIso,
   getTodayDateString,
-  minorToDecimalInput,
-  parseDecimalToMinorClient,
   utcToDateInputValue,
 } from "@/lib/format"
+import {
+  minorToFormattedInput,
+  parseFormattedAmountToMinor,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
 
 export interface IdentifierDraft {
   key: string
@@ -59,7 +62,8 @@ type AccountFormValidationResult =
 export function buildAccountFormState(
   account: AccountSummary | null | undefined,
   currency: string,
-  timezone: string | null | undefined
+  timezone: string | null | undefined,
+  numberFormat: NumberFormatConfig
 ): AccountFormState {
   if (account) {
     return {
@@ -69,9 +73,10 @@ export function buildAccountFormState(
       initialBalance:
         account.initial_balance_minor === null
           ? ""
-          : minorToDecimalInput(
+          : minorToFormattedInput(
               account.initial_balance_minor,
-              account.currency || currency
+              account.currency || currency,
+              numberFormat
             ),
       initialBalanceAsOf: utcToDateInputValue(
         account.initial_balance_as_of_utc,
@@ -105,7 +110,8 @@ type FieldParseResult<T> = { ok: true; value: T } | { ok: false; message: string
 function parseInitialBalanceMinor(
   rawBalance: string,
   account: AccountSummary | null | undefined,
-  currency: string
+  currency: string,
+  numberFormat: NumberFormatConfig
 ): FieldParseResult<number | null> {
   if (account && rawBalance.trim() === "") {
     return { ok: true, value: null }
@@ -113,7 +119,11 @@ function parseInitialBalanceMinor(
   try {
     return {
       ok: true,
-      value: parseDecimalToMinorClient(rawBalance, account?.currency || currency),
+      value: parseFormattedAmountToMinor(
+        rawBalance,
+        account?.currency || currency,
+        numberFormat
+      ),
     }
   } catch (err) {
     return {
@@ -166,9 +176,10 @@ export function parseAccountFormPayload(
     currency: string
     timezone?: string | null
     fieldIds: AccountFormFieldIds
+    numberFormat: NumberFormatConfig
   }
 ): AccountFormValidationResult {
-  const { account, currency, timezone, fieldIds } = context
+  const { account, currency, timezone, fieldIds, numberFormat } = context
   const fail = (fieldId: string, message: string): AccountFormValidationResult => ({
     ok: false,
     tab: "details",
@@ -181,7 +192,12 @@ export function parseAccountFormPayload(
     return fail(fieldIds.nameId, "Account name is required.")
   }
 
-  const balance = parseInitialBalanceMinor(form.initialBalance, account, currency)
+  const balance = parseInitialBalanceMinor(
+    form.initialBalance,
+    account,
+    currency,
+    numberFormat
+  )
   if (!balance.ok) {
     return fail(fieldIds.balanceId, balance.message)
   }

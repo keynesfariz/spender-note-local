@@ -1,5 +1,6 @@
 "use client"
 
+import { AmountInput } from "@/components/amount-input"
 import { DatePicker } from "@/components/date-picker"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -9,7 +10,6 @@ import {
   FieldError,
   FieldLabel,
 } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { useNumberFormat } from "@/hooks/use-number-format"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import {
@@ -17,8 +17,8 @@ import {
   formatMinorCurrency,
   formatSignedMinor,
   formatUtcInTimezone,
-  minorToDecimalInput,
 } from "@/lib/format"
+import { minorToFormattedInput } from "@/lib/number-format"
 
 function ReconcileDatePresets({
   effectiveAsOfDate,
@@ -137,6 +137,7 @@ export function ReconcileActualBalanceField({
   balanceError: string | null
   onChangeBalance: (next: string) => void
 }) {
+  const numberFormat = useNumberFormat()
   const isCreditCard = account.type === "credit_card"
   const errorId = `${actualBalanceId}-error`
   const invalidProps = balanceError
@@ -150,17 +151,18 @@ export function ReconcileActualBalanceField({
           ? `Balance owed (${account.currency})`
           : `Actual balance (${account.currency})`}
       </FieldLabel>
-      <Input
+      <AmountInput
         id={actualBalanceId}
-        type="text"
-        inputMode="decimal"
         autoFocus
         required
+        currency={account.currency}
+        allowNegative
         value={actualBalance}
-        onChange={(e) => onChangeBalance(e.target.value)}
-        placeholder={minorToDecimalInput(
+        onValueChange={onChangeBalance}
+        placeholder={minorToFormattedInput(
           account.computed_balance_minor ?? 0,
-          account.currency
+          account.currency,
+          numberFormat
         )}
         {...invalidProps}
       />

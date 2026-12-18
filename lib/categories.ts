@@ -4,20 +4,19 @@ interface DefaultCategoryDefinition {
   isSystem?: boolean
 }
 
-const DEFAULT_CATEGORY_DEFINITIONS: ReadonlyArray<DefaultCategoryDefinition> =
-  [
-    { name: "Housing", icon: "Home" },
-    { name: "Bills & Utilities", icon: "Zap" },
-    { name: "Food", icon: "ShoppingCart" },
-    { name: "Dining Out", icon: "Utensils" },
-    { name: "Entertainment", icon: "Ticket" },
-    { name: "Shopping", icon: "ShoppingBag" },
-    { name: "Health & Personal Care", icon: "HeartPulse" },
-    { name: "Education", icon: "GraduationCap" },
-    { name: "Transport", icon: "Car" },
-    { name: "Travel", icon: "Plane" },
-    { name: "Other", icon: "Ellipsis", isSystem: true },
-  ]
+const DEFAULT_CATEGORY_DEFINITIONS: ReadonlyArray<DefaultCategoryDefinition> = [
+  { name: "Housing", icon: "Home" },
+  { name: "Bills & Utilities", icon: "Zap" },
+  { name: "Food", icon: "ShoppingCart" },
+  { name: "Dining Out", icon: "Utensils" },
+  { name: "Entertainment", icon: "Ticket" },
+  { name: "Shopping", icon: "ShoppingBag" },
+  { name: "Health & Personal Care", icon: "HeartPulse" },
+  { name: "Education", icon: "GraduationCap" },
+  { name: "Transport", icon: "Car" },
+  { name: "Travel", icon: "Plane" },
+  { name: "Other", icon: "Ellipsis", isSystem: true },
+]
 
 export const DEFAULT_CATEGORY = "Other"
 

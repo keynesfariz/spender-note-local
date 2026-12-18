@@ -29,7 +29,9 @@ export function ThreadSidebar({
           <div
             key={thread.id}
             className={`flex min-w-48 items-center rounded-lg border p-1 ${
-              activeId === thread.id ? "border-primary bg-muted" : "border-transparent"
+              activeId === thread.id
+                ? "border-primary bg-muted"
+                : "border-transparent"
             }`}
           >
             <Button

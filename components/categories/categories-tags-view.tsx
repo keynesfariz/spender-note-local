@@ -73,7 +73,6 @@ function TaxonomyTabsList({
   )
 }
 
-
 export function CategoriesTagsView() {
   const controller = useCategoriesTagsController()
   const { tab, queries, selection, actions, refs } = controller
@@ -95,7 +94,11 @@ export function CategoriesTagsView() {
         />
       }
     >
-      <Tabs className="gap-4" value={tab} onValueChange={actions.handleTabChange}>
+      <Tabs
+        className="gap-4"
+        value={tab}
+        onValueChange={actions.handleTabChange}
+      >
         <TaxonomyTabsList
           categoriesLoading={categories.isLoading}
           categoriesCount={categories.items.length}

@@ -10,11 +10,11 @@ import {
   getQueryErrorMessage,
   hasActiveTransactionFilters,
   resolveLocaleState,
-  useTransactionDialogSessions,
   useLedgerMutations,
   useLedgerQueryState,
   useLedgerSelection,
   useSkippedTabQuery,
+  useTransactionDialogSessions,
   useTransactionFilterOptions,
 } from "@/components/transactions/transactions-view-hooks"
 import {
@@ -31,10 +31,7 @@ import { useTransactionReview } from "@/hooks/use-transaction-review"
 import { useTriageVerdict } from "@/hooks/use-triage-verdict"
 import { accountOptionsQuery } from "@/lib/api/accounts"
 import { localeQuery } from "@/lib/api/settings"
-import type {
-  AccountOption,
-  TransactionListItem,
-} from "@/lib/api/types.generated"
+import type { AccountOption } from "@/lib/api/types.generated"
 import { shiftDateRange } from "@/lib/format"
 import { clampPage, selectSelectedTransactions } from "@/lib/transaction-ledger"
 

@@ -45,9 +45,7 @@ export function groupAccountOptions(
 ): AccountOptionGroups {
   return {
     confirmed: accounts.filter((account) => account.status !== "provisional"),
-    provisional: accounts.filter(
-      (account) => account.status === "provisional"
-    ),
+    provisional: accounts.filter((account) => account.status === "provisional"),
   }
 }
 

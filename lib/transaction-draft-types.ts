@@ -27,12 +27,7 @@ export type InspectorDraftField =
   | "conversion"
 
 export type MagicField =
-  | "Remark"
-  | "Category"
-  | "Date"
-  | "Time"
-  | "Note"
-  | "Tags"
+  "Remark" | "Category" | "Date" | "Time" | "Note" | "Tags"
 
 export type TransactionDraftBaseline = {
   key: string

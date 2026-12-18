@@ -44,7 +44,11 @@ type TaxonomyToolbarProps = {
 
 type SelectAllProps = Pick<
   TaxonomyToolbarProps,
-  "isLoading" | "visibleSelectableCount" | "selectionState" | "onToggleSelectAllVisible" | "selectAllRef"
+  | "isLoading"
+  | "visibleSelectableCount"
+  | "selectionState"
+  | "onToggleSelectAllVisible"
+  | "selectAllRef"
 >
 
 function SelectAllVisibleCheckbox({
@@ -160,9 +164,7 @@ function TaxonomyBulkSlot({
 }: BulkSlotProps) {
   function focusAfterClear() {
     const target =
-      visibleSelectableCount > 0
-        ? selectAllRef.current
-        : searchInputRef.current
+      visibleSelectableCount > 0 ? selectAllRef.current : searchInputRef.current
     target?.focus()
   }
 
@@ -178,7 +180,10 @@ function TaxonomyBulkSlot({
         role="status"
         className="text-xs font-medium whitespace-nowrap text-foreground tabular-nums"
       >
-        {formatBulkSelectionLabel(selectedCount, selectionState.hiddenSelectedCount)}
+        {formatBulkSelectionLabel(
+          selectedCount,
+          selectionState.hiddenSelectedCount
+        )}
       </span>
       <Button
         type="button"

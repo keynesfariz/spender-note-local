@@ -12,7 +12,9 @@ function formatEmptiedNames(
 ): string {
   const names = accounts.slice(0, 2).map((account) => account.name)
   const extraCount = accounts.length - names.length
-  return extraCount > 0 ? `${names.join(", ")} and ${extraCount} more` : names.join(", ")
+  return extraCount > 0
+    ? `${names.join(", ")} and ${extraCount} more`
+    : names.join(", ")
 }
 
 function formatEmptiedDescription(

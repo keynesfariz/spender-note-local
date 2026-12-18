@@ -59,22 +59,16 @@ test("computeVisibleSelectionState is false/false when no visible selectable ids
     allVisibleSelected: false,
     someVisibleSelected: false,
   })
-  assert.deepEqual(
-    computeVisibleSelectionState([{ id: "hidden" }], []),
-    {
-      hiddenSelectedCount: 1,
-      allVisibleSelected: false,
-      someVisibleSelected: false,
-    }
-  )
+  assert.deepEqual(computeVisibleSelectionState([{ id: "hidden" }], []), {
+    hiddenSelectedCount: 1,
+    allVisibleSelected: false,
+    someVisibleSelected: false,
+  })
 })
 
 test("computeVisibleSelectionState derives counts strictly from visible selections", () => {
   assert.deepEqual(
-    computeVisibleSelectionState(
-      [{ id: "hidden" }],
-      ["coffee", "food"]
-    ),
+    computeVisibleSelectionState([{ id: "hidden" }], ["coffee", "food"]),
     {
       hiddenSelectedCount: 1,
       allVisibleSelected: false,
@@ -111,14 +105,12 @@ test("toggleSelectedIds adds without duplicates and removes targets", () => {
     "b",
     "c",
   ])
-  assert.deepEqual(toggleSelectedIds(["a", "b", "c"], ["b"], false), [
-    "a",
-    "c",
+  assert.deepEqual(toggleSelectedIds(["a", "b", "c"], ["b"], false), ["a", "c"])
+  assert.deepEqual(toggleSelectedIds(["hidden"], ["coffee", "food"], true), [
+    "hidden",
+    "coffee",
+    "food",
   ])
-  assert.deepEqual(
-    toggleSelectedIds(["hidden"], ["coffee", "food"], true),
-    ["hidden", "coffee", "food"]
-  )
   assert.deepEqual(
     toggleSelectedIds(["hidden", "coffee", "food"], ["coffee", "food"], false),
     ["hidden"]
@@ -136,10 +128,13 @@ test("buildBulkCategoryReplacementOptions excludes selected and guarantees Other
     { id: "coffee", name: "Coffee" },
     { id: "food", name: "Food" },
   ]
-  assert.deepEqual(buildBulkCategoryReplacementOptions(categories, ["coffee"]), [
-    { value: "Other", label: "Other" },
-    { value: "Food", label: "Food" },
-  ])
+  assert.deepEqual(
+    buildBulkCategoryReplacementOptions(categories, ["coffee"]),
+    [
+      { value: "Other", label: "Other" },
+      { value: "Food", label: "Food" },
+    ]
+  )
   assert.deepEqual(
     buildBulkCategoryReplacementOptions(categories, ["coffee", "food"]),
     [{ value: "Other", label: "Other" }]
@@ -165,10 +160,13 @@ test("applyScopedSelection applies functional and value updates scoped to the ta
     applyScopedSelection(previous, "categories", (ids) => [...ids, "c2"]),
     { tab: "categories", ids: ["c1", "c2"] }
   )
-  assert.deepEqual(applyScopedSelection(previous, "tags", (ids) => [...ids, "t1"]), {
-    tab: "tags",
-    ids: ["t1"],
-  })
+  assert.deepEqual(
+    applyScopedSelection(previous, "tags", (ids) => [...ids, "t1"]),
+    {
+      tab: "tags",
+      ids: ["t1"],
+    }
+  )
   assert.deepEqual(applyScopedSelection(previous, "tags", ["t9"]), {
     tab: "tags",
     ids: ["t9"],

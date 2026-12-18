@@ -110,9 +110,7 @@ function TransactionAccountField({
       <TransactionAccountSelect
         accounts={accounts}
         value={accountId}
-        onValueChange={(value) =>
-          onAccountChange(value || UNASSIGNED_ACCOUNT)
-        }
+        onValueChange={(value) => onAccountChange(value || UNASSIGNED_ACCOUNT)}
         unassigned={{
           value: UNASSIGNED_ACCOUNT,
           label: unassignedLabel,

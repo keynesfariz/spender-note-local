@@ -61,7 +61,11 @@ export type TransactionFilterParams = {
 const STRING_FILTER_KEYS: readonly [
   keyof Omit<
     TransactionFilterParams,
-    "unreviewedOnly" | "untaggedOnly" | "uncategorizedOnly" | "minAmountMinor" | "maxAmountMinor"
+    | "unreviewedOnly"
+    | "untaggedOnly"
+    | "uncategorizedOnly"
+    | "minAmountMinor"
+    | "maxAmountMinor"
   >,
   string,
 ][] = [
@@ -87,8 +91,10 @@ export function appendTransactionFilterParams(
   if (params.unreviewedOnly) sp.set("unreviewedOnly", "true")
   if (params.untaggedOnly) sp.set("untagged", "true")
   if (params.uncategorizedOnly) sp.set("uncategorized", "true")
-  if (params.minAmountMinor !== undefined) sp.set("minAmount", String(params.minAmountMinor))
-  if (params.maxAmountMinor !== undefined) sp.set("maxAmount", String(params.maxAmountMinor))
+  if (params.minAmountMinor !== undefined)
+    sp.set("minAmount", String(params.minAmountMinor))
+  if (params.maxAmountMinor !== undefined)
+    sp.set("maxAmount", String(params.maxAmountMinor))
 }
 
 type TransactionListQueryParams = TransactionFilterParams & {
@@ -251,9 +257,7 @@ function buildBulkUpdateBody(input: BulkUpdateTransactionsInput) {
   return body
 }
 
-export const bulkUpdateTransactionsApi = (
-  input: BulkUpdateTransactionsInput
-) =>
+export const bulkUpdateTransactionsApi = (input: BulkUpdateTransactionsInput) =>
   apiFetch<BulkUpdateTransactionsResult>("/api/transactions/bulk", {
     method: "POST",
     body: JSON.stringify(buildBulkUpdateBody(input)),

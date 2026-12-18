@@ -2,11 +2,20 @@
 
 import type { RefObject } from "react"
 
-import { type CategorySummary, type TagSummary } from "@/lib/api/types.generated"
+import {
+  type CategorySummary,
+  type TagSummary,
+} from "@/lib/api/types.generated"
 
-import { BulkDeleteCategoriesDialog, BulkDeleteTagsDialog } from "./bulk-delete-dialogs"
+import {
+  BulkDeleteCategoriesDialog,
+  BulkDeleteTagsDialog,
+} from "./bulk-delete-dialogs"
 import { CategoryEditor } from "./category-editor"
-import { DeleteCategoryDialog, DeleteTagDialog } from "./taxonomy-delete-dialogs"
+import {
+  DeleteCategoryDialog,
+  DeleteTagDialog,
+} from "./taxonomy-delete-dialogs"
 import { TagEditor } from "../tags/tag-editor"
 
 export type TaxonomyOperation =
@@ -60,7 +69,10 @@ export type OperationDialogProps = {
 
 function isEditOperation(
   operation: KeyedOperation
-): operation is Extract<KeyedOperation, { kind: "edit-category" | "edit-tag" }> {
+): operation is Extract<
+  KeyedOperation,
+  { kind: "edit-category" | "edit-tag" }
+> {
   return operation.kind === "edit-category" || operation.kind === "edit-tag"
 }
 
@@ -188,7 +200,9 @@ export function TaxonomyOperationDialog({
 }: { operation: KeyedOperation | null } & OperationDialogProps) {
   if (!operation) return null
   if (isEditOperation(operation)) {
-    return <EditOperationDialog operation={operation} fallbacks={props.fallbacks} />
+    return (
+      <EditOperationDialog operation={operation} fallbacks={props.fallbacks} />
+    )
   }
   if (isSingleDeleteOperation(operation)) {
     return (

@@ -21,8 +21,8 @@ export function AssistantEmptyState({
       <div className="space-y-1">
         <h2 className="text-lg font-medium">Ask about your spending</h2>
         <p className="text-sm text-muted-foreground">
-          Answers are computed locally from your ledger with verified transaction
-          links.
+          Answers are computed locally from your ledger with verified
+          transaction links.
         </p>
       </div>
       <div className="flex max-w-xl flex-wrap justify-center gap-2">

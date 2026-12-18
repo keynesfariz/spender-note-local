@@ -296,8 +296,8 @@ export function BulkEditTransactionsDialog({
               Bulk edit
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Update {formatTxCount(transactions.length)} in one action.
-              Only fields you change will be applied.
+              Update {formatTxCount(transactions.length)} in one action. Only
+              fields you change will be applied.
             </DialogDescription>
           </DialogHeader>
 
@@ -327,9 +327,7 @@ export function BulkEditTransactionsDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={
-                    controller.isPending || controller.tagCreatePending
-                  }
+                  disabled={controller.isPending || controller.tagCreatePending}
                 />
               }
             >

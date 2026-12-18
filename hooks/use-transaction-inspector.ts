@@ -112,7 +112,11 @@ function useInspectorMutations({
     onSuccess: (updatedTx) => {
       resetInspector(updatedTx, timezone, numberFormat)
       patchInspector(() => updatedTx)
-      patchTagsQueryCache(queryClient, updatedTx.tags ?? [], updatedTx.updated_at_utc)
+      patchTagsQueryCache(
+        queryClient,
+        updatedTx.tags ?? [],
+        updatedTx.updated_at_utc
+      )
       setFormError(null)
       setStatusMessage("Transaction updated.")
       invalidateAll()
@@ -290,7 +294,8 @@ export function useTransactionInspector({
     if (isIncome) {
       const next = accounts.find((account) => account.id === value)
       if (!next) return
-      if (next.currency !== receivingCurrency) editDraft("amount", { amount: "" })
+      if (next.currency !== receivingCurrency)
+        editDraft("amount", { amount: "" })
     }
     editDraft("account", { accountId: normalizeAccountId(value) })
   }

@@ -1,14 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import type {
-  AccountOption,
-  TransactionListItem,
-} from "./api/types.generated"
-import {
-  DEFAULT_NUMBER_FORMAT,
-  type NumberFormatConfig,
-} from "./number-format"
+import type { AccountOption, TransactionListItem } from "./api/types.generated"
+import { DEFAULT_NUMBER_FORMAT, type NumberFormatConfig } from "./number-format"
 import {
   buildCombinePayload,
   buildInspectorPatch,
@@ -107,7 +101,10 @@ test("uses receiving currency for income and local currency for conversion", () 
     patch: { amount: "123" },
   })
 
-  assert.equal(buildInspectorPatch(editedAmount, txMeta, FMT).amount_minor, 12300)
+  assert.equal(
+    buildInspectorPatch(editedAmount, txMeta, FMT).amount_minor,
+    12300
+  )
   assert.equal(
     buildInspectorPatch(editedAmount, { ...txMeta, isIncome: true }, FMT)
       .amount_minor,
@@ -124,7 +121,8 @@ test("uses receiving currency for income and local currency for conversion", () 
   assert.equal(patch.convertToLocalCurrency, true)
 
   assert.throws(
-    () => buildInspectorPatch(editedAmount, { ...txMeta, currency: "EUR" }, FMT),
+    () =>
+      buildInspectorPatch(editedAmount, { ...txMeta, currency: "EUR" }, FMT),
     /currency changed/
   )
 })
@@ -141,13 +139,19 @@ test("formats and parses inspector amounts with configured separators and requir
     field: "amount",
     patch: { amount: "2.500,75" },
   })
-  assert.equal(buildInspectorPatch(edited, txMeta, DOT_COMMA).amount_minor, 250075)
+  assert.equal(
+    buildInspectorPatch(edited, txMeta, DOT_COMMA).amount_minor,
+    250075
+  )
   const zero = transactionDraftReducer(initial, {
     type: "edit",
     field: "amount",
     patch: { amount: "0" },
   })
-  assert.throws(() => buildInspectorPatch(zero, txMeta, DOT_COMMA), /greater than zero/)
+  assert.throws(
+    () => buildInspectorPatch(zero, txMeta, DOT_COMMA),
+    /greater than zero/
+  )
 })
 
 test("uses the baseline timezone for edited date and time", () => {
@@ -157,7 +161,10 @@ test("uses the baseline timezone for edited date and time", () => {
     field: "date",
     patch: {},
   })
-  assert.equal(buildInspectorPatch(sameDate, txMeta, FMT).occurred_at_utc, undefined)
+  assert.equal(
+    buildInspectorPatch(sameDate, txMeta, FMT).occurred_at_utc,
+    undefined
+  )
 
   const changedTime = transactionDraftReducer(initial, {
     type: "edit",
@@ -187,7 +194,10 @@ test("rejects blank remark on expense edit and trims valid remark", () => {
     field: "remark",
     patch: { remark: "   " },
   })
-  assert.throws(() => buildInspectorPatch(blankRemark, txMeta, FMT), /Remark is required/)
+  assert.throws(
+    () => buildInspectorPatch(blankRemark, txMeta, FMT),
+    /Remark is required/
+  )
 
   const trimmed = transactionDraftReducer(initial, {
     type: "edit",
@@ -307,23 +317,53 @@ test("canStartMagicEnrich enforces tag-create concurrency guard", () => {
 
 test("shouldSyncInspectorDraft only syncs clean, non-enriching drafts when source key changes", () => {
   const initial = createInspectorDraft(makeTx(), "Asia/Jakarta", FMT)
-  const sameKey = getInspectorBaselineKey("2026-11-24T01:00:00Z", "Asia/Jakarta", FMT)
-  const updatedKey = getInspectorBaselineKey("2026-11-24T02:00:00Z", "Asia/Jakarta", FMT)
+  const sameKey = getInspectorBaselineKey(
+    "2026-11-24T01:00:00Z",
+    "Asia/Jakarta",
+    FMT
+  )
+  const updatedKey = getInspectorBaselineKey(
+    "2026-11-24T02:00:00Z",
+    "Asia/Jakarta",
+    FMT
+  )
   const tzKey = getInspectorBaselineKey("2026-11-24T01:00:00Z", "UTC", FMT)
-  const fmtKey = getInspectorBaselineKey("2026-11-24T01:00:00Z", "Asia/Jakarta", DOT_COMMA)
+  const fmtKey = getInspectorBaselineKey(
+    "2026-11-24T01:00:00Z",
+    "Asia/Jakarta",
+    DOT_COMMA
+  )
 
-  assert.equal(shouldSyncInspectorDraft(initial, sameKey, { isEnriching: false }), false)
-  assert.equal(shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: false }), true)
-  assert.equal(shouldSyncInspectorDraft(initial, tzKey, { isEnriching: false }), true)
-  assert.equal(shouldSyncInspectorDraft(initial, fmtKey, { isEnriching: false }), true)
-  assert.equal(shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: true }), false)
+  assert.equal(
+    shouldSyncInspectorDraft(initial, sameKey, { isEnriching: false }),
+    false
+  )
+  assert.equal(
+    shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: false }),
+    true
+  )
+  assert.equal(
+    shouldSyncInspectorDraft(initial, tzKey, { isEnriching: false }),
+    true
+  )
+  assert.equal(
+    shouldSyncInspectorDraft(initial, fmtKey, { isEnriching: false }),
+    true
+  )
+  assert.equal(
+    shouldSyncInspectorDraft(initial, updatedKey, { isEnriching: true }),
+    false
+  )
 
   const edited = transactionDraftReducer(initial, {
     type: "edit",
     field: "remark",
     patch: { remark: "Unsaved edit" },
   })
-  assert.equal(shouldSyncInspectorDraft(edited, fmtKey, { isEnriching: false }), false)
+  assert.equal(
+    shouldSyncInspectorDraft(edited, fmtKey, { isEnriching: false }),
+    false
+  )
 })
 
 test("createCombineDraft and buildCombinePayload sort primary, union tags, and join notes", () => {
@@ -417,11 +457,7 @@ test("createCombineDraft pre-fills the sole distinct confirmed account", () => {
     "acct-b",
     "2026-11-25T01:00:00Z"
   )
-  const confirmedOlder = combineTx(
-    "tx-conf",
-    "acct-a",
-    "2026-11-20T01:00:00Z"
-  )
+  const confirmedOlder = combineTx("tx-conf", "acct-a", "2026-11-20T01:00:00Z")
   assert.equal(
     createCombineDraft(
       [provisionalPrimary, confirmedOlder],
@@ -437,11 +473,8 @@ test("createCombineDraft pre-fills the sole distinct confirmed account", () => {
     combineTx("tx-b", "acct-b", "2026-11-25T01:00:00Z"),
   ]
   assert.equal(
-    createCombineDraft(
-      repeatedConfirmed,
-      "Asia/Jakarta",
-      combineAccounts
-    ).accountId,
+    createCombineDraft(repeatedConfirmed, "Asia/Jakarta", combineAccounts)
+      .accountId,
     "acct-a"
   )
 })
@@ -452,8 +485,7 @@ test("createCombineDraft falls back to primary account without one confirmed acc
     combineTx("tx-c", "acct-c", "2026-11-25T01:00:00Z"),
   ]
   assert.equal(
-    createCombineDraft(twoConfirmed, "Asia/Jakarta", combineAccounts)
-      .accountId,
+    createCombineDraft(twoConfirmed, "Asia/Jakarta", combineAccounts).accountId,
     "acct-c"
   )
 
@@ -462,8 +494,7 @@ test("createCombineDraft falls back to primary account without one confirmed acc
     combineTx("tx-none", null, "2026-11-25T01:00:00Z"),
   ]
   assert.equal(
-    createCombineDraft(noConfirmed, "Asia/Jakarta", combineAccounts)
-      .accountId,
+    createCombineDraft(noConfirmed, "Asia/Jakarta", combineAccounts).accountId,
     null
   )
 })

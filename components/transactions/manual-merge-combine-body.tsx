@@ -70,8 +70,7 @@ function getMissingAccountLabel(
   accountId: string
 ): string | null {
   return (
-    transactions.find((tx) => tx.account_id === accountId)?.account_name ??
-    null
+    transactions.find((tx) => tx.account_id === accountId)?.account_name ?? null
   )
 }
 

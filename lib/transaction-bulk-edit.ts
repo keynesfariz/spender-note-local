@@ -85,9 +85,7 @@ function distinctIncomeCurrencies(
 ): string[] {
   return [
     ...new Set(
-      selected
-        .filter((tx) => tx.kind === "income")
-        .map((tx) => tx.currency)
+      selected.filter((tx) => tx.kind === "income").map((tx) => tx.currency)
     ),
   ]
 }

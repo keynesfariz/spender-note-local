@@ -1,7 +1,4 @@
-import type {
-  TagSummary,
-  TransactionTagItem,
-} from "@/lib/api/types.generated"
+import type { TagSummary, TransactionTagItem } from "@/lib/api/types.generated"
 import {
   hasBulkEditChanges,
   type BulkEditDraftState,

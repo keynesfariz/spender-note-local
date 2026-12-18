@@ -266,7 +266,12 @@ function useAddTransactionForm({
     patchForm({ formError: null })
     try {
       addMutation.mutate(
-        buildManualTransactionPayload(form, entryCurrency, timezone, numberFormat)
+        buildManualTransactionPayload(
+          form,
+          entryCurrency,
+          timezone,
+          numberFormat
+        )
       )
     } catch (err) {
       patchForm({

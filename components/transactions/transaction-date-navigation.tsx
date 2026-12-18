@@ -30,8 +30,7 @@ export function ThisMonthButton({
   variant?: ComponentProps<typeof Button>["variant"]
   size?: ComponentProps<typeof Button>["size"]
 }) {
-  const resolvedVariant =
-    variant ?? (isActive ? "secondary" : "ghost")
+  const resolvedVariant = variant ?? (isActive ? "secondary" : "ghost")
 
   return (
     <Button
@@ -137,10 +136,7 @@ export function TransactionDateNavigation({
           isActive={isThisMonth}
         />
 
-        <AllDatesButton
-          isActive={isAllDates}
-          onToggle={handleToggleAllDates}
-        />
+        <AllDatesButton isActive={isAllDates} onToggle={handleToggleAllDates} />
       </div>
     </div>
   )

@@ -292,8 +292,7 @@ export function LlmExtractionQueueSection({
   const dismissQueueMutation = useMutation({
     mutationFn: dismissPendingQueueApi,
     onSuccess: handleQueueSuccess,
-    onError: (err) =>
-      handleQueueError(err, "Could not dismiss pending queue."),
+    onError: (err) => handleQueueError(err, "Could not dismiss pending queue."),
   })
 
   const isMutating = retryMutation.isPending || dismissQueueMutation.isPending

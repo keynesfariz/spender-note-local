@@ -169,8 +169,7 @@ export function deriveCombineSummary(
     primaryTransaction: isCombine
       ? getPrimaryCombineTransaction(transactions)
       : undefined,
-    hasSourceEmails:
-      isCombine && transactions.some((tx) => tx.sourceCount > 0),
+    hasSourceEmails: isCombine && transactions.some((tx) => tx.sourceCount > 0),
     summedAmount: transactions.reduce((sum, tx) => sum + tx.amount_minor, 0),
     sharedCurrency: transactions[0]?.currency ?? "USD",
   }

@@ -195,7 +195,13 @@ export function TransactionAccountSelect({
         unassigned: unassignedSentinel,
         fallbackLabel,
       }),
-    [filteredAccounts, value, noChangeSentinel, unassignedSentinel, fallbackLabel]
+    [
+      filteredAccounts,
+      value,
+      noChangeSentinel,
+      unassignedSentinel,
+      fallbackLabel,
+    ]
   )
   const items = grouped.items
   const selectedProvisional = grouped.provisional.some(

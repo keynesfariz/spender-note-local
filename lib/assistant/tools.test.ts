@@ -37,7 +37,10 @@ describe("assistant tool schemas", () => {
     const schema = tool.inputSchema as JsonSchema
 
     assert.deepEqual(schema.required, [])
-    assert.ok(schema.properties?.account, "Expected human-readable account filter")
+    assert.ok(
+      schema.properties?.account,
+      "Expected human-readable account filter"
+    )
     assert.equal(
       schema.properties?.accountId,
       undefined,
@@ -58,7 +61,11 @@ describe("assistant tool schemas", () => {
       const tool = getToolByName(toolName)
       const schema = tool.inputSchema as JsonSchema
 
-      assert.deepEqual(schema.required, [], `${toolName} should declare required: []`)
+      assert.deepEqual(
+        schema.required,
+        [],
+        `${toolName} should declare required: []`
+      )
       assert.deepEqual(schema.properties?.period?.enum, EXPECTED_PRESETS)
       assert.equal(schema.properties?.from?.type, "string")
       assert.equal(schema.properties?.to?.type, "string")

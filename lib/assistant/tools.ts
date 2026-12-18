@@ -151,7 +151,8 @@ const ASSISTANT_TOOL_DEFS = [
         fromA: {
           type: "string",
           format: "date",
-          description: "Optional inclusive start date for period A (YYYY-MM-DD).",
+          description:
+            "Optional inclusive start date for period A (YYYY-MM-DD).",
         },
         toA: {
           type: "string",
@@ -161,7 +162,8 @@ const ASSISTANT_TOOL_DEFS = [
         fromB: {
           type: "string",
           format: "date",
-          description: "Optional inclusive start date for period B (YYYY-MM-DD).",
+          description:
+            "Optional inclusive start date for period B (YYYY-MM-DD).",
         },
         toB: {
           type: "string",

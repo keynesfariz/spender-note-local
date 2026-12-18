@@ -28,15 +28,17 @@ function nonEmpty(value: string | null | undefined): string | undefined {
   return value || undefined
 }
 
-function excludeAll<T extends string>(
-  value: T
-): Exclude<T, "all"> | undefined {
+function excludeAll<T extends string>(value: T): Exclude<T, "all"> | undefined {
   return value === "all" ? undefined : (value as Exclude<T, "all">)
 }
 
 export function buildLedgerParams(filters: LedgerUrlFilters) {
-  const minAmountMinor = filters.minAmount ? Number.parseInt(filters.minAmount, 10) : undefined
-  const maxAmountMinor = filters.maxAmount ? Number.parseInt(filters.maxAmount, 10) : undefined
+  const minAmountMinor = filters.minAmount
+    ? Number.parseInt(filters.minAmount, 10)
+    : undefined
+  const maxAmountMinor = filters.maxAmount
+    ? Number.parseInt(filters.maxAmount, 10)
+    : undefined
   const isAllDates = filters.range === "all"
   const isRelativeRange = !isAllDates && !filters.from
   const dateRange = isAllDates
@@ -62,8 +64,12 @@ export function buildLedgerParams(filters: LedgerUrlFilters) {
       untaggedOnly: filters.untagged || undefined,
       uncategorizedOnly: filters.uncategorized || undefined,
       kind: filters.type ?? undefined,
-      minAmountMinor: Number.isFinite(minAmountMinor) ? minAmountMinor : undefined,
-      maxAmountMinor: Number.isFinite(maxAmountMinor) ? maxAmountMinor : undefined,
+      minAmountMinor: Number.isFinite(minAmountMinor)
+        ? minAmountMinor
+        : undefined,
+      maxAmountMinor: Number.isFinite(maxAmountMinor)
+        ? maxAmountMinor
+        : undefined,
     },
   }
 }

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import type {
-  TagSummary,
-  TransactionTagItem,
-} from "@/lib/api/types.generated"
+import type { TagSummary, TransactionTagItem } from "@/lib/api/types.generated"
 import {
   createBulkEditDraftState,
   setBulkEditMarkReviewed,

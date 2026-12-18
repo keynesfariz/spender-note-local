@@ -119,7 +119,9 @@ export function DeleteTagDialog({
   tag: deletingTag,
   focus,
   onDeleted,
-}: { tag: TagSummary } & { focus: EditorFocus } & { onDeleted: (id: string) => void }) {
+}: { tag: TagSummary } & { focus: EditorFocus } & {
+  onDeleted: (id: string) => void
+}) {
   const [open, setOpen] = useState(true)
   const invalidate = useTaxonomyInvalidation("tags")
   const deleteTagMutation = useMutation({

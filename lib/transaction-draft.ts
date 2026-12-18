@@ -152,12 +152,7 @@ const DRAFT_ACTION_HANDLERS: DraftActionHandlers = {
   magic_start: (state) => clearMagicState(state),
   magic_clear: (state) => clearMagicState(state),
   magic_apply: (state, action) =>
-    applyMagicPreview(
-      state,
-      action.preview,
-      action.knownTags,
-      action.timezone
-    ),
+    applyMagicPreview(state, action.preview, action.knownTags, action.timezone),
 }
 
 export function transactionDraftReducer(

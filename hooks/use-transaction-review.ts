@@ -37,9 +37,7 @@ function canStartReviewWrite(
 function deriveReviewState(
   session: ReviewSession | null,
   neighbors:
-    | { previous_id?: string | null; next_id?: string | null }
-    | null
-    | undefined
+    { previous_id?: string | null; next_id?: string | null } | null | undefined
 ) {
   const previousId = neighbors?.previous_id ?? null
   const nextId = neighbors?.next_id ?? null
@@ -172,7 +170,9 @@ export function useTransactionReview({
   const open = useCallback(
     (id: string) => {
       openId.current = id
-      void queryClient.prefetchQuery(transactionInspectorQuery(id, neighborScope))
+      void queryClient.prefetchQuery(
+        transactionInspectorQuery(id, neighborScope)
+      )
       setSession({ id, scope, pending: false })
     },
     [neighborScope, queryClient, scope]
@@ -194,13 +194,15 @@ export function useTransactionReview({
 
   const write = useCallback(
     async (runWrite: () => Promise<unknown>, advance: boolean) => {
-      if (!canStartReviewWrite(sessionId, openId.current, pendingId.current)) return
+      if (!canStartReviewWrite(sessionId, openId.current, pendingId.current))
+        return
       await runReviewWrite({
         currentId: sessionId,
         capturedNextId: nextId,
         advance,
         runWrite,
-        isCurrent: () => openId.current === sessionId && activeScope.current === scope,
+        isCurrent: () =>
+          openId.current === sessionId && activeScope.current === scope,
         open,
         queryClient,
         setSession,

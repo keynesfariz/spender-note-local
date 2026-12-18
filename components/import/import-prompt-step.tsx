@@ -56,7 +56,10 @@ function TargetAccountField({
     return (
       <p className="text-sm text-muted-foreground">
         No accounts found.{" "}
-        <Link href="/accounts" className="text-link underline underline-offset-4">
+        <Link
+          href="/accounts"
+          className="text-link underline underline-offset-4"
+        >
           Create an account
         </Link>{" "}
         first.
@@ -208,7 +211,7 @@ function GeneratedPromptPreview({
         {showFade && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card via-card/80 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-card via-card/80 to-transparent"
           />
         )}
       </div>

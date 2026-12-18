@@ -150,7 +150,9 @@ function DuplicateAccountField({
         disabled={!keepChosen}
         ariaLabel="Surviving account"
         placeholder={
-          keepChosen ? "Choose an account" : "Select a transaction to keep first"
+          keepChosen
+            ? "Choose an account"
+            : "Select a transaction to keep first"
         }
       />
       {!keepChosen ? (

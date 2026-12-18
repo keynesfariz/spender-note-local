@@ -227,8 +227,7 @@ function useManualMergeController({
   onSuccess: () => void
 }) {
   const [keepId, setKeepId] = useState<string>("")
-  const [survivingAccountValue, setSurvivingAccountValue] =
-    useState<string>("")
+  const [survivingAccountValue, setSurvivingAccountValue] = useState<string>("")
   const [formError, setFormError] = useState<string | null>(null)
   const [previousSelectionKey, setPreviousSelectionKey] = useState<
     string | null
@@ -395,9 +394,7 @@ export function ManualMergeDialog({
             keepId={controller.keepId}
             setKeepId={controller.setKeepId}
             survivingAccountValue={controller.survivingAccountValue}
-            setSurvivingAccountValue={
-              controller.setSurvivingAccountValue
-            }
+            setSurvivingAccountValue={controller.setSurvivingAccountValue}
             accountsDiffer={controller.accountsDiffer}
             timezone={timezone}
             summedAmount={controller.combineSummary.summedAmount}

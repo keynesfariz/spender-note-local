@@ -26,8 +26,7 @@ function matchesUsage(
 
 function matchesName(item: TaxonomyItemBase, normalizedQuery: string): boolean {
   return (
-    normalizedQuery === "" ||
-    item.name.toLowerCase().includes(normalizedQuery)
+    normalizedQuery === "" || item.name.toLowerCase().includes(normalizedQuery)
   )
 }
 
@@ -83,7 +82,10 @@ export function applyScopedSelection(
 ): TaxonomySelectionState {
   return {
     tab,
-    ids: typeof update === "function" ? update(selectIdsForTab(previous, tab)) : update,
+    ids:
+      typeof update === "function"
+        ? update(selectIdsForTab(previous, tab))
+        : update,
   }
 }
 
@@ -166,9 +168,7 @@ export function shouldCloseBulkDialog(args: {
   isPending: boolean
   hasError: boolean
 }): boolean {
-  return (
-    args.itemCount === 0 && !args.isPending && !args.hasError
-  )
+  return args.itemCount === 0 && !args.isPending && !args.hasError
 }
 
 function addSelectedIds(
@@ -222,10 +222,7 @@ export function buildBulkCategoryReplacementOptions(
   if (options.some((option) => option.value === DEFAULT_CATEGORY)) {
     return options
   }
-  return [
-    ...options,
-    { value: DEFAULT_CATEGORY, label: DEFAULT_CATEGORY },
-  ]
+  return [...options, { value: DEFAULT_CATEGORY, label: DEFAULT_CATEGORY }]
 }
 
 export function resolveBulkReplacementValue(

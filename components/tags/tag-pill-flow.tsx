@@ -21,7 +21,10 @@ type TagPillFlowProps = {
   onDelete: (item: TagSummary, trigger: HTMLButtonElement | null) => void
 }
 
-type ItemHandlers = Pick<TagPillFlowProps, "onToggleItem" | "onEdit" | "onDelete">
+type ItemHandlers = Pick<
+  TagPillFlowProps,
+  "onToggleItem" | "onEdit" | "onDelete"
+>
 
 const TagPill = memo(function TagPill({
   tag,
@@ -43,7 +46,9 @@ const TagPill = memo(function TagPill({
       <ItemSelectCheckbox
         checked={isSelected}
         ariaLabel={`Select tag ${tag.name}`}
-        onToggle={(checked, shiftKey) => onToggleItem(tag.id, checked, shiftKey)}
+        onToggle={(checked, shiftKey) =>
+          onToggleItem(tag.id, checked, shiftKey)
+        }
       />
       <span title={tag.name} className="min-w-0 truncate text-sm font-medium">
         {tag.name}

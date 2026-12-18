@@ -220,7 +220,10 @@ function isFastCompletedRun(
   prevRunId: string | null
 ) {
   return (
-    initialized && !isRunning && latestRunId !== null && latestRunId !== prevRunId
+    initialized &&
+    !isRunning &&
+    latestRunId !== null &&
+    latestRunId !== prevRunId
   )
 }
 

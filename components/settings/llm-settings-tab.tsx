@@ -49,10 +49,8 @@ export function LlmSettingsTab({
     modelTestResult: null,
   })
 
-  const { baseUrl, llmModel, assistantModel, timeoutMs, savedBaseUrl } = resolveLlmFormValues(
-    draft,
-    settings
-  )
+  const { baseUrl, llmModel, assistantModel, timeoutMs, savedBaseUrl } =
+    resolveLlmFormValues(draft, settings)
   const syncQueue = resolveSyncQueueProps(syncStatus.data)
   const probe = resolveProbeState(draft, baseUrl, savedBaseUrl, models.data)
   const modelItems = buildModelItems(probe.availableModels, llmModel)

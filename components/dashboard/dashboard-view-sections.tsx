@@ -214,7 +214,7 @@ export function SpendingFiltersBar({
         <Tooltip>
           <TooltipTrigger
             aria-label="Flow toggle scope"
-            className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <InfoIcon className="size-3.5" />
           </TooltipTrigger>
@@ -300,7 +300,9 @@ function DashboardLoadingSkeleton() {
 
 type MonthlySummaryQueryResult = ReturnType<
   typeof useQuery<
-    Awaited<ReturnType<NonNullable<ReturnType<typeof monthlySummaryQuery>["queryFn"]>>>
+    Awaited<
+      ReturnType<NonNullable<ReturnType<typeof monthlySummaryQuery>["queryFn"]>>
+    >
   >
 >
 

@@ -17,13 +17,13 @@ type CategoryGridProps = {
   selectedSet: ReadonlySet<string>
   onToggleItem: (id: string, checked: boolean, shiftKey: boolean) => void
   onEdit: (item: CategorySummary, trigger: HTMLButtonElement | null) => void
-  onDelete: (
-    item: CategorySummary,
-    trigger: HTMLButtonElement | null
-  ) => void
+  onDelete: (item: CategorySummary, trigger: HTMLButtonElement | null) => void
 }
 
-type ItemHandlers = Pick<CategoryGridProps, "onToggleItem" | "onEdit" | "onDelete">
+type ItemHandlers = Pick<
+  CategoryGridProps,
+  "onToggleItem" | "onEdit" | "onDelete"
+>
 
 function CategoryCardLeading({
   category,

@@ -93,19 +93,16 @@ function useTaxonomySelectionState() {
     ids: [],
   })
 
-  const setCategorySelectedIds = useCallback<Dispatch<SetStateAction<string[]>>>(
-    (update) => {
-      setSelection((previous) =>
-        applyScopedSelection(previous, "categories", update)
-      )
-    },
-    []
-  )
+  const setCategorySelectedIds = useCallback<
+    Dispatch<SetStateAction<string[]>>
+  >((update) => {
+    setSelection((previous) =>
+      applyScopedSelection(previous, "categories", update)
+    )
+  }, [])
   const setTagSelectedIds = useCallback<Dispatch<SetStateAction<string[]>>>(
     (update) => {
-      setSelection((previous) =>
-        applyScopedSelection(previous, "tags", update)
-      )
+      setSelection((previous) => applyScopedSelection(previous, "tags", update))
     },
     []
   )

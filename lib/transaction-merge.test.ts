@@ -84,4 +84,3 @@ test("getMergeEligibility enforces expense-only, matching currency, and duplicat
   assert.equal(matchingPair.canDuplicate, true)
   assert.equal(matchingPair.accountsDiffer, false)
 })
-

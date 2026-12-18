@@ -1,5 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react"
+import {
+  useCallback,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react"
 
 export type EditorFocus = {
   trigger: HTMLButtonElement | null

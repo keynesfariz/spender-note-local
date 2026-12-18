@@ -29,10 +29,30 @@ test("formatDailyAverageValue returns em-dash for null and formats signed minor 
 
 test("buildDailyAverageSeries computes cumulative averages, deltas, and null-pads unsettled days", () => {
   const daily = [
-    { date: "2026-12-01", expense_minor: 1000, income_minor: 0, net_minor: 1000 },
-    { date: "2026-12-02", expense_minor: 2000, income_minor: 500, net_minor: 1500 },
-    { date: "2026-12-03", expense_minor: 3000, income_minor: 1000, net_minor: 2000 },
-    { date: "2026-12-04", expense_minor: 9999, income_minor: 0, net_minor: 9999 },
+    {
+      date: "2026-12-01",
+      expense_minor: 1000,
+      income_minor: 0,
+      net_minor: 1000,
+    },
+    {
+      date: "2026-12-02",
+      expense_minor: 2000,
+      income_minor: 500,
+      net_minor: 1500,
+    },
+    {
+      date: "2026-12-03",
+      expense_minor: 3000,
+      income_minor: 1000,
+      net_minor: 2000,
+    },
+    {
+      date: "2026-12-04",
+      expense_minor: 9999,
+      income_minor: 0,
+      net_minor: 9999,
+    },
   ]
   const result = buildDailyAverageSeries(daily, 3)
 
@@ -87,7 +107,12 @@ test("buildDailyAverageSeries computes cumulative averages, deltas, and null-pad
 
 test("buildDailyAverageSeries rounds half away from zero like Go math.Round", () => {
   const daily = [
-    { date: "2026-12-01", expense_minor: 500, income_minor: 1, net_minor: -500 },
+    {
+      date: "2026-12-01",
+      expense_minor: 500,
+      income_minor: 1,
+      net_minor: -500,
+    },
     { date: "2026-12-02", expense_minor: 0, income_minor: 0, net_minor: 0 },
     { date: "2026-12-03", expense_minor: 0, income_minor: 0, net_minor: 0 },
   ]
@@ -99,8 +124,18 @@ test("buildDailyAverageSeries rounds half away from zero like Go math.Round", ()
 
 test("buildDailyAverageSeries handles settledDays bounds and empty series", () => {
   const daily = [
-    { date: "2026-12-01", expense_minor: 1000, income_minor: 200, net_minor: 800 },
-    { date: "2026-12-02", expense_minor: 2000, income_minor: 400, net_minor: 1600 },
+    {
+      date: "2026-12-01",
+      expense_minor: 1000,
+      income_minor: 200,
+      net_minor: 800,
+    },
+    {
+      date: "2026-12-02",
+      expense_minor: 2000,
+      income_minor: 400,
+      net_minor: 1600,
+    },
   ]
 
   const full = buildDailyAverageSeries(daily, 2)
@@ -118,7 +153,12 @@ test("buildDailyAverageSeries handles settledDays bounds and empty series", () =
 
 test("buildDailyAverageSeries handles 0 and 1 settled days", () => {
   const daily = [
-    { date: "2026-12-01", expense_minor: 1200, income_minor: 300, net_minor: 900 },
+    {
+      date: "2026-12-01",
+      expense_minor: 1200,
+      income_minor: 300,
+      net_minor: 900,
+    },
     { date: "2026-12-02", expense_minor: 400, income_minor: 0, net_minor: 400 },
   ]
 
@@ -150,10 +190,7 @@ test("getDailyAverageLineSpecs orders active mode last and emphasizes it over in
 
     assert.equal(activeSpec.mode, activeMode)
     assert.equal(activeSpec.isActive, true)
-    assert.equal(
-      new Set(specs.map((spec) => spec.mode)).size,
-      3
-    )
+    assert.equal(new Set(specs.map((spec) => spec.mode)).size, 3)
 
     for (const inactive of inactiveSpecs) {
       assert.equal(inactive.isActive, false)
@@ -166,9 +203,24 @@ test("getDailyAverageLineSpecs orders active mode last and emphasizes it over in
 test("buildDailyAverageTooltipModel returns all 3 averages, active delta, and handles day 1 / unsettled / negative net", () => {
   const series = buildDailyAverageSeries(
     [
-      { date: "2026-12-01", expense_minor: 1000, income_minor: 2000, net_minor: -1000 },
-      { date: "2026-12-02", expense_minor: 2000, income_minor: 500, net_minor: 1500 },
-      { date: "2026-12-03", expense_minor: 500, income_minor: 0, net_minor: 500 },
+      {
+        date: "2026-12-01",
+        expense_minor: 1000,
+        income_minor: 2000,
+        net_minor: -1000,
+      },
+      {
+        date: "2026-12-02",
+        expense_minor: 2000,
+        income_minor: 500,
+        net_minor: 1500,
+      },
+      {
+        date: "2026-12-03",
+        expense_minor: 500,
+        income_minor: 0,
+        net_minor: 500,
+      },
     ],
     2
   )
@@ -209,14 +261,8 @@ const DOT_COMMA: NumberFormatConfig = {
 }
 
 test("daily average formatters and tooltip model apply non-default separators", () => {
-  assert.equal(
-    formatDailyAverageValue(123456, "USD", DOT_COMMA),
-    "$1.234,56"
-  )
-  assert.equal(
-    formatDailyAverageValue(-123456, "USD", DOT_COMMA),
-    "-$1.234,56"
-  )
+  assert.equal(formatDailyAverageValue(123456, "USD", DOT_COMMA), "$1.234,56")
+  assert.equal(formatDailyAverageValue(-123456, "USD", DOT_COMMA), "-$1.234,56")
   assert.equal(
     formatDailyAverageDelta(100050, "USD", DOT_COMMA),
     "+$1.000,50/day"

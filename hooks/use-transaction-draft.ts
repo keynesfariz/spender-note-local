@@ -204,7 +204,12 @@ function useMagicEnrich(
   const runMagicEnrich = useCallback(
     async (input: MagicEnrichInput) => {
       const extraDisabled = input.extraDisabled ?? false
-      if (!canStartMagicEnrich({ tagCreatePending }, { isEnriching, extraDisabled })) {
+      if (
+        !canStartMagicEnrich(
+          { tagCreatePending },
+          { isEnriching, extraDisabled }
+        )
+      ) {
         return
       }
       abortRef.current?.abort()
@@ -247,7 +252,11 @@ export function useTransactionDraft(
   )
 
   const actions = useDraftActions(dispatch)
-  const enrichment = useMagicEnrich(draft.tagCreatePending, dispatch, queryClient)
+  const enrichment = useMagicEnrich(
+    draft.tagCreatePending,
+    dispatch,
+    queryClient
+  )
 
   return {
     draft,

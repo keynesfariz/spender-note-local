@@ -1,13 +1,7 @@
 "use client"
 
 import { useMutation } from "@tanstack/react-query"
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 import {
   Dialog,
@@ -44,17 +38,11 @@ import {
   type EditorFocus,
 } from "./taxonomy-ui"
 
-type BulkDeleteCategoriesDialogProps = {
+type BulkDeleteProps = {
   selectedIds: readonly string[]
-  categories: CategorySummary[]
+  focus: EditorFocus
   onCompleted: () => void
-} & { focus: EditorFocus }
-
-type BulkDeleteTagsDialogProps = {
-  selectedIds: readonly string[]
-  tags: TagSummary[]
-  onCompleted: () => void
-} & { focus: EditorFocus }
+}
 
 function useCloseWhenEmpty(
   count: number,
@@ -69,18 +57,34 @@ function useCloseWhenEmpty(
   }, [count, hasError, isPending, setOpen])
 }
 
-function useBulkDeleteMutation({
+function totalTransactionCount(
+  items: readonly Pick<TaxonomyItemBase, "transaction_count">[]
+): number {
+  return items.reduce((sum, item) => sum + item.transaction_count, 0)
+}
+
+function BulkDeleteDialog({
+  kind,
+  items,
+  title,
+  description,
+  focus,
   mutationFn,
-  invalidate,
-  setOpen,
   onCompleted,
+  children,
 }: {
+  kind: "categories" | "tags"
+  items: readonly TaxonomyItemBase[]
+  title: string
+  description: string
+  focus: EditorFocus
   mutationFn: () => Promise<unknown>
-  invalidate: () => Promise<unknown[]>
-  setOpen: Dispatch<SetStateAction<boolean>>
   onCompleted: () => void
+  children?: (isPending: boolean) => ReactNode
 }) {
-  return useMutation({
+  const [open, setOpen] = useState(true)
+  const invalidate = useTaxonomyInvalidation(kind)
+  const { mutate, isPending, error } = useMutation({
     mutationFn,
     onSuccess: async () => {
       await invalidate()
@@ -91,27 +95,38 @@ function useBulkDeleteMutation({
       void invalidate()
     },
   })
+  const handleOpenChange = usePendingGuardedClose(isPending, setOpen)
+  useCloseWhenEmpty(items.length, setOpen, isPending, error != null)
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent finalFocus={() => finalFocusFor(focus)}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <SelectedNamesList items={items} />
+        <DeleteDialogError
+          error={error}
+          fallback={`Failed to delete ${kind}.`}
+        />
+        {children?.(isPending)}
+        <DeleteDialogFooter
+          isPending={isPending}
+          confirmDisabled={isPending || items.length === 0}
+          confirmLabel={isPending ? "Deleting…" : `Delete ${kind}`}
+          onConfirm={() => mutate()}
+        />
+      </DialogContent>
+    </Dialog>
+  )
 }
 
-function totalTransactionCount(
-  items: readonly Pick<TaxonomyItemBase, "transaction_count">[]
-): number {
-  return items.reduce((sum, item) => sum + item.transaction_count, 0)
-}
-
-function isConfirmDisabled(isPending: boolean, count: number): boolean {
-  return isPending || count === 0
-}
-
-function deleteButtonLabel(isPending: boolean, activeLabel: string): string {
-  return isPending ? "Deleting…" : activeLabel
-}
-
-function SelectedNamesList({ names }: { names: readonly string[] }) {
+function SelectedNamesList({ items }: { items: readonly TaxonomyItemBase[] }) {
   return (
     <ul className="max-h-40 space-y-1 overflow-y-auto rounded-2xl bg-muted/40 p-3 text-sm">
-      {names.map((name) => (
-        <li key={name} className="truncate">
+      {items.map(({ id, name }) => (
+        <li key={id} className="truncate">
           {name}
         </li>
       ))}
@@ -135,11 +150,9 @@ export function BulkDeleteCategoriesDialog({
   categories,
   focus,
   onCompleted,
-}: BulkDeleteCategoriesDialogProps) {
-  const [open, setOpen] = useState(true)
+}: BulkDeleteProps & { categories: CategorySummary[] }) {
   const [replacementCategory, setReplacementCategory] =
     useState(DEFAULT_CATEGORY)
-  const invalidate = useTaxonomyInvalidation("categories")
   const [snapshot] = useState(() =>
     selectSelectedTransactions(categories, selectedIds)
   )
@@ -155,69 +168,31 @@ export function BulkDeleteCategoriesDialog({
     () => totalTransactionCount(snapshot),
     [snapshot]
   )
-  const selectedNames = useMemo(
-    () => snapshot.map((category) => category.name),
-    [snapshot]
-  )
-
-  const deleteMutation = useBulkDeleteMutation({
-    mutationFn: () =>
-      deleteCategoriesApi({
-        categoryIds: snapshot.map((category) => category.id),
-        replaceWithCategory: resolvedReplacement,
-      }),
-    invalidate,
-    setOpen,
-    onCompleted,
-  })
-  const handleOpenChange = usePendingGuardedClose(deleteMutation.isPending, setOpen)
-  useCloseWhenEmpty(
-    snapshot.length,
-    setOpen,
-    deleteMutation.isPending,
-    deleteMutation.error != null
-  )
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent finalFocus={() => finalFocusFor(focus)}>
-        <DialogHeader>
-          <DialogTitle>
-            {categoryDeleteTitle(snapshot.length)}
-          </DialogTitle>
-          <DialogDescription>
-            {categoryImpactText(totalTransactions, resolvedReplacement)}
-          </DialogDescription>
-        </DialogHeader>
-
-        <SelectedNamesList names={selectedNames} />
-
-        <DeleteDialogError
-          error={deleteMutation.error}
-          fallback="Failed to delete categories."
-        />
-
+    <BulkDeleteDialog
+      kind="categories"
+      items={snapshot}
+      title={categoryDeleteTitle(snapshot.length)}
+      description={categoryImpactText(totalTransactions, resolvedReplacement)}
+      focus={focus}
+      onCompleted={onCompleted}
+      mutationFn={() =>
+        deleteCategoriesApi({
+          categoryIds: snapshot.map((category) => category.id),
+          replaceWithCategory: resolvedReplacement,
+        })
+      }
+    >
+      {(isPending) => (
         <ReplacementCategorySelect
           options={frozenOptions}
           value={resolvedReplacement}
           onValueChange={setReplacementCategory}
-          disabled={deleteMutation.isPending}
+          disabled={isPending}
         />
-
-        <DeleteDialogFooter
-          isPending={deleteMutation.isPending}
-          confirmDisabled={isConfirmDisabled(
-            deleteMutation.isPending,
-            snapshot.length
-          )}
-          confirmLabel={deleteButtonLabel(
-            deleteMutation.isPending,
-            "Delete categories"
-          )}
-          onConfirm={() => deleteMutation.mutate()}
-        />
-      </DialogContent>
-    </Dialog>
+      )}
+    </BulkDeleteDialog>
   )
 }
 
@@ -238,9 +213,7 @@ export function BulkDeleteTagsDialog({
   tags,
   focus,
   onCompleted,
-}: BulkDeleteTagsDialogProps) {
-  const [open, setOpen] = useState(true)
-  const invalidate = useTaxonomyInvalidation("tags")
+}: BulkDeleteProps & { tags: TagSummary[] }) {
   const [snapshot] = useState(() =>
     selectSelectedTransactions(tags, selectedIds)
   )
@@ -249,56 +222,17 @@ export function BulkDeleteTagsDialog({
     () => totalTransactionCount(snapshot),
     [snapshot]
   )
-  const selectedNames = useMemo(
-    () => snapshot.map((tag) => tag.name),
-    [snapshot]
-  )
   const impactText = tagImpactText(snapshot.length, totalAssignments)
 
-  const deleteMutation = useBulkDeleteMutation({
-    mutationFn: () => deleteTagsApi(snapshot.map((tag) => tag.id)),
-    invalidate,
-    setOpen,
-    onCompleted,
-  })
-  const handleOpenChange = usePendingGuardedClose(deleteMutation.isPending, setOpen)
-  useCloseWhenEmpty(
-    snapshot.length,
-    setOpen,
-    deleteMutation.isPending,
-    deleteMutation.error != null
-  )
-
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent finalFocus={() => finalFocusFor(focus)}>
-        <DialogHeader>
-          <DialogTitle>{tagDeleteTitle(snapshot.length)}</DialogTitle>
-          <DialogDescription>
-            {impactText || "This cannot be undone."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <SelectedNamesList names={selectedNames} />
-
-        <DeleteDialogError
-          error={deleteMutation.error}
-          fallback="Failed to delete tags."
-        />
-
-        <DeleteDialogFooter
-          isPending={deleteMutation.isPending}
-          confirmDisabled={isConfirmDisabled(
-            deleteMutation.isPending,
-            snapshot.length
-          )}
-          confirmLabel={deleteButtonLabel(
-            deleteMutation.isPending,
-            "Delete tags"
-          )}
-          onConfirm={() => deleteMutation.mutate()}
-        />
-      </DialogContent>
-    </Dialog>
+    <BulkDeleteDialog
+      kind="tags"
+      items={snapshot}
+      title={tagDeleteTitle(snapshot.length)}
+      description={impactText || "This cannot be undone."}
+      focus={focus}
+      onCompleted={onCompleted}
+      mutationFn={() => deleteTagsApi(snapshot.map((tag) => tag.id))}
+    />
   )
 }

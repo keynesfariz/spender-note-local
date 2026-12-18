@@ -224,10 +224,7 @@ function JsonPasteSection({
             onClick={onPasteFromClipboard}
             className="text-muted-foreground hover:text-foreground"
           >
-            <ClipboardPasteIcon
-              className="mr-1 size-3.5"
-              aria-hidden="true"
-            />
+            <ClipboardPasteIcon className="mr-1 size-3.5" aria-hidden="true" />
             Paste from clipboard
           </Button>
           {hasContent && (

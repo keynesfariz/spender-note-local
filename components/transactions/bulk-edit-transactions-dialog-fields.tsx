@@ -167,9 +167,7 @@ export function BulkEditMarkReviewedToggle({
         checked={state.markReviewed}
         onCheckedChange={(checked) => onChange(Boolean(checked))}
       />
-      <span>
-        Mark selected as reviewed ({formatTxCount(selectedCount)})
-      </span>
+      <span>Mark selected as reviewed ({formatTxCount(selectedCount)})</span>
     </label>
   )
 }

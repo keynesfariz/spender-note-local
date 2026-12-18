@@ -26,14 +26,12 @@ import {
 const TAG_EDITOR_COPY = {
   edit: {
     title: "Rename tag",
-    description:
-      "Renaming updates this tag across all transactions using it.",
+    description: "Renaming updates this tag across all transactions using it.",
     submit: "Save changes",
   },
   create: {
     title: "New tag",
-    description:
-      "Create a manual tag to group transactions across categories.",
+    description: "Create a manual tag to group transactions across categories.",
     submit: "Create tag",
   },
 } as const
@@ -130,4 +128,3 @@ export function TagEditor({
     </Dialog>
   )
 }
-

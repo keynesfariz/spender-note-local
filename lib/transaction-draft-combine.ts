@@ -54,7 +54,9 @@ function collectConfirmedAccountIds(
   transactions: readonly TransactionListItem[],
   accounts: readonly AccountOption[]
 ): Set<string> {
-  const statusById = new Map(accounts.map((account) => [account.id, account.status]))
+  const statusById = new Map(
+    accounts.map((account) => [account.id, account.status])
+  )
   const confirmedIds = new Set<string>()
   for (const tx of transactions) {
     if (tx.account_id && statusById.get(tx.account_id) === "confirmed") {

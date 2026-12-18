@@ -41,7 +41,10 @@ test("toTanStackUIMessages maps persisted messages and extractUIMessageText read
   assert.equal(uiMessages.length, 1)
   assert.equal(uiMessages[0]?.id, "m1")
   assert.equal(uiMessages[0]?.role, "user")
-  assert.equal(extractUIMessageText(uiMessages[0]!), "Show untagged transactions")
+  assert.equal(
+    extractUIMessageText(uiMessages[0]!),
+    "Show untagged transactions"
+  )
 })
 
 test("assistant thread query factories fetch through TanStack Query", async () => {

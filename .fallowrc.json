@@ -31,6 +31,9 @@
       { "from": "app", "allow": ["app", "components", "hooks", "stores", "lib"] }
     ]
   },
+  "duplicates": {
+    "ignore": ["lib/api/types.generated.ts"]
+  },
   "health": {
     "maxFileLines": 500,
     "ignore": ["components/ui/**"]

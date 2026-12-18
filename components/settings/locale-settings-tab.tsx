@@ -14,7 +14,20 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { updateLocaleSettingsApi } from "@/lib/api/settings"
-import { type SavedSettingsView } from "@/lib/api/types.generated"
+import type {
+  DecimalSeparator,
+  SavedSettingsView,
+  ThousandSeparator,
+} from "@/lib/api/types.generated"
+import {
+  DEFAULT_NUMBER_FORMAT,
+  resolveSeparatorSelection,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
+import {
+  buildSwapNotice,
+  NumberFormatSection,
+} from "./number-format-fields"
 import { SettingsSelectField, type SelectOption } from "./settings-select-field"
 
 const LOCALE_INVALIDATION_KEYS = [
@@ -61,7 +74,7 @@ function getCurrencyLockHint(
     return "Currency is derived from your country and locks once accounts or transactions exist."
   }
   const suffix = hasSelectedCountry
-    ? "Timezone remains editable."
+    ? "Timezone and number separators remain editable."
     : "Select a matching country or add its country file."
   return `Currency (${currency}) is locked because accounts or transactions exist. ${suffix}`
 }
@@ -92,6 +105,7 @@ function normalizeLocaleSettings(settings: SavedSettingsView | undefined) {
       catalog: [] as readonly CountryCatalogItem[],
       savedCountryCode: "",
       savedTimezone: "",
+      savedNumberFormat: DEFAULT_NUMBER_FORMAT,
       currency: null as string | null,
       currencyLocked: false,
       hasUnsupportedSavedCountry: false,
@@ -105,6 +119,12 @@ function normalizeLocaleSettings(settings: SavedSettingsView | undefined) {
     catalog: settings.countryCatalog,
     savedCountryCode,
     savedTimezone: settings.timezone ?? "",
+    savedNumberFormat: {
+      thousandSeparator:
+        settings.thousand_separator ?? DEFAULT_NUMBER_FORMAT.thousandSeparator,
+      decimalSeparator:
+        settings.decimal_separator ?? DEFAULT_NUMBER_FORMAT.decimalSeparator,
+    },
     currency: settings.currency,
     currencyLocked: settings.currencyLocked,
     hasUnsupportedSavedCountry,
@@ -146,10 +166,20 @@ function resolveLocaleSelection(
   }
 }
 
+function resolveSaveCurrency(
+  currencyLocked: boolean,
+  currency: string | null,
+  selectedCountry: CountryCatalogItem | undefined
+): string | undefined {
+  if (currencyLocked) return currency ?? undefined
+  return selectedCountry?.currency
+}
+
 function LocaleSettingsForm({
   catalog,
   savedCountryCode,
   savedTimezone,
+  savedNumberFormat,
   currency,
   currencyLocked,
   isSaving,
@@ -158,6 +188,7 @@ function LocaleSettingsForm({
   catalog: readonly CountryCatalogItem[]
   savedCountryCode: string
   savedTimezone: string
+  savedNumberFormat: NumberFormatConfig
   currency: string | null
   currencyLocked: boolean
   isSaving: boolean
@@ -165,13 +196,19 @@ function LocaleSettingsForm({
     country_code: string
     timezone: string | undefined
     currency: string | undefined
+    thousand_separator: ThousandSeparator
+    decimal_separator: DecimalSeparator
   }) => void
 }) {
   const [countryDraft, setCountryDraft] = useState<string | null>(null)
   const [timezoneDraft, setTimezoneDraft] = useState<string | null>(null)
+  const [numberFormatDraft, setNumberFormatDraft] =
+    useState<NumberFormatConfig | null>(null)
+  const [swapNotice, setSwapNotice] = useState<string | null>(null)
 
   const countryCode = (countryDraft ?? savedCountryCode).trim().toUpperCase()
   const timezone = timezoneDraft ?? savedTimezone
+  const activeNumberFormat = numberFormatDraft ?? savedNumberFormat
   const {
     selectedCountry,
     hasSelectedCountry,
@@ -197,15 +234,28 @@ function LocaleSettingsForm({
     ? buildTimezoneItems(selectedCountry.timezones, timezone)
     : []
 
+  function handleSelectSeparator(
+    field: "thousand" | "decimal",
+    value: ThousandSeparator | DecimalSeparator
+  ) {
+    const { next, swappedField } = resolveSeparatorSelection(
+      activeNumberFormat,
+      field,
+      value
+    )
+    setNumberFormatDraft(next)
+    setSwapNotice(buildSwapNotice(swappedField, next))
+  }
+
   function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!countryCode) return
     onSave({
       country_code: countryCode,
       timezone: timezone || undefined,
-      currency: currencyLocked
-        ? (currency ?? undefined)
-        : selectedCountry?.currency,
+      currency: resolveSaveCurrency(currencyLocked, currency, selectedCountry),
+      thousand_separator: activeNumberFormat.thousandSeparator,
+      decimal_separator: activeNumberFormat.decimalSeparator,
     })
   }
 
@@ -232,6 +282,12 @@ function LocaleSettingsForm({
         placeholder="Select timezone..."
         disabled={!hasSelectedCountry}
         onValueChange={(val) => setTimezoneDraft(val ?? "")}
+      />
+
+      <NumberFormatSection
+        config={activeNumberFormat}
+        swapNotice={swapNotice}
+        onSelectSeparator={handleSelectSeparator}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-4 sm:col-span-2">
@@ -262,6 +318,7 @@ export function LocaleSettingsTab({
     catalog,
     savedCountryCode,
     savedTimezone,
+    savedNumberFormat,
     currency,
     currencyLocked,
     hasUnsupportedSavedCountry,
@@ -311,6 +368,7 @@ export function LocaleSettingsTab({
           catalog={catalog}
           savedCountryCode={savedCountryCode}
           savedTimezone={savedTimezone}
+          savedNumberFormat={savedNumberFormat}
           currency={currency}
           currencyLocked={currencyLocked}
           isSaving={localeMutation.isPending}

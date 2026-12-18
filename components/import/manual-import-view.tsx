@@ -15,6 +15,8 @@ import {
   importManualTransactionsApi,
   invalidateTransactionRelatedQueries,
 } from "@/lib/api/transactions"
+import type { AppLocaleView } from "@/lib/api/types.generated"
+import { DEFAULT_NUMBER_FORMAT } from "@/lib/number-format"
 import type {
   ParsedManualImportRow,
   ParseManualImportResult,
@@ -141,13 +143,18 @@ function useBeforeUnloadWarning(enabled: boolean) {
   }, [enabled])
 }
 
-function resolveLocale(data?: {
-  timezone: string | null
-  currency: string | null
-}) {
+function resolveLocale(data?: AppLocaleView) {
   const timezone = data?.timezone ?? ""
   const currency = data?.currency ?? ""
   return { timezone, currency, isConfigured: Boolean(timezone && currency) }
+}
+
+function resolveSeparators(data?: AppLocaleView) {
+  if (!data) return DEFAULT_NUMBER_FORMAT
+  return {
+    thousandSeparator: data.thousand_separator,
+    decimalSeparator: data.decimal_separator,
+  }
 }
 
 function useManualImportContext(selectedAccountId: string) {
@@ -157,6 +164,9 @@ function useManualImportContext(selectedAccountId: string) {
   const tagsDataQuery = useQuery(tagsQuery())
 
   const { timezone, currency, isConfigured } = resolveLocale(
+    localeDataQuery.data
+  )
+  const { thousandSeparator, decimalSeparator } = resolveSeparators(
     localeDataQuery.data
   )
 
@@ -186,8 +196,9 @@ function useManualImportContext(selectedAccountId: string) {
       timezone,
       categories: categoryNames,
       tags: tagNames,
+      numberFormat: { thousandSeparator, decimalSeparator },
     }),
-    [currency, timezone, categoryNames, tagNames]
+    [currency, timezone, categoryNames, tagNames, thousandSeparator, decimalSeparator]
   )
 
   const effectiveAccountId = selectedAccountId || accounts[0]?.id || ""
@@ -261,22 +272,7 @@ function useManualImportSubmission(params: {
   }
 }
 
-function ManualImportStepContent({
-  step,
-  ctx,
-  canAdvanceStep1,
-  hasReceipt,
-  importedCount,
-  importedAccountName,
-  importedAccountType,
-  parsedResult,
-  importPending,
-  importIsError,
-  importError,
-  onResetImport,
-  onStartOver,
-  onSubmitImport,
-}: {
+function ManualImportStepContent(props: {
   step: ManualImportWizardStep
   ctx: ReturnType<typeof useManualImportContext> & {
     validationContext: ManualImportParseContext | null
@@ -294,7 +290,8 @@ function ManualImportStepContent({
   onStartOver: () => void
   onSubmitImport: (selectedValidRows: ParsedManualImportRow[]) => void
 }) {
-  if (step === 1) {
+  const { ctx } = props
+  if (props.step === 1) {
     return (
       <ImportPromptStep
         accounts={ctx.accounts}
@@ -307,47 +304,47 @@ function ManualImportStepContent({
         timezone={ctx.timezone}
         categoryNames={ctx.categoryNames}
         tagNames={ctx.tagNames}
-        canAdvanceStep1={canAdvanceStep1}
+        canAdvanceStep1={props.canAdvanceStep1}
       />
     )
   }
 
-  if (step === 2) {
+  if (props.step === 2) {
     return (
       <ImportJsonInput
         selectedAccount={ctx.selectedAccount}
         validationContext={ctx.validationContext}
-        hasReceipt={hasReceipt}
-        onResetImport={onResetImport}
+        hasReceipt={props.hasReceipt}
+        onResetImport={props.onResetImport}
       />
     )
   }
 
-  if (importedCount !== null) {
+  if (props.importedCount !== null) {
     return (
       <ImportReceiptCard
-        importedCount={importedCount}
-        accountName={importedAccountName}
-        accountType={importedAccountType}
-        onStartOver={onStartOver}
+        importedCount={props.importedCount}
+        accountName={props.importedAccountName}
+        accountType={props.importedAccountType}
+        onStartOver={props.onStartOver}
       />
     )
   }
 
-  if (!parsedResult) return null
+  if (!props.parsedResult) return null
 
   return (
     <ImportPreviewStep
-      parsedResult={parsedResult}
+      parsedResult={props.parsedResult}
       accounts={ctx.accounts}
       accountSelectItems={ctx.accountSelectItems}
       effectiveAccountId={ctx.effectiveAccountId}
       selectedAccount={ctx.selectedAccount}
       defaultCurrency={ctx.currency}
-      importPending={importPending}
-      importIsError={importIsError}
-      importError={importError}
-      onSubmitImport={onSubmitImport}
+      importPending={props.importPending}
+      importIsError={props.importIsError}
+      importError={props.importError}
+      onSubmitImport={props.onSubmitImport}
     />
   )
 }

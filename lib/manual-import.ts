@@ -1,6 +1,20 @@
 import type { ImportManualTransactionRowInput } from "@/lib/api/transactions"
 import { DEFAULT_CATEGORY } from "@/lib/categories"
-import { dateTimeInputToUtcIso, parseDecimalToMinorClient } from "@/lib/format"
+import { dateTimeInputToUtcIso } from "@/lib/format"
+import {
+  DEFAULT_NUMBER_FORMAT,
+  parseFormattedAmountToMinor,
+  stripCurrencyAffixes,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
+
+export type ManualImportParseContext = {
+  defaultCurrency: string
+  timezone: string
+  categories: string[]
+  tags: string[]
+  numberFormat?: NumberFormatConfig
+}
 
 type ManualImportPromptInput = {
   accountName: string
@@ -217,15 +231,40 @@ function resolveImportTags(
   return { matchedTags, droppedTags }
 }
 
+function parseRawAmountToMinor(
+  rawAmount: unknown,
+  rawAmountStr: string,
+  currency: string,
+  numberFormat: NumberFormatConfig
+): number | null {
+  try {
+    if (typeof rawAmount === "number") {
+      return parseFormattedAmountToMinor(
+        rawAmountStr,
+        currency,
+        DEFAULT_NUMBER_FORMAT,
+        { requirePositive: true }
+      )
+    }
+    const stripped = stripCurrencyAffixes(rawAmountStr)
+    return parseFormattedAmountToMinor(stripped, currency, numberFormat, {
+      requirePositive: true,
+    })
+  } catch {
+    return null
+  }
+}
+
 function parseImportAmount(
   rawAmount: unknown,
   currency: string,
-  currencyValid: boolean
+  currencyValid: boolean,
+  numberFormat: NumberFormatConfig
 ): { rawAmountStr: string; amountMinor: number | null } {
   const rawAmountStr =
     typeof rawAmount === "number" ? String(rawAmount) : trimmedString(rawAmount)
   const amountMinor = currencyValid
-    ? parseDecimalToMinorClient(rawAmountStr, currency)
+    ? parseRawAmountToMinor(rawAmount, rawAmountStr, currency, numberFormat)
     : null
   return { rawAmountStr, amountMinor }
 }
@@ -287,14 +326,17 @@ function resolveImportKind(rawKindInput: unknown): {
   return { kind: kindValid ? rawKind : "expense", kindValid }
 }
 
+type NormalizedImportContext = {
+  defaultCurrency: string
+  timezone: string
+  categoryByNorm: ReadonlyMap<string, string>
+  tagByNorm: ReadonlyMap<string, string>
+  numberFormat: NumberFormatConfig
+}
+
 function parseRawImportFields(
   obj: Record<string, unknown>,
-  context: {
-    defaultCurrency: string
-    timezone: string
-    categoryByNorm: ReadonlyMap<string, string>
-    tagByNorm: ReadonlyMap<string, string>
-  }
+  context: NormalizedImportContext
 ): ParsedImportFields {
   const { kind, kindValid } = resolveImportKind(obj.kind)
 
@@ -305,7 +347,8 @@ function parseRawImportFields(
   const { rawAmountStr, amountMinor } = parseImportAmount(
     obj.amount,
     currency,
-    currencyValid
+    currencyValid,
+    context.numberFormat
   )
   const ts = normalizeTimestampToUtc(
     obj.date ?? obj.occurred_at_utc ?? obj.timestamp,
@@ -366,12 +409,7 @@ function displayOrDash(value: string): string {
 function parseManualImportRow(
   item: unknown,
   idx: number,
-  context: {
-    defaultCurrency: string
-    timezone: string
-    categoryByNorm: ReadonlyMap<string, string>
-    tagByNorm: ReadonlyMap<string, string>
-  }
+  context: NormalizedImportContext
 ): ParsedManualImportRow {
   const obj =
     item && typeof item === "object" ? (item as Record<string, unknown>) : {}
@@ -402,12 +440,7 @@ function parseManualImportRow(
 
 export function parseManualImportJson(
   rawInput: string,
-  options: {
-    defaultCurrency: string
-    timezone: string
-    categories: string[]
-    tags: string[]
-  }
+  options: ManualImportParseContext
 ): ParseManualImportResult {
   const cleaned = stripJsonCodeFences(rawInput)
   if (!cleaned) {
@@ -436,11 +469,12 @@ export function parseManualImportJson(
     return { rows: [], error: "No transactions found in the JSON payload." }
   }
 
-  const context = {
+  const context: NormalizedImportContext = {
     defaultCurrency: options.defaultCurrency,
     timezone: options.timezone,
     categoryByNorm: buildNormalizedLookup(options.categories),
     tagByNorm: buildNormalizedLookup(options.tags),
+    numberFormat: options.numberFormat ?? DEFAULT_NUMBER_FORMAT,
   }
 
   return {

@@ -2,14 +2,13 @@ import { create } from "zustand"
 
 import {
   parseManualImportJson,
+  type ManualImportParseContext,
   type ParseManualImportResult,
 } from "@/lib/manual-import"
 
 export type ManualImportWizardStep = 1 | 2 | 3
 type ManualImportPreviewFilter = "all" | "attention"
-export type ManualImportParseContext = Parameters<
-  typeof parseManualImportJson
->[1]
+export type { ManualImportParseContext }
 
 type ManualImportValidation = {
   context: ManualImportParseContext

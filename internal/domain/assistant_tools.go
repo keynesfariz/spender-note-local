@@ -60,6 +60,7 @@ func ExecuteAssistantTool(gdb *gorm.DB, name string, rawArgs string) (map[string
 }
 
 func executeQueryTransactions(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
+	thousandSep, decimalSep := getNumberFormatConfig(gdb)
 	_, loc, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
@@ -84,7 +85,7 @@ func executeQueryTransactions(gdb *gorm.DB, args map[string]any, now time.Time) 
 			Currency: item.Currency, Occurred: item.OccurredAtUtc, Category: item.Category,
 		})
 		items = append(items, map[string]any{
-			"remark": item.Remark, "amount": formatMinorAmount(item.AmountMinor, item.Currency),
+			"remark": item.Remark, "amount": formatMinorAmount(item.AmountMinor, item.Currency, thousandSep, decimalSep),
 			"date": assistantLocalDate(item.OccurredAtUtc, loc), "category": item.Category,
 			"type": item.Kind,
 		})
@@ -93,7 +94,7 @@ func executeQueryTransactions(gdb *gorm.DB, args map[string]any, now time.Time) 
 		"count":            res.TotalCount,
 		"period":           assistantPeriodPayload(params.StartDate, params.EndDate),
 		"items":            items,
-		"totalsByCurrency": formatAssistantTotals(totals),
+		"totalsByCurrency": formatAssistantTotals(totals, thousandSep, decimalSep),
 	}
 	return result, AssistantToolArtifact{
 		ToolSummary: "Checked matching transactions",
@@ -315,7 +316,7 @@ func assistantLocalDate(utcIso string, loc *time.Location) string {
 	return parsed.In(loc).Format(time.DateOnly)
 }
 
-func formatMinorAmount(minor int64, currency string) string {
+func formatMinorAmount(minor int64, currency, thousandSep, decimalSep string) string {
 	currency = strings.ToUpper(strings.TrimSpace(currency))
 	exponent := money.CurrencyExponent(currency)
 	sign := ""
@@ -332,13 +333,13 @@ func formatMinorAmount(minor int64, currency string) string {
 	var grouped strings.Builder
 	for i, digit := range whole {
 		if i > 0 && (len(whole)-i)%3 == 0 {
-			grouped.WriteByte(',')
+			grouped.WriteString(thousandSep)
 		}
 		grouped.WriteRune(digit)
 	}
 	amount := grouped.String()
 	if exponent > 0 {
-		amount += fmt.Sprintf(".%0*d", exponent, abs%divisor)
+		amount += fmt.Sprintf("%s%0*d", decimalSep, exponent, abs%divisor)
 	}
 	if currency == "" {
 		return sign + amount
@@ -346,13 +347,13 @@ func formatMinorAmount(minor int64, currency string) string {
 	return currency + " " + sign + amount
 }
 
-func formatAssistantTotals(totals map[string]map[string]int64) map[string]map[string]string {
+func formatAssistantTotals(totals map[string]map[string]int64, thousandSep, decimalSep string) map[string]map[string]string {
 	formatted := make(map[string]map[string]string, len(totals))
 	for currency, values := range totals {
 		formatted[currency] = map[string]string{
-			"expense":     formatMinorAmount(values["expense"], currency),
-			"income":      formatMinorAmount(values["income"], currency),
-			"netSpending": formatMinorAmount(values["netSpending"], currency),
+			"expense":     formatMinorAmount(values["expense"], currency, thousandSep, decimalSep),
+			"income":      formatMinorAmount(values["income"], currency, thousandSep, decimalSep),
+			"netSpending": formatMinorAmount(values["netSpending"], currency, thousandSep, decimalSep),
 		}
 	}
 	return formatted
@@ -422,7 +423,7 @@ func addAssistantTotal(totals map[string]map[string]int64, currency, kind string
 }
 
 func assistantComparePeriodPayload(
-	r assistantRange, days int, totals map[string]map[string]int64,
+	r assistantRange, days int, totals map[string]map[string]int64, thousandSep, decimalSep string,
 ) map[string]any {
 	averages := make(map[string]map[string]int64, len(totals))
 	for currency, values := range totals {
@@ -435,12 +436,13 @@ func assistantComparePeriodPayload(
 		"from":         r.from,
 		"to":           r.to,
 		"days":         days,
-		"totals":       formatAssistantTotals(totals),
-		"dailyAverage": formatAssistantTotals(averages),
+		"totals":       formatAssistantTotals(totals, thousandSep, decimalSep),
+		"dailyAverage": formatAssistantTotals(averages, thousandSep, decimalSep),
 	}
 }
 
 func executeComparePeriods(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
+	thousandSep, decimalSep := getNumberFormatConfig(gdb)
 	tz, loc, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
@@ -524,9 +526,9 @@ func executeComparePeriods(gdb *gorm.DB, args map[string]any, now time.Time) (ma
 		deltas = append(deltas, map[string]any{
 			"currency":       delta.currency,
 			"category":       delta.category,
-			"periodAExpense": formatMinorAmount(delta.a, delta.currency),
-			"periodBExpense": formatMinorAmount(delta.b, delta.currency),
-			"deltaExpense":   formatMinorAmount(delta.b-delta.a, delta.currency),
+			"periodAExpense": formatMinorAmount(delta.a, delta.currency, thousandSep, decimalSep),
+			"periodBExpense": formatMinorAmount(delta.b, delta.currency, thousandSep, decimalSep),
+			"deltaExpense":   formatMinorAmount(delta.b-delta.a, delta.currency, thousandSep, decimalSep),
 		})
 	}
 	daysA, err := rangeA.days(loc, now)
@@ -538,13 +540,15 @@ func executeComparePeriods(gdb *gorm.DB, args map[string]any, now time.Time) (ma
 		return nil, AssistantToolArtifact{}, err
 	}
 	return map[string]any{
-		"periodA":        assistantComparePeriodPayload(rangeA, daysA, totalsA),
-		"periodB":        assistantComparePeriodPayload(rangeB, daysB, totalsB),
+		"periodA":        assistantComparePeriodPayload(rangeA, daysA, totalsA, thousandSep, decimalSep),
+		"periodB":        assistantComparePeriodPayload(rangeB, daysB, totalsB, thousandSep, decimalSep),
 		"categoryDeltas": deltas,
 	}, AssistantToolArtifact{ToolSummary: "Compared two periods"}, nil
 }
 
-func assistantUsageRanking(gdb *gorm.DB, countSQL, totalsSQL string, args []any) ([]map[string]any, error) {
+func assistantUsageRanking(
+	gdb *gorm.DB, countSQL, totalsSQL string, args []any, thousandSep, decimalSep string,
+) ([]map[string]any, error) {
 	var counts []struct {
 		ID    string `gorm:"column:id"`
 		Name  string `gorm:"column:name"`
@@ -572,7 +576,7 @@ func assistantUsageRanking(gdb *gorm.DB, countSQL, totalsSQL string, args []any)
 		if totalsByID[row.ID] == nil {
 			totalsByID[row.ID] = map[string]string{}
 		}
-		totalsByID[row.ID][row.Currency] = formatMinorAmount(row.Total, row.Currency)
+		totalsByID[row.ID][row.Currency] = formatMinorAmount(row.Total, row.Currency, thousandSep, decimalSep)
 	}
 	ranking := make([]map[string]any, 0, len(counts))
 	for _, row := range counts {
@@ -588,6 +592,7 @@ func assistantUsageRanking(gdb *gorm.DB, countSQL, totalsSQL string, args []any)
 }
 
 func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
+	thousandSep, decimalSep := getNumberFormatConfig(gdb)
 	tz, loc, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
@@ -605,7 +610,7 @@ func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time
 		SELECT c.id, t.currency, SUM(t.amount_minor) AS total_minor
 		FROM categories c JOIN transactions t ON t.category_id=c.id
 		WHERE t.kind='expense'`+rangeSQL+`
-		GROUP BY c.id, t.currency`, rangeArgs)
+		GROUP BY c.id, t.currency`, rangeArgs, thousandSep, decimalSep)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
@@ -621,7 +626,7 @@ func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time
 		JOIN (SELECT tt.tag_id AS tag_id, t.currency AS currency, t.amount_minor AS amount_minor FROM transactions t
 			JOIN transaction_tags tt ON tt.transaction_id=t.id
 			WHERE t.kind='expense'`+rangeSQL+`) x ON x.tag_id=tg.id
-		GROUP BY tg.id, x.currency`, rangeArgs)
+		GROUP BY tg.id, x.currency`, rangeArgs, thousandSep, decimalSep)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
 	}
@@ -659,6 +664,7 @@ func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time
 }
 
 func executeSpendingDrivers(gdb *gorm.DB, args map[string]any, now time.Time) (map[string]any, AssistantToolArtifact, error) {
+	thousandSep, decimalSep := getNumberFormatConfig(gdb)
 	tz, loc, err := assistantTimezone(gdb)
 	if err != nil {
 		return nil, AssistantToolArtifact{}, err
@@ -699,7 +705,7 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any, now time.Time) (m
 	for _, row := range descriptions {
 		topDescriptions = append(topDescriptions, map[string]any{
 			"remark": row.Remark, "currency": row.Currency,
-			"total": formatMinorAmount(row.Total, row.Currency), "count": row.Count,
+			"total": formatMinorAmount(row.Total, row.Currency, thousandSep, decimalSep), "count": row.Count,
 		})
 	}
 
@@ -724,8 +730,8 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any, now time.Time) (m
 	for _, row := range recurringRows {
 		recurringCharges = append(recurringCharges, map[string]any{
 			"remark": row.Remark, "currency": row.Currency,
-			"total": formatMinorAmount(row.Total, row.Currency), "transactionCount": row.Count,
-			"average": formatMinorAmount(row.Average, row.Currency),
+			"total": formatMinorAmount(row.Total, row.Currency, thousandSep, decimalSep), "transactionCount": row.Count,
+			"average": formatMinorAmount(row.Average, row.Currency, thousandSep, decimalSep),
 		})
 	}
 
@@ -757,7 +763,7 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any, now time.Time) (m
 		}
 		categoryConcentration = append(categoryConcentration, map[string]any{
 			"category": row.Category, "currency": row.Currency,
-			"total": formatMinorAmount(row.Total, row.Currency), "count": row.Count,
+			"total": formatMinorAmount(row.Total, row.Currency, thousandSep, decimalSep), "count": row.Count,
 			"sharePercent": share,
 		})
 	}
@@ -782,7 +788,7 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any, now time.Time) (m
 	for _, row := range accountRows {
 		accountCashflow = append(accountCashflow, map[string]any{
 			"account": row.AccountName, "currency": row.Currency,
-			"netCashflow": formatMinorAmount(row.NetMinor, row.Currency),
+			"netCashflow": formatMinorAmount(row.NetMinor, row.Currency, thousandSep, decimalSep),
 		})
 	}
 

@@ -664,21 +664,94 @@ func TestExecuteQueryTransactionsMatchesTagCaseInsensitively(t *testing.T) {
 
 func TestFormatMinorAmountUsesCurrencyDecimals(t *testing.T) {
 	cases := []struct {
-		minor    int64
-		currency string
-		want     string
+		minor       int64
+		currency    string
+		thousandSep string
+		decimalSep  string
+		want        string
 	}{
-		{150000, "IDR", "IDR 150,000"},
-		{-2000, "IDR", "IDR -2,000"},
-		{0, "IDR", "IDR 0"},
-		{4250, "USD", "USD 42.50"},
-		{-123456705, "USD", "USD -1,234,567.05"},
-		{5, "USD", "USD 0.05"},
-		{1500, "JPY", "JPY 1,500"},
+		{150000, "IDR", ",", ".", "IDR 150,000"},
+		{-2000, "IDR", ",", ".", "IDR -2,000"},
+		{0, "IDR", ",", ".", "IDR 0"},
+		{4250, "USD", ",", ".", "USD 42.50"},
+		{-123456705, "USD", ",", ".", "USD -1,234,567.05"},
+		{5, "USD", ",", ".", "USD 0.05"},
+		{1500, "JPY", ",", ".", "JPY 1,500"},
+		{10000, "IDR", " ", ".", "IDR 10 000"},
+		{-10000, "IDR", " ", ".", "IDR -10 000"},
+		{1000050, "USD", ".", ",", "USD 10.000,50"},
+		{-1000050, "USD", ".", ",", "USD -10.000,50"},
+		{10000, "IDR", "", ".", "IDR 10000"},
+		{-10000, "IDR", "", ".", "IDR -10000"},
+		{1000050, "USD", "", ".", "USD 10000.50"},
 	}
 	for _, tc := range cases {
-		if got := formatMinorAmount(tc.minor, tc.currency); got != tc.want {
-			t.Errorf("formatMinorAmount(%d, %s) = %q, want %q", tc.minor, tc.currency, got, tc.want)
+		if got := formatMinorAmount(tc.minor, tc.currency, tc.thousandSep, tc.decimalSep); got != tc.want {
+			t.Errorf("formatMinorAmount(%d, %s, %q, %q) = %q, want %q", tc.minor, tc.currency, tc.thousandSep, tc.decimalSep, got, tc.want)
 		}
+	}
+}
+
+func TestExecuteAssistantToolsUseSavedNumberFormat(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	if err := gdb.Model(&db.AppSetting{}).Where("id = 1").Updates(map[string]any{
+		"thousand_separator": ".",
+		"decimal_separator":  ",",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	cafe, err := CreateCategory(gdb, CreateCategoryInput{Name: "Dining"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []CreateManualTransactionInput{
+		{AmountMinor: 10000, OccurredAtUtc: "2026-11-10T08:00:00Z", Remark: "Coffee", Category: &cafe.Name},
+		{AmountMinor: 25000, OccurredAtUtc: "2026-12-10T08:00:00Z", Remark: "Coffee", Category: &cafe.Name},
+	} {
+		if _, err := CreateManualTransaction(gdb, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	queryRes, _, err := ExecuteAssistantTool(gdb, "query_transactions", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queryTotals := queryRes["totalsByCurrency"].(map[string]map[string]string)["IDR"]
+	if queryTotals["expense"] != "IDR 35.000" {
+		t.Fatalf("expected dot-grouped query total, got %+v", queryTotals)
+	}
+
+	compareRes, _, err := ExecuteAssistantTool(gdb, "compare_periods",
+		`{"fromA":"2026-11-01","toA":"2026-11-30","fromB":"2026-12-01","toB":"2026-12-31"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	periodATotals := compareRes["periodA"].(map[string]any)["totals"].(map[string]map[string]string)["IDR"]
+	if periodATotals["expense"] != "IDR 10.000" {
+		t.Fatalf("expected dot-grouped compare total, got %+v", periodATotals)
+	}
+
+	usageRes, _, err := ExecuteAssistantTool(gdb, "category_and_tag_usage", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundDining := false
+	for _, cat := range usageRes["categories"].([]map[string]any) {
+		if cat["name"] == "Dining" {
+			foundDining = cat["expenseTotalsByCurrency"].(map[string]string)["IDR"] == "IDR 35.000"
+		}
+	}
+	if !foundDining {
+		t.Fatalf("expected dot-grouped category usage total, got %+v", usageRes["categories"])
+	}
+
+	driversRes, _, err := ExecuteAssistantTool(gdb, "spending_drivers", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recurring := driversRes["recurringCharges"].([]map[string]any)
+	if len(recurring) != 1 || recurring[0]["total"] != "IDR 35.000" || recurring[0]["average"] != "IDR 17.500" {
+		t.Fatalf("expected dot-grouped spending drivers totals, got %+v", recurring)
 	}
 }

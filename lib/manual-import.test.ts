@@ -122,3 +122,113 @@ test("parseManualImportJson returns a top-level error on invalid JSON syntax", (
   assert.equal(result.rows.length, 0)
   assert.ok(result.error?.includes("Invalid JSON syntax"))
 })
+
+test("parseManualImportJson parses string amounts with Space+Dot separators and plain JSON numbers", () => {
+  const payload = JSON.stringify([
+    { date: "2026-11-15", amount: "10 000", kind: "expense", remark: "Lunch" },
+    { date: "2026-11-15", amount: 10000, kind: "expense", remark: "Dinner" },
+  ])
+
+  const result = parseManualImportJson(payload, {
+    defaultCurrency: "IDR",
+    timezone: "Asia/Jakarta",
+    categories: ["Other"],
+    tags: [],
+    numberFormat: { thousandSeparator: " ", decimalSeparator: "." },
+  })
+
+  assert.equal(result.error, undefined)
+  assert.equal(result.rows.length, 2)
+  assert.equal(result.rows[0].valid, true)
+  assert.equal(result.rows[0].amountMinor, 10000)
+  assert.equal(result.rows[1].valid, true)
+  assert.equal(result.rows[1].amountMinor, 10000)
+})
+
+test("parseManualImportJson parses Dot+Comma string amounts while keeping JSON numbers dot-decimal", () => {
+  const payload = JSON.stringify([
+    {
+      date: "2026-11-15",
+      amount: "12,50",
+      currency: "USD",
+      kind: "expense",
+      remark: "Coffee",
+    },
+    {
+      date: "2026-11-15",
+      amount: "$1.234,50",
+      currency: "USD",
+      kind: "expense",
+      remark: "Flight",
+    },
+    {
+      date: "2026-11-15",
+      amount: 12.5,
+      currency: "USD",
+      kind: "expense",
+      remark: "Book",
+    },
+  ])
+
+  const result = parseManualImportJson(payload, {
+    defaultCurrency: "USD",
+    timezone: "UTC",
+    categories: ["Other"],
+    tags: [],
+    numberFormat: { thousandSeparator: ".", decimalSeparator: "," },
+  })
+
+  assert.equal(result.error, undefined)
+  assert.equal(result.rows.length, 3)
+  assert.equal(result.rows[0].valid, true)
+  assert.equal(result.rows[0].amountMinor, 1250)
+  assert.equal(result.rows[1].valid, true)
+  assert.equal(result.rows[1].amountMinor, 123450)
+  assert.equal(result.rows[2].valid, true)
+  assert.equal(result.rows[2].amountMinor, 1250)
+})
+
+test("parseManualImportJson records per-row validation errors for invalid amount strings without throwing", () => {
+  const payload = JSON.stringify([
+    {
+      date: "2026-11-15",
+      amount: "abc",
+      currency: "USD",
+      kind: "expense",
+      remark: "Garbage",
+    },
+    {
+      date: "2026-11-15",
+      amount: "12.345",
+      currency: "USD",
+      kind: "expense",
+      remark: "Too many decimals",
+    },
+    {
+      date: "2026-11-15",
+      amount: "12.50",
+      currency: "USD",
+      kind: "expense",
+      remark: "Valid row",
+    },
+  ])
+
+  const result = parseManualImportJson(payload, {
+    defaultCurrency: "USD",
+    timezone: "UTC",
+    categories: ["Other"],
+    tags: [],
+    numberFormat: { thousandSeparator: ",", decimalSeparator: "." },
+  })
+
+  assert.equal(result.error, undefined)
+  assert.equal(result.rows.length, 3)
+  assert.equal(result.rows[0].valid, false)
+  assert.equal(result.rows[0].amountMinor, 0)
+  assert.match(result.rows[0].error ?? "", /Amount must be greater than zero/)
+  assert.equal(result.rows[1].valid, false)
+  assert.equal(result.rows[1].amountMinor, 0)
+  assert.match(result.rows[1].error ?? "", /Amount must be greater than zero/)
+  assert.equal(result.rows[2].valid, true)
+  assert.equal(result.rows[2].amountMinor, 1250)
+})

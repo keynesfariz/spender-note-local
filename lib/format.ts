@@ -10,20 +10,16 @@ import {
   parseISO,
 } from "date-fns"
 
-import currencyExponents from "../internal/money/currency-exponents.json"
 import type { TransactionListItem } from "./api/types.generated"
-
-const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = currencyExponents
+import {
+  DEFAULT_NUMBER_FORMAT,
+  applySeparatorsToParts,
+  getCurrencyExponent,
+  type NumberFormatConfig,
+} from "./number-format"
 
 const currencyFormatterCache = new Map<string, Intl.NumberFormat>()
 const dateTimeFormatterCache = new Map<string, Intl.DateTimeFormat>()
-
-function getCurrencyExponent(code: string): number {
-  if (Object.hasOwn(CURRENCY_EXPONENTS, code)) {
-    return CURRENCY_EXPONENTS[code]
-  }
-  return currencyExponents.DEFAULT
-}
 
 function getCurrencyFormatter(
   currency: string,
@@ -61,14 +57,15 @@ function getDateTimeFormatter(
 
 export function formatMinorCurrency(
   amountMinor: number,
-  currency: string
+  currency: string,
+  config: NumberFormatConfig = DEFAULT_NUMBER_FORMAT
 ): string {
   const code = currency.trim().toUpperCase()
   const exponent = getCurrencyExponent(code)
   const formatter = getCurrencyFormatter(code, exponent)
   const value = amountMinor / 10 ** exponent
   if (formatter) {
-    return formatter.format(value)
+    return applySeparatorsToParts(formatter.formatToParts(value), config)
   }
   return `${code} ${value.toFixed(exponent)}`
 }
@@ -81,20 +78,25 @@ const compactNumberFormatter = new Intl.NumberFormat("en-US", {
 
 export function formatMinorCompact(
   amountMinor: number,
-  currency: string
+  currency: string,
+  config: NumberFormatConfig = DEFAULT_NUMBER_FORMAT
 ): string {
   if (amountMinor === 0) return "0"
   const code = currency.trim().toUpperCase()
   const exponent = getCurrencyExponent(code)
   const major = amountMinor / 10 ** exponent
-  return compactNumberFormatter.format(major)
+  return applySeparatorsToParts(
+    compactNumberFormatter.formatToParts(major),
+    config
+  )
 }
 
 export function formatSignedMinor(
   amountMinor: number,
-  currency: string
+  currency: string,
+  config: NumberFormatConfig = DEFAULT_NUMBER_FORMAT
 ): string {
-  const formatted = formatMinorCurrency(amountMinor, currency)
+  const formatted = formatMinorCurrency(amountMinor, currency, config)
   return amountMinor > 0 ? `+${formatted}` : formatted
 }
 
@@ -106,28 +108,31 @@ export function transactionKindLabel(
   return "Expense"
 }
 
-export function formatTransactionAmount({
-  kind,
-  amount_minor,
-  currency,
-  destination_amount_minor,
-  destination_currency,
-}: Pick<
-  TransactionListItem,
-  | "kind"
-  | "amount_minor"
-  | "currency"
-  | "destination_amount_minor"
-  | "destination_currency"
->): string {
-  const amount = formatMinorCurrency(amount_minor, currency)
+export function formatTransactionAmount(
+  {
+    kind,
+    amount_minor,
+    currency,
+    destination_amount_minor,
+    destination_currency,
+  }: Pick<
+    TransactionListItem,
+    | "kind"
+    | "amount_minor"
+    | "currency"
+    | "destination_amount_minor"
+    | "destination_currency"
+  >,
+  config: NumberFormatConfig = DEFAULT_NUMBER_FORMAT
+): string {
+  const amount = formatMinorCurrency(amount_minor, currency, config)
   if (
     kind === "transfer" &&
     destination_amount_minor != null &&
     destination_currency &&
     currency !== destination_currency
   ) {
-    return `${amount} → ${formatMinorCurrency(destination_amount_minor, destination_currency)}`
+    return `${amount} → ${formatMinorCurrency(destination_amount_minor, destination_currency, config)}`
   }
   return amount
 }

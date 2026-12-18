@@ -14,7 +14,7 @@ import type { TransactionListItem } from "./api/types.generated"
 import {
   DEFAULT_NUMBER_FORMAT,
   applySeparatorsToParts,
-  getCurrencyExponent,
+  getCurrencyExponentNormalized,
   type NumberFormatConfig,
 } from "./number-format"
 
@@ -55,19 +55,28 @@ function getDateTimeFormatter(
   return formatter
 }
 
+function isDefaultSeparators(config: NumberFormatConfig): boolean {
+  return config.thousandSeparator === "," && config.decimalSeparator === "."
+}
+
 export function formatMinorCurrency(
   amountMinor: number,
   currency: string,
   config: NumberFormatConfig = DEFAULT_NUMBER_FORMAT
 ): string {
   const code = currency.trim().toUpperCase()
-  const exponent = getCurrencyExponent(code)
+  const exponent = getCurrencyExponentNormalized(code)
   const formatter = getCurrencyFormatter(code, exponent)
-  const value = amountMinor / 10 ** exponent
   if (formatter) {
+    // Intl accepts exact decimal strings. Floating-point division can lose
+    // the last minor unit on large balances.
+    const value = Number.isSafeInteger(amountMinor)
+      ? (`${amountMinor}e-${exponent}` as Intl.StringNumericLiteral)
+      : amountMinor / 10 ** exponent
+    if (isDefaultSeparators(config)) return formatter.format(value)
     return applySeparatorsToParts(formatter.formatToParts(value), config)
   }
-  return `${code} ${value.toFixed(exponent)}`
+  return `${code} ${(amountMinor / 10 ** exponent).toFixed(exponent)}`
 }
 
 const compactNumberFormatter = new Intl.NumberFormat("en-US", {
@@ -83,8 +92,9 @@ export function formatMinorCompact(
 ): string {
   if (amountMinor === 0) return "0"
   const code = currency.trim().toUpperCase()
-  const exponent = getCurrencyExponent(code)
+  const exponent = getCurrencyExponentNormalized(code)
   const major = amountMinor / 10 ** exponent
+  if (isDefaultSeparators(config)) return compactNumberFormatter.format(major)
   return applySeparatorsToParts(
     compactNumberFormatter.formatToParts(major),
     config
@@ -255,7 +265,11 @@ export function utcToDateInputValue(
   const parsed = parseISO(utcIso)
   if (!isValid(parsed)) return ""
   try {
-    const { year = "2026", month = "01", day = "01" } = formatPartsMap(
+    const {
+      year = "2026",
+      month = "01",
+      day = "01",
+    } = formatPartsMap(
       getDateTimeFormatter("en-CA", timeZone || "UTC", {
         year: "numeric",
         month: "2-digit",
@@ -302,7 +316,11 @@ export function utcToTimeInputValue(
   const parsed = parseISO(utcIso)
   if (!isValid(parsed)) return ""
   try {
-    const { hour = "00", minute = "00", second = "00" } = formatPartsMap(
+    const {
+      hour = "00",
+      minute = "00",
+      second = "00",
+    } = formatPartsMap(
       getDateTimeFormatter("en-US", timeZone || "UTC", {
         hour: "2-digit",
         minute: "2-digit",

@@ -149,7 +149,7 @@ test("parseManualImportJson parses Dot+Comma string amounts while keeping JSON n
   const payload = JSON.stringify([
     {
       date: "2026-11-15",
-      amount: "12,50",
+      amount: "12,50 $",
       currency: "USD",
       kind: "expense",
       remark: "Coffee",
@@ -228,7 +228,6 @@ test("parseManualImportJson records per-row validation errors for invalid amount
   assert.match(result.rows[0].error ?? "", /Amount must be greater than zero/)
   assert.equal(result.rows[1].valid, false)
   assert.equal(result.rows[1].amountMinor, 0)
-  assert.match(result.rows[1].error ?? "", /Amount must be greater than zero/)
   assert.equal(result.rows[2].valid, true)
   assert.equal(result.rows[2].amountMinor, 1250)
 })

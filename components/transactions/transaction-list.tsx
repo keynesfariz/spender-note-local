@@ -15,6 +15,7 @@ import {
   type AccountOption,
   type TransactionListItem,
 } from "@/lib/api/types.generated"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { buildCategoryIconMap } from "@/lib/categories"
 import { resolveRangeSelectionIds } from "@/lib/transaction-list"
 
@@ -89,6 +90,7 @@ function TransactionListBody({
   onSelectTransaction: (id: string) => void
   onMarkReviewed: (ids: string[]) => void
 }) {
+  const numberFormat = useNumberFormat()
   if (isLoading) {
     return (
       <div className="space-y-3 py-2">
@@ -134,6 +136,7 @@ function TransactionListBody({
           isSelected={selectedSet.has(tx.id)}
           separated={idx > 0}
           actionsDisabled={actionsDisabled}
+          numberFormat={numberFormat}
           onToggleRow={onToggleRow}
           onSelectTransaction={onSelectTransaction}
           onMarkReviewed={onMarkReviewed}

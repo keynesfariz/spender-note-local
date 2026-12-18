@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,12 +24,17 @@ const (
 	defaultDecimalSeparator  = "."
 )
 
+var (
+	thousandSeparators = []string{",", ".", " ", "'", ""}
+	decimalSeparators  = []string{".", ","}
+)
+
 func isValidThousandSeparator(sep string) bool {
-	return sep == "," || sep == "." || sep == " " || sep == "'" || sep == ""
+	return slices.Contains(thousandSeparators, sep)
 }
 
 func isValidDecimalSeparator(sep string) bool {
-	return sep == "." || sep == ","
+	return slices.Contains(decimalSeparators, sep)
 }
 
 func normalizeStoredSeparators(thousand, decimal string) (string, string) {
@@ -45,11 +51,11 @@ func normalizeStoredSeparators(thousand, decimal string) (string, string) {
 }
 
 func getNumberFormatConfig(gdb *gorm.DB) (string, string) {
-	var row db.AppSetting
-	if err := gdb.Select("thousand_separator, decimal_separator").First(&row, 1).Error; err != nil {
+	view, err := GetAppLocale(gdb)
+	if err != nil {
 		return defaultThousandSeparator, defaultDecimalSeparator
 	}
-	return normalizeStoredSeparators(row.ThousandSeparator, row.DecimalSeparator)
+	return view.ThousandSeparator, view.DecimalSeparator
 }
 
 type AppLocaleView struct {

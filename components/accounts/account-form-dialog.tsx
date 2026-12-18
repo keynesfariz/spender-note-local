@@ -18,6 +18,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useNumberFormat } from "@/hooks/use-number-format"
+import { useSyncedNumberFormat } from "@/hooks/use-synced-number-format"
 import {
   buildAccountFormState,
   parseAccountFormPayload,
@@ -33,10 +34,7 @@ import {
 } from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
-import {
-  minorToFormattedInput,
-  type NumberFormatConfig,
-} from "@/lib/number-format"
+import type { NumberFormatConfig } from "@/lib/number-format"
 
 function useAccountSaveMutation({
   onSaved,
@@ -174,19 +172,6 @@ function AccountFormErrorAlert({
   )
 }
 
-function formatAccountInitialBalance(
-  account: AccountSummary | null | undefined,
-  currency: string,
-  numberFormat: NumberFormatConfig
-): string | null {
-  if (!account || account.initial_balance_minor === null) return null
-  return minorToFormattedInput(
-    account.initial_balance_minor,
-    account.currency || currency,
-    numberFormat
-  )
-}
-
 function useAccountFormState({
   account,
   currency,
@@ -202,24 +187,32 @@ function useAccountFormState({
     buildAccountFormState(account, currency, timezone, numberFormat)
   )
   const [balanceDirty, setBalanceDirty] = useState(false)
-  const [syncedFormat, setSyncedFormat] = useState(numberFormat)
 
-  if (syncedFormat !== numberFormat) {
-    setSyncedFormat(numberFormat)
-    const refreshed = balanceDirty
-      ? null
-      : formatAccountInitialBalance(account, currency, numberFormat)
-    if (refreshed !== null) {
-      setForm((prev) => ({ ...prev, initialBalance: refreshed }))
-    }
+  useSyncedNumberFormat(numberFormat, balanceDirty, (format) => {
+    if (!account || account.initial_balance_minor === null) return
+    const refreshed = buildAccountFormState(
+      account,
+      currency,
+      timezone,
+      format
+    ).initialBalance
+    setForm((prev) => ({ ...prev, initialBalance: refreshed }))
+  })
+
+  function patchForm(
+    patch:
+      | Partial<AccountFormState>
+      | ((prev: AccountFormState) => Partial<AccountFormState>)
+  ) {
+    const resolved = typeof patch === "function" ? patch(form) : patch
+    if ("initialBalance" in resolved) setBalanceDirty(true)
+    setForm((prev) => ({
+      ...prev,
+      ...(typeof patch === "function" ? patch(prev) : patch),
+    }))
   }
 
-  function patchForm(patch: Partial<AccountFormState>) {
-    if ("initialBalance" in patch) setBalanceDirty(true)
-    setForm((prev) => ({ ...prev, ...patch }))
-  }
-
-  return { form, setForm, patchForm }
+  return { form, patchForm }
 }
 
 export function AccountFormDialog({
@@ -249,7 +242,7 @@ export function AccountFormDialog({
     statementDayId: `${formId}-statement-day`,
   }
 
-  const { form, setForm, patchForm } = useAccountFormState({
+  const { form, patchForm } = useAccountFormState({
     account,
     currency,
     timezone,
@@ -335,8 +328,7 @@ export function AccountFormDialog({
         form={form}
         onPatchForm={patchForm}
         onAddIdentifier={() =>
-          setForm((prev) => ({
-            ...prev,
+          patchForm((prev) => ({
             identifiers: [
               ...prev.identifiers,
               { key: crypto.randomUUID(), value: "" },
@@ -344,16 +336,14 @@ export function AccountFormDialog({
           }))
         }
         onUpdateIdentifier={(key, value) =>
-          setForm((prev) => ({
-            ...prev,
+          patchForm((prev) => ({
             identifiers: prev.identifiers.map((row) =>
               row.key === key ? { ...row, value } : row
             ),
           }))
         }
         onRemoveIdentifier={(key) =>
-          setForm((prev) => ({
-            ...prev,
+          patchForm((prev) => ({
             identifiers: prev.identifiers.filter((r) => r.key !== key),
           }))
         }

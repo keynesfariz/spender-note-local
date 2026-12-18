@@ -307,11 +307,11 @@ test("parseAccountFormPayload validates credit card statement day range and inte
         formError: null,
       },
       {
-      currency: "USD",
-      timezone: "UTC",
-      fieldIds: FIELD_IDS,
-      numberFormat: DEFAULT_NUMBER_FORMAT,
-    }
+        currency: "USD",
+        timezone: "UTC",
+        fieldIds: FIELD_IDS,
+        numberFormat: DEFAULT_NUMBER_FORMAT,
+      }
     )
     assert.deepEqual(res, {
       ok: false,

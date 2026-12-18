@@ -13,10 +13,27 @@ export const DEFAULT_NUMBER_FORMAT: NumberFormatConfig = {
   decimalSeparator: ".",
 }
 
-export function getCurrencyExponent(code: string): number {
-  const upper = code.trim().toUpperCase()
-  if (Object.hasOwn(CURRENCY_EXPONENTS, upper)) {
-    return CURRENCY_EXPONENTS[upper]
+export function toNumberFormatConfig(
+  view?: {
+    thousand_separator?: ThousandSeparator | null
+    decimal_separator?: DecimalSeparator | null
+  } | null
+): NumberFormatConfig {
+  return {
+    thousandSeparator:
+      view?.thousand_separator ?? DEFAULT_NUMBER_FORMAT.thousandSeparator,
+    decimalSeparator:
+      view?.decimal_separator ?? DEFAULT_NUMBER_FORMAT.decimalSeparator,
+  }
+}
+
+function getCurrencyExponent(code: string): number {
+  return getCurrencyExponentNormalized(code.trim().toUpperCase())
+}
+
+export function getCurrencyExponentNormalized(normalizedCode: string): number {
+  if (Object.hasOwn(CURRENCY_EXPONENTS, normalizedCode)) {
+    return CURRENCY_EXPONENTS[normalizedCode]
   }
   return currencyExponents.DEFAULT
 }
@@ -33,14 +50,8 @@ export function applySeparatorsToParts(
   return parts.map(mapPart).join("")
 }
 
-function swapOppositeDecimal(current: DecimalSeparator): DecimalSeparator {
-  return current === "." ? "," : "."
-}
-
-function swapOppositeThousand(
-  current: ThousandSeparator
-): ThousandSeparator {
-  return current === "," ? "." : ","
+function swapSeparator<Value extends string>(current: Value): Value {
+  return (current === "." ? "," : ".") as Value
 }
 
 export function resolveSeparatorSelection(
@@ -57,7 +68,7 @@ export function resolveSeparatorSelection(
       return {
         next: {
           thousandSeparator,
-          decimalSeparator: swapOppositeDecimal(current.decimalSeparator),
+          decimalSeparator: swapSeparator(current.decimalSeparator),
         },
         swappedField: "decimal",
       }
@@ -68,7 +79,7 @@ export function resolveSeparatorSelection(
   if (decimalSeparator === current.thousandSeparator) {
     return {
       next: {
-        thousandSeparator: swapOppositeThousand(current.thousandSeparator),
+        thousandSeparator: swapSeparator(current.thousandSeparator),
         decimalSeparator,
       },
       swappedField: "thousand",
@@ -77,7 +88,10 @@ export function resolveSeparatorSelection(
   return { next: { ...current, decimalSeparator }, swappedField: null }
 }
 
-function groupWholeDigits(whole: string, thousandSep: ThousandSeparator): string {
+function groupWholeDigits(
+  whole: string,
+  thousandSep: ThousandSeparator
+): string {
   if (!thousandSep) return whole
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, thousandSep)
 }
@@ -102,8 +116,12 @@ export function minorToFormattedInput(
 ): string {
   const exponent = getCurrencyExponent(currency)
   const negative = amountMinor < 0
-  const absFixed = (Math.abs(amountMinor) / 10 ** exponent).toFixed(exponent)
-  const [whole, frac = ""] = absFixed.split(".")
+  const digits = Math.abs(amountMinor)
+    .toString()
+    .padStart(exponent + 1, "0")
+  const split = digits.length - exponent
+  const whole = digits.slice(0, split)
+  const frac = digits.slice(split)
   return formatGroupedDecimal(negative, whole, frac, exponent > 0, config)
 }
 
@@ -119,7 +137,11 @@ function isDigitChar(ch: string): boolean {
   return ch >= "0" && ch <= "9"
 }
 
-function pushDigit(state: SanitizeState, ch: string, exponent: number): boolean {
+function pushDigit(
+  state: SanitizeState,
+  ch: string,
+  exponent: number
+): boolean {
   if (state.hasDecimal) {
     if (state.frac.length >= exponent) return false
     state.frac += ch
@@ -129,10 +151,7 @@ function pushDigit(state: SanitizeState, ch: string, exponent: number): boolean 
   return true
 }
 
-function acceptDecimal(
-  state: SanitizeState,
-  exponent: number
-): boolean {
+function acceptDecimal(state: SanitizeState, exponent: number): boolean {
   if (exponent <= 0 || state.hasDecimal) return false
   state.hasDecimal = true
   return true
@@ -148,7 +167,11 @@ function acceptSign(state: SanitizeState, allowNegative: boolean): boolean {
 function processRawChar(
   state: SanitizeState,
   ch: string,
-  opts: { decimalSep: DecimalSeparator; exponent: number; allowNegative: boolean }
+  opts: {
+    decimalSep: DecimalSeparator
+    exponent: number
+    allowNegative: boolean
+  }
 ): boolean {
   if (isDigitChar(ch)) return pushDigit(state, ch, opts.exponent)
   if (ch === opts.decimalSep) return acceptDecimal(state, opts.exponent)
@@ -227,13 +250,13 @@ export function applySeparatorAwareDelete(
   value: string,
   caret: number,
   direction: "backward" | "forward",
-  thousandSeparator: ThousandSeparator,
   options: {
     currency: string
     config: NumberFormatConfig
     allowNegative?: boolean
   }
 ): { value: string; caret: number } | null {
+  const thousandSeparator = options.config.thousandSeparator
   if (!thousandSeparator) return null
   if (direction === "backward") {
     if (caret < 2 || value[caret - 1] !== thousandSeparator) return null
@@ -247,13 +270,14 @@ export function applySeparatorAwareDelete(
   return formatLiveAmountEdit(nextRaw, caret, options)
 }
 
+function normalizeAmountChars(raw: string): string {
+  return raw.replace(/[\u00A0\u202F]/g, " ").replace(/[\u2018\u2019]/g, "'")
+}
+
 export function stripCurrencyAffixes(raw: string): string {
-  return raw
-    .trim()
-    .replace(/[\u00A0\u202F]/g, " ")
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/^(?:[A-Za-z]{1,4}|\$|€|£|¥|₩|₫|₱|₹|฿)\s*/u, "")
-    .replace(/\s*(?:[A-Za-z]{2,4})$/u, "")
+  return normalizeAmountChars(raw.trim())
+    .replace(/^(?:[A-Za-z]{1,4}|\p{Sc})\s*/u, "")
+    .replace(/\s*(?:[A-Za-z]{2,4}|\p{Sc})$/u, "")
     .trim()
 }
 
@@ -261,10 +285,7 @@ function extractSignAndStripAffixes(raw: string): {
   negative: boolean
   unsigned: string
 } {
-  const trimmed = raw
-    .trim()
-    .replace(/[\u00A0\u202F]/g, " ")
-    .replace(/[\u2018\u2019]/g, "'")
+  const trimmed = normalizeAmountChars(raw.trim())
   const leadingNeg = trimmed.startsWith("-")
   const afterLead = leadingNeg ? trimmed.slice(1) : trimmed
   const stripped = stripCurrencyAffixes(afterLead)
@@ -275,10 +296,17 @@ function extractSignAndStripAffixes(raw: string): {
   }
 }
 
-function normalizeSmartUnsigned(unsigned: string, exponent: number): string | null {
+function normalizeSmartUnsigned(
+  unsigned: string,
+  exponent: number,
+  config: NumberFormatConfig
+): string | null {
   const noSpaceOrQuote = unsigned.replace(/[ ']/g, "")
-  if (exponent > 0 && /^\d+(?:\.\d+)?$/.test(noSpaceOrQuote)) {
-    return noSpaceOrQuote
+  // A single separator can be either grouping or a fractional boundary.
+  // Honor the configured decimal first so excess precision is rejected.
+  const decimal = /^(\d+)([.,])(\d+)$/.exec(noSpaceOrQuote)
+  if (exponent > 0 && decimal?.[2] === config.decimalSeparator) {
+    return decimal[1] + "." + decimal[3]
   }
   const dotGrouped = /^(\d{1,3}(?:\.\d{3})+)(?:,(\d+))?$/.exec(noSpaceOrQuote)
   if (dotGrouped) {
@@ -311,7 +339,7 @@ export function parseSmartPastedAmount(
 ): string | null {
   const exponent = getCurrencyExponent(currency)
   const { negative, unsigned } = extractSignAndStripAffixes(pasted)
-  const canonical = normalizeSmartUnsigned(unsigned, exponent)
+  const canonical = normalizeSmartUnsigned(unsigned, exponent, options.config)
   if (!canonical) return null
   const finalCanonical = trimZeroExponentFraction(canonical, exponent)
   if (!finalCanonical) return null
@@ -326,19 +354,12 @@ export function parseSmartPastedAmount(
   )
 }
 
-function escapeRegExp(ch: string): string {
-  return ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-}
-
 function stripThousandSeparator(
   input: string,
   thousandSep: ThousandSeparator
 ): string {
   if (!thousandSep) return input
-  const normalized = input
-    .replace(/[\u00A0\u202F]/g, " ")
-    .replace(/[\u2018\u2019]/g, "'")
-  return normalized.replace(new RegExp(escapeRegExp(thousandSep), "g"), "")
+  return normalizeAmountChars(input).replaceAll(thousandSep, "")
 }
 
 function splitUnsignedDecimal(

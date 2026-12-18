@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,17 @@ type structSpec struct {
 	tsName    string
 	goType    reflect.Type
 	overrides map[string]string
+}
+
+var separatorOverrides = map[string]string{
+	"thousand_separator": "ThousandSeparator",
+	"decimal_separator":  "DecimalSeparator",
+}
+
+func withSeparatorOverrides(extra map[string]string) map[string]string {
+	merged := maps.Clone(separatorOverrides)
+	maps.Copy(merged, extra)
+	return merged
 }
 
 var typeSpecs = []structSpec{
@@ -73,31 +85,24 @@ var typeSpecs = []structSpec{
 	{tsName: "TransactionInspectorView", goType: reflect.TypeOf(domain.TransactionInspectorView{})},
 	{tsName: "TransactionSourceBody", goType: reflect.TypeOf(domain.TransactionSourceBody{})},
 	{
-		tsName: "AppLocaleView",
-		goType: reflect.TypeOf(domain.AppLocaleView{}),
-		overrides: map[string]string{
-			"thousand_separator": "ThousandSeparator",
-			"decimal_separator":  "DecimalSeparator",
-		},
+		tsName:    "AppLocaleView",
+		goType:    reflect.TypeOf(domain.AppLocaleView{}),
+		overrides: separatorOverrides,
 	},
 	{
 		tsName: "SavedSettingsView",
 		goType: reflect.TypeOf(domain.SavedSettingsView{}),
-		overrides: map[string]string{
-			"llm_provider":       `"openai_compatible"`,
-			"thousand_separator": "ThousandSeparator",
-			"decimal_separator":  "DecimalSeparator",
-		},
+		overrides: withSeparatorOverrides(map[string]string{
+			"llm_provider": `"openai_compatible"`,
+		}),
 	},
 	{tsName: "ModelDiscoveryView", goType: reflect.TypeOf(domain.ModelDiscoveryView{})},
 	{
 		tsName: "AppSettingsView",
 		goType: reflect.TypeOf(domain.AppSettingsView{}),
-		overrides: map[string]string{
-			"llm_provider":       `"openai_compatible"`,
-			"thousand_separator": "ThousandSeparator",
-			"decimal_separator":  "DecimalSeparator",
-		},
+		overrides: withSeparatorOverrides(map[string]string{
+			"llm_provider": `"openai_compatible"`,
+		}),
 	},
 	{
 		tsName: "SenderRecord",

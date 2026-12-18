@@ -91,6 +91,7 @@ func executeQueryTransactions(gdb *gorm.DB, args map[string]any, now time.Time) 
 		})
 	}
 	result := map[string]any{
+		"numberFormat":     assistantNumberFormat(thousandSep, decimalSep),
 		"count":            res.TotalCount,
 		"period":           assistantPeriodPayload(params.StartDate, params.EndDate),
 		"items":            items,
@@ -314,6 +315,10 @@ func assistantLocalDate(utcIso string, loc *time.Location) string {
 		return utcIso
 	}
 	return parsed.In(loc).Format(time.DateOnly)
+}
+
+func assistantNumberFormat(thousandSep, decimalSep string) map[string]string {
+	return map[string]string{"thousandSeparator": thousandSep, "decimalSeparator": decimalSep}
 }
 
 func formatMinorAmount(minor int64, currency, thousandSep, decimalSep string) string {
@@ -540,6 +545,7 @@ func executeComparePeriods(gdb *gorm.DB, args map[string]any, now time.Time) (ma
 		return nil, AssistantToolArtifact{}, err
 	}
 	return map[string]any{
+		"numberFormat":   assistantNumberFormat(thousandSep, decimalSep),
 		"periodA":        assistantComparePeriodPayload(rangeA, daysA, totalsA, thousandSep, decimalSep),
 		"periodB":        assistantComparePeriodPayload(rangeB, daysB, totalsB, thousandSep, decimalSep),
 		"categoryDeltas": deltas,
@@ -649,9 +655,10 @@ func executeCategoryAndTagUsage(gdb *gorm.DB, args map[string]any, now time.Time
 		return nil, AssistantToolArtifact{}, err
 	}
 	return map[string]any{
-		"period":     r.payload(),
-		"categories": categories,
-		"tags":       tags,
+		"numberFormat": assistantNumberFormat(thousandSep, decimalSep),
+		"period":       r.payload(),
+		"categories":   categories,
+		"tags":         tags,
 		"untagged": map[string]any{
 			"count":    unclassified.UntaggedCount,
 			"deepLink": assistantTransactionsDeepLink(untagged),
@@ -793,6 +800,7 @@ func executeSpendingDrivers(gdb *gorm.DB, args map[string]any, now time.Time) (m
 	}
 
 	return map[string]any{
+		"numberFormat":          assistantNumberFormat(thousandSep, decimalSep),
 		"period":                r.payload(),
 		"topDescriptions":       topDescriptions,
 		"recurringCharges":      recurringCharges,

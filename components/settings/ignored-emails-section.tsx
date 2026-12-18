@@ -35,6 +35,7 @@ import {
 } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
 import { formatMinorCurrency, formatUtcInTimezone } from "@/lib/format"
+import type { NumberFormatConfig } from "@/lib/number-format"
 import { IgnoredEmailBodyPreview } from "./ignored-email-body"
 
 const ALL_SENDERS = "__all__"
@@ -60,8 +61,13 @@ function buildSenderSelectItems(
   return items
 }
 
-function IgnoredEmailAmountBadge({ item }: { item: IgnoredEmailItem }) {
-  const numberFormat = useNumberFormat()
+function IgnoredEmailAmountBadge({
+  item,
+  numberFormat,
+}: {
+  item: IgnoredEmailItem
+  numberFormat: NumberFormatConfig
+}) {
   if (item.amount_minor !== null && item.amount_minor > 0 && item.currency) {
     return (
       <Badge variant="secondary" className="tabular-nums">
@@ -99,6 +105,7 @@ function formatIgnoredEmailPattern(item: IgnoredEmailItem): string {
 function IgnoredEmailRow({
   item,
   timezone,
+  numberFormat,
   showSeparator,
   isPromotePending,
   isPromotingThis,
@@ -106,6 +113,7 @@ function IgnoredEmailRow({
 }: {
   item: IgnoredEmailItem
   timezone: string | null | undefined
+  numberFormat: NumberFormatConfig
   showSeparator: boolean
   isPromotePending: boolean
   isPromotingThis: boolean
@@ -124,7 +132,10 @@ function IgnoredEmailRow({
               <span className="font-medium wrap-break-word text-foreground">
                 {item.subject || "Untitled email"}
               </span>
-              <IgnoredEmailAmountBadge item={item} />
+              <IgnoredEmailAmountBadge
+                item={item}
+                numberFormat={numberFormat}
+              />
             </div>
             <p className="text-xs text-muted-foreground">{metaLine}</p>
             <p className="font-mono text-xs wrap-break-word text-muted-foreground">
@@ -243,6 +254,7 @@ function IgnoredEmailsList({
   onPreviousPage: () => void
   onNextPage: () => void
 }) {
+  const numberFormat = useNumberFormat()
   if (isPending) {
     return (
       <div className="space-y-3">
@@ -277,6 +289,7 @@ function IgnoredEmailsList({
           key={item.email_id}
           item={item}
           timezone={timezone}
+          numberFormat={numberFormat}
           showSeparator={idx > 0}
           isPromotePending={isPromotePending}
           isPromotingThis={promotingEmailId === item.email_id}

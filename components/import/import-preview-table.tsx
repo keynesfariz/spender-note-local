@@ -1,4 +1,5 @@
 import { Checkbox } from "@/components/ui/checkbox"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { ImportPreviewRow } from "./import-preview-row"
 import { type ParsedManualImportRow } from "@/lib/manual-import"
 
@@ -21,6 +22,7 @@ export function ImportPreviewTable({
   deselectedIndices: ReadonlySet<number>
   toggleRowSelection: (index: number, checked: boolean) => void
 }) {
+  const numberFormat = useNumberFormat()
   return (
     <div className="max-h-[60vh] overflow-auto rounded-2xl border">
       <table className="w-full text-sm">
@@ -52,6 +54,7 @@ export function ImportPreviewTable({
               key={row.index}
               row={row}
               disabled={importPending}
+              numberFormat={numberFormat}
               isChecked={row.valid && !deselectedIndices.has(row.index)}
               onToggle={toggleRowSelection}
             />

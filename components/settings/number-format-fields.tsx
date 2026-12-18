@@ -28,13 +28,10 @@ const DECIMAL_SEPARATOR_OPTIONS: readonly {
   { value: ",", label: "Comma (,)" },
 ]
 
-const SEPARATOR_LABELS: Readonly<Record<ThousandSeparator, string>> = {
-  ",": "Comma (,)",
-  ".": "Dot (.)",
-  " ": "Space ( )",
-  "'": "Apostrophe (')",
-  "": "None",
-}
+const SEPARATOR_LABELS: Readonly<Record<ThousandSeparator, string>> =
+  Object.fromEntries(
+    THOUSAND_SEPARATOR_OPTIONS.map((option) => [option.value, option.label])
+  ) as Record<ThousandSeparator, string>
 
 export function buildSwapNotice(
   swappedField: "thousand" | "decimal" | null,

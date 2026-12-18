@@ -9,7 +9,6 @@ import {
   parseFormattedAmountToMinor,
   parseSmartPastedAmount,
   resolveSeparatorSelection,
-  stripCurrencyAffixes,
   type NumberFormatConfig,
 } from "./number-format"
 import { formatMinorCompact, formatMinorCurrency } from "./format"
@@ -64,21 +63,21 @@ test("live edit preserves caret on mid-string insertions and space separator", (
 
 test("separator-aware delete removes neighboring digit when caret is adjacent to thousand separator", () => {
   assert.deepEqual(
-    applySeparatorAwareDelete("30,000", 3, "backward", ",", {
+    applySeparatorAwareDelete("30,000", 3, "backward", {
       currency: "IDR",
       config: DEFAULT_NUMBER_FORMAT,
     }),
     { value: "3,000", caret: 1 }
   )
   assert.deepEqual(
-    applySeparatorAwareDelete("30,000", 2, "forward", ",", {
+    applySeparatorAwareDelete("30,000", 2, "forward", {
       currency: "IDR",
       config: DEFAULT_NUMBER_FORMAT,
     }),
     { value: "3,000", caret: 3 }
   )
   assert.equal(
-    applySeparatorAwareDelete("30000", 2, "backward", "", {
+    applySeparatorAwareDelete("30000", 2, "backward", {
       currency: "IDR",
       config: NONE_DOT,
     }),
@@ -182,13 +181,10 @@ test("resolveSeparatorSelection auto-swaps on collision and preserves non-collid
       swappedField: "decimal",
     }
   )
-  assert.deepEqual(
-    resolveSeparatorSelection(DOT_COMMA, "thousand", " "),
-    {
-      next: { thousandSeparator: " ", decimalSeparator: "," },
-      swappedField: null,
-    }
-  )
+  assert.deepEqual(resolveSeparatorSelection(DOT_COMMA, "thousand", " "), {
+    next: { thousandSeparator: " ", decimalSeparator: "," },
+    swappedField: null,
+  })
   assert.deepEqual(
     resolveSeparatorSelection(DEFAULT_NUMBER_FORMAT, "decimal", ","),
     {
@@ -203,7 +199,10 @@ test("display formatters apply configured separators without altering currency s
   assert.equal(formatMinorCurrency(1000050, "USD", DOT_COMMA), "$10.000,50")
   assert.equal(formatMinorCurrency(10000, "IDR", SPACE_DOT), "IDR\u00A010 000")
   assert.equal(formatMinorCurrency(1000050, "USD", SPACE_DOT), "$10 000.50")
-  assert.equal(formatMinorCurrency(10000, "IDR", APOSTROPHE_DOT), "IDR\u00A010'000")
+  assert.equal(
+    formatMinorCurrency(10000, "IDR", APOSTROPHE_DOT),
+    "IDR\u00A010'000"
+  )
   assert.equal(formatMinorCurrency(10000, "IDR", NONE_DOT), "IDR\u00A010000")
   assert.equal(formatMinorCompact(30500, "IDR", DOT_COMMA), "30,5K")
   assert.equal(formatMinorCompact(30500, "IDR", SPACE_DOT), "30.5K")
@@ -213,11 +212,19 @@ test("parseFormattedAmountToMinor and minorToFormattedInput enforce precision an
   assert.equal(minorToFormattedInput(30000, "IDR", SPACE_DOT), "30 000")
   assert.equal(minorToFormattedInput(-500000, "IDR", DOT_COMMA), "-500.000")
   assert.equal(minorToFormattedInput(1250, "USD", DOT_COMMA), "12,50")
-  assert.equal(parseFormattedAmountToMinor("30,0000", "IDR", DEFAULT_NUMBER_FORMAT), 300000)
-  assert.equal(parseFormattedAmountToMinor("-500.000", "IDR", DOT_COMMA), -500000)
-  assert.equal(parseFormattedAmountToMinor("10 000.50", "USD", SPACE_DOT), 1000050)
+  assert.equal(
+    parseFormattedAmountToMinor("30,0000", "IDR", DEFAULT_NUMBER_FORMAT),
+    300000
+  )
+  assert.equal(
+    parseFormattedAmountToMinor("-500.000", "IDR", DOT_COMMA),
+    -500000
+  )
+  assert.equal(
+    parseFormattedAmountToMinor("10 000.50", "USD", SPACE_DOT),
+    1000050
+  )
   assert.equal(parseFormattedAmountToMinor("10000", "IDR", NONE_DOT), 10000)
-  assert.equal(stripCurrencyAffixes("Rp 30.000"), "30.000")
   assert.throws(
     () => parseFormattedAmountToMinor("12.345", "USD", DEFAULT_NUMBER_FORMAT),
     /at most 2/
@@ -243,10 +250,59 @@ test("parseFormattedAmountToMinor and minorToFormattedInput enforce precision an
 })
 
 test("amount entry and display use the shared currency precision for 0, 3, and 4 decimals", () => {
-  assert.equal(parseFormattedAmountToMinor("100", "CLP", DEFAULT_NUMBER_FORMAT), 100)
+  assert.equal(
+    parseFormattedAmountToMinor("100", "CLP", DEFAULT_NUMBER_FORMAT),
+    100
+  )
   assert.equal(minorToFormattedInput(100, "CLP", DEFAULT_NUMBER_FORMAT), "100")
-  assert.equal(parseFormattedAmountToMinor("1.234", "LYD", DEFAULT_NUMBER_FORMAT), 1234)
-  assert.equal(minorToFormattedInput(1234, "LYD", DEFAULT_NUMBER_FORMAT), "1.234")
-  assert.equal(parseFormattedAmountToMinor("1.2345", "CLF", DEFAULT_NUMBER_FORMAT), 12345)
-  assert.equal(minorToFormattedInput(12345, "CLF", DEFAULT_NUMBER_FORMAT), "1.2345")
+  assert.equal(
+    parseFormattedAmountToMinor("1.234", "LYD", DEFAULT_NUMBER_FORMAT),
+    1234
+  )
+  assert.equal(
+    minorToFormattedInput(1234, "LYD", DEFAULT_NUMBER_FORMAT),
+    "1.234"
+  )
+  assert.equal(
+    parseFormattedAmountToMinor("1.2345", "CLF", DEFAULT_NUMBER_FORMAT),
+    12345
+  )
+  assert.equal(
+    minorToFormattedInput(12345, "CLF", DEFAULT_NUMBER_FORMAT),
+    "1.2345"
+  )
+})
+
+test("editing preserves exact minor units near the safe integer limit", () => {
+  const amount = 9_007_199_254_740_990
+  assert.equal(minorToFormattedInput(amount, "USD"), "90,071,992,547,409.90")
+  assert.equal(formatMinorCurrency(amount, "USD"), "$90,071,992,547,409.90")
+  assert.equal(
+    formatMinorCurrency(amount, "USD", DOT_COMMA),
+    "$90.071.992.547.409,90"
+  )
+  for (const currency of ["JPY", "USD", "LYD", "CLF"]) {
+    for (const minor of [amount, -amount, 1, 0]) {
+      const input = minorToFormattedInput(minor, currency, DOT_COMMA)
+      assert.equal(
+        parseFormattedAmountToMinor(input, currency, DOT_COMMA),
+        minor
+      )
+    }
+  }
+})
+
+test("paste handles currency suffixes and ambiguous single groups", () => {
+  const config = DOT_COMMA
+  assert.equal(
+    parseSmartPastedAmount("1.234,56 €", "EUR", { config }),
+    "1.234,56"
+  )
+  assert.equal(parseSmartPastedAmount("1.234", "EUR", { config }), "1.234")
+  assert.equal(parseSmartPastedAmount("1,234", "LYD", { config }), "1,234")
+  assert.equal(parseSmartPastedAmount("1,234", "EUR", { config }), null)
+  assert.equal(
+    parseSmartPastedAmount("1.234", "USD", { config: DEFAULT_NUMBER_FORMAT }),
+    null
+  )
 })

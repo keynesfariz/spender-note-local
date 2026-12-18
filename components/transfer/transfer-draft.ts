@@ -100,7 +100,11 @@ export function initialDraft(
     mode: "record",
     from: "",
     to: "",
-    amount: formatMinorOrEmpty(target.amountMinor, target.currency, numberFormat),
+    amount: formatMinorOrEmpty(
+      target.amountMinor,
+      target.currency,
+      numberFormat
+    ),
     received: "",
     dateTime: initialDateTime(target.occurredAtUtc, timezone),
     sourcePosted: { date: "", time: "" },

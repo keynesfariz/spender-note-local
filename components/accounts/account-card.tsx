@@ -16,11 +16,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useNumberFormat } from "@/hooks/use-number-format"
 import {
   type AccountSummary,
   type AccountType,
 } from "@/lib/api/types.generated"
+import type { NumberFormatConfig } from "@/lib/number-format"
 import {
   formatMinorCurrency,
   formatSignedMinor,
@@ -93,11 +93,12 @@ function AccountCardBadges({ account }: { account: AccountSummary }) {
 function AccountCardBalance({
   account,
   timezone,
+  numberFormat,
 }: {
   account: AccountSummary
   timezone: string | null | undefined
+  numberFormat: NumberFormatConfig
 }) {
-  const numberFormat = useNumberFormat()
   const hasKnownBalance = account.computed_balance_minor !== null
   const balanceLabel =
     account.type === "credit_card" ? "Balance owed" : "Available balance"
@@ -299,9 +300,11 @@ export function AccountCard({
   onReconcile,
   onMerge,
   onDelete,
+  numberFormat,
 }: {
   account: AccountSummary
   timezone: string | null | undefined
+  numberFormat: NumberFormatConfig
   confirming: boolean
   onConfirm: (id: string) => void
   onEdit: (account: AccountSummary, trigger: HTMLButtonElement | null) => void
@@ -348,7 +351,11 @@ export function AccountCard({
       </CardHeader>
 
       <CardContent className="space-y-2">
-        <AccountCardBalance account={account} timezone={timezone} />
+        <AccountCardBalance
+          account={account}
+          timezone={timezone}
+          numberFormat={numberFormat}
+        />
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>
             {account.latest_reconciliation

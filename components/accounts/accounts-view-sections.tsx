@@ -193,6 +193,7 @@ function AccountCardGrid({
   onMerge,
   onDelete,
 }: AccountCardGridProps) {
+  const numberFormat = useNumberFormat()
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {accounts.map((account) => (
@@ -200,6 +201,7 @@ function AccountCardGrid({
           key={account.id}
           account={account}
           timezone={timezone}
+          numberFormat={numberFormat}
           confirming={confirmingAccountId === account.id}
           onConfirm={onConfirm}
           onEdit={onEdit}

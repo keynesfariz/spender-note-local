@@ -13,6 +13,7 @@ import {
 import { CreateFormDrawer } from "@/components/detail-drawer-content"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useNumberFormat } from "@/hooks/use-number-format"
+import { useSyncedNumberFormat } from "@/hooks/use-synced-number-format"
 import { accountsQuery } from "@/lib/api/accounts"
 import { transactionInspectorQuery } from "@/lib/api/transaction-inspector"
 import {
@@ -87,16 +88,16 @@ function useTransferDrafts({
     createInitialDrafts(targets, timezone, numberFormat, defer)
   )
   const [isDirty, setIsDirty] = useState(false)
-  const [syncedFormat, setSyncedFormat] = useState(numberFormat)
 
-  if (syncedFormat !== numberFormat) {
-    setSyncedFormat(numberFormat)
-    if (open && !isDirty) {
+  const markSynced = useSyncedNumberFormat(
+    numberFormat,
+    isDirty || !open,
+    (format) => {
       setDrafts((current) =>
-        reformatUntouchedDrafts(current, targets, timezone, numberFormat)
+        reformatUntouchedDrafts(current, targets, timezone, format)
       )
     }
-  }
+  )
 
   const updateDraft = useCallback((index: number, patch: Partial<Draft>) => {
     setIsDirty(true)
@@ -109,7 +110,7 @@ function useTransferDrafts({
 
   const resetDrafts = () => {
     setIsDirty(false)
-    setSyncedFormat(numberFormat)
+    markSynced()
     setDrafts(
       targets.map((target) => initialDraft(target, timezone, numberFormat))
     )
@@ -149,7 +150,13 @@ function TransferFormBody({
   updateDraft,
 }: {
   accountsPending: boolean
-  accountsData: ReturnType<typeof useQuery<Awaited<ReturnType<NonNullable<ReturnType<typeof accountsQuery>["queryFn"]>>>>>["data"]
+  accountsData: ReturnType<
+    typeof useQuery<
+      Awaited<
+        ReturnType<NonNullable<ReturnType<typeof accountsQuery>["queryFn"]>>
+      >
+    >
+  >["data"]
   errorMessage: string | undefined
   drafts: Draft[]
   targets: TransferTarget[]

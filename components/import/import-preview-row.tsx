@@ -2,7 +2,6 @@ import { AlertTriangleIcon } from "lucide-react"
 import { memo, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
-import { useNumberFormat } from "@/hooks/use-number-format"
 import { formatMinorCurrency } from "@/lib/format"
 import { type ParsedManualImportRow } from "@/lib/manual-import"
 import { type NumberFormatConfig } from "@/lib/number-format"
@@ -28,7 +27,10 @@ function WarningPill({
   )
 }
 
-function getRowClassName(valid: boolean, hasWarning: boolean): string | undefined {
+function getRowClassName(
+  valid: boolean,
+  hasWarning: boolean
+): string | undefined {
   if (!valid) return "bg-destructive/5 text-muted-foreground"
   if (hasWarning) return "bg-warning/40"
   return undefined
@@ -111,14 +113,15 @@ export const ImportPreviewRow = memo(function ImportPreviewRow({
   row,
   isChecked,
   disabled,
+  numberFormat,
   onToggle,
 }: {
   row: ParsedManualImportRow
   isChecked: boolean
   disabled: boolean
+  numberFormat: NumberFormatConfig
   onToggle: (index: number, checked: boolean) => void
 }) {
-  const numberFormat = useNumberFormat()
   const hasCategoryFallback = !row.categoryMatched && Boolean(row.rawCategory)
   const hasDroppedTags = row.droppedTags.length > 0
   const hasWarning = row.valid && (hasCategoryFallback || hasDroppedTags)

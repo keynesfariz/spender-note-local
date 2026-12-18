@@ -42,9 +42,7 @@ function assignRef(
   }
 }
 
-function resolveDeleteDirection(
-  key: string
-): "backward" | "forward" | null {
+function resolveDeleteDirection(key: string): "backward" | "forward" | null {
   if (key === "Backspace") return "backward"
   if (key === "Delete") return "forward"
   return null
@@ -86,7 +84,11 @@ function resolvePastedEdit(
   }
 ): { value: string; caret: number } | null {
   const trimmed = pasted.trim()
-  const partial = isPartialSelection(value.length, selection.start, selection.end)
+  const partial = isPartialSelection(
+    value.length,
+    selection.start,
+    selection.end
+  )
   if (partial && /^\d+$/.test(trimmed)) {
     const raw =
       value.slice(0, selection.start) + trimmed + value.slice(selection.end)
@@ -107,13 +109,7 @@ function computeSeparatorDelete(
 ): { value: string; caret: number } | null {
   const req = getCollapsedDeleteRequest(event)
   if (!req) return null
-  return applySeparatorAwareDelete(
-    value,
-    req.caret,
-    req.direction,
-    options.config.thousandSeparator,
-    options
-  )
+  return applySeparatorAwareDelete(value, req.caret, req.direction, options)
 }
 
 export function AmountInput({
@@ -129,22 +125,18 @@ export function AmountInput({
 }: AmountInputProps) {
   const numberFormat = useNumberFormat()
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const pendingCaretRef = useRef<number | null>(null)
-  const [, setCaretTick] = useState(0)
+  const [pendingCaret, setPendingCaret] = useState<{ caret: number } | null>(
+    null
+  )
 
   useLayoutEffect(() => {
-    const caret = pendingCaretRef.current
-    if (caret === null) return
-    pendingCaretRef.current = null
-    inputRef.current?.setSelectionRange(caret, caret)
-  })
+    if (pendingCaret === null) return
+    inputRef.current?.setSelectionRange(pendingCaret.caret, pendingCaret.caret)
+  }, [pendingCaret])
 
   function commitEdit(nextValue: string, nextCaret: number) {
-    pendingCaretRef.current = nextCaret
-    if (nextValue === value) {
-      setCaretTick((n) => n + 1)
-      return
-    }
+    setPendingCaret({ caret: nextCaret })
+    if (nextValue === value) return
     onValueChange(nextValue)
   }
 

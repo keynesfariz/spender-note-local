@@ -105,7 +105,8 @@ export function buildAccountFormState(
   }
 }
 
-type FieldParseResult<T> = { ok: true; value: T } | { ok: false; message: string }
+type FieldParseResult<T> =
+  { ok: true; value: T } | { ok: false; message: string }
 
 function parseInitialBalanceMinor(
   rawBalance: string,
@@ -180,7 +181,10 @@ export function parseAccountFormPayload(
   }
 ): AccountFormValidationResult {
   const { account, currency, timezone, fieldIds, numberFormat } = context
-  const fail = (fieldId: string, message: string): AccountFormValidationResult => ({
+  const fail = (
+    fieldId: string,
+    message: string
+  ): AccountFormValidationResult => ({
     ok: false,
     tab: "details",
     fieldId,

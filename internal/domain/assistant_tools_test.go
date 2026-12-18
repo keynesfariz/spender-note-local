@@ -754,4 +754,15 @@ func TestExecuteAssistantToolsUseSavedNumberFormat(t *testing.T) {
 	if len(recurring) != 1 || recurring[0]["total"] != "IDR 35.000" || recurring[0]["average"] != "IDR 17.500" {
 		t.Fatalf("expected dot-grouped spending drivers totals, got %+v", recurring)
 	}
+	for name, result := range map[string]map[string]any{
+		"query_transactions":     queryRes,
+		"compare_periods":        compareRes,
+		"category_and_tag_usage": usageRes,
+		"spending_drivers":       driversRes,
+	} {
+		format, ok := result["numberFormat"].(map[string]string)
+		if !ok || format["thousandSeparator"] != "." || format["decimalSeparator"] != "," {
+			t.Errorf("%s did not describe its amount format: %v", name, result["numberFormat"])
+		}
+	}
 }

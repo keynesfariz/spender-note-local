@@ -384,10 +384,10 @@ export function ImportPreviewStep({
     [rows.selectedValidRows, selectedAccount, defaultCurrency]
   )
 
+  const accountCurrency = selectedAccount?.currency
   const mismatchedCurrencies = useMemo(
-    () =>
-      getMismatchedCurrencies(rows.selectedValidRows, selectedAccount?.currency),
-    [rows.selectedValidRows, selectedAccount]
+    () => getMismatchedCurrencies(rows.selectedValidRows, accountCurrency),
+    [rows.selectedValidRows, accountCurrency]
   )
 
   const submitDisabled = isPreviewSubmitDisabled({

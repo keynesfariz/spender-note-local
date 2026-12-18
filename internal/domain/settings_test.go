@@ -165,7 +165,6 @@ func TestUpdateLocaleSettings_NumberSeparators(t *testing.T) {
 
 	strPtr := func(v string) *string { return &v }
 
-	// Seed initial locale and lock currency by creating an account.
 	if _, err := UpdateLocaleSettings(gdb, UpdateLocaleInput{
 		CountryCode: "ID",
 		Timezone:    strPtr("Asia/Jakarta"),
@@ -212,7 +211,6 @@ func TestUpdateLocaleSettings_NumberSeparators(t *testing.T) {
 		}
 	}
 
-	// Partial update omitting separator fields preserves existing saved separators.
 	if _, err := UpdateLocaleSettings(gdb, UpdateLocaleInput{
 		CountryCode:       "ID",
 		Timezone:          strPtr("Asia/Jakarta"),
@@ -234,7 +232,6 @@ func TestUpdateLocaleSettings_NumberSeparators(t *testing.T) {
 		t.Fatalf("expected partial update to preserve ' ' and '.', got %+v, %v", locale, err)
 	}
 
-	// Invalid characters and colliding pairs must be rejected.
 	invalidCases := []struct {
 		name     string
 		thousand string

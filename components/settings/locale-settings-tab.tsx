@@ -22,12 +22,10 @@ import type {
 import {
   DEFAULT_NUMBER_FORMAT,
   resolveSeparatorSelection,
+  toNumberFormatConfig,
   type NumberFormatConfig,
 } from "@/lib/number-format"
-import {
-  buildSwapNotice,
-  NumberFormatSection,
-} from "./number-format-fields"
+import { buildSwapNotice, NumberFormatSection } from "./number-format-fields"
 import { SettingsSelectField, type SelectOption } from "./settings-select-field"
 
 const LOCALE_INVALIDATION_KEYS = [
@@ -59,7 +57,10 @@ function buildTimezoneItems(
   selectedTimezone: string
 ): SelectOption[] {
   const base = timezones.map((tz) => ({ value: tz, label: tz }))
-  if (selectedTimezone && !base.some((item) => item.value === selectedTimezone)) {
+  if (
+    selectedTimezone &&
+    !base.some((item) => item.value === selectedTimezone)
+  ) {
     base.push({ value: selectedTimezone, label: selectedTimezone })
   }
   return base
@@ -119,12 +120,7 @@ function normalizeLocaleSettings(settings: SavedSettingsView | undefined) {
     catalog: settings.countryCatalog,
     savedCountryCode,
     savedTimezone: settings.timezone ?? "",
-    savedNumberFormat: {
-      thousandSeparator:
-        settings.thousand_separator ?? DEFAULT_NUMBER_FORMAT.thousandSeparator,
-      decimalSeparator:
-        settings.decimal_separator ?? DEFAULT_NUMBER_FORMAT.decimalSeparator,
-    },
+    savedNumberFormat: toNumberFormatConfig(settings),
     currency: settings.currency,
     currencyLocked: settings.currencyLocked,
     hasUnsupportedSavedCountry,
@@ -175,6 +171,29 @@ function resolveSaveCurrency(
   return selectedCountry?.currency
 }
 
+function useCountryAndTimezoneDraft(
+  catalog: readonly CountryCatalogItem[],
+  savedCountryCode: string,
+  savedTimezone: string
+) {
+  const [countryDraft, setCountryDraft] = useState<string | null>(null)
+  const [timezoneDraft, setTimezoneDraft] = useState<string | null>(null)
+
+  function selectCountry(value: string | null) {
+    const code = value ?? ""
+    setCountryDraft(code)
+    const match = catalog.find((country) => country.code === code)
+    if (match) setTimezoneDraft(match.defaultTimezone)
+  }
+
+  return {
+    countryCode: (countryDraft ?? savedCountryCode).trim().toUpperCase(),
+    timezone: timezoneDraft ?? savedTimezone,
+    selectCountry,
+    selectTimezone: (value: string | null) => setTimezoneDraft(value ?? ""),
+  }
+}
+
 function LocaleSettingsForm({
   catalog,
   savedCountryCode,
@@ -200,14 +219,12 @@ function LocaleSettingsForm({
     decimal_separator: DecimalSeparator
   }) => void
 }) {
-  const [countryDraft, setCountryDraft] = useState<string | null>(null)
-  const [timezoneDraft, setTimezoneDraft] = useState<string | null>(null)
+  const { countryCode, timezone, selectCountry, selectTimezone } =
+    useCountryAndTimezoneDraft(catalog, savedCountryCode, savedTimezone)
   const [numberFormatDraft, setNumberFormatDraft] =
     useState<NumberFormatConfig | null>(null)
   const [swapNotice, setSwapNotice] = useState<string | null>(null)
 
-  const countryCode = (countryDraft ?? savedCountryCode).trim().toUpperCase()
-  const timezone = timezoneDraft ?? savedTimezone
   const activeNumberFormat = numberFormatDraft ?? savedNumberFormat
   const {
     selectedCountry,
@@ -267,12 +284,7 @@ function LocaleSettingsForm({
         value={countryValue}
         placeholder="Select country..."
         disabled={countryDisabled}
-        onValueChange={(nextCode) => {
-          const code = nextCode ?? ""
-          setCountryDraft(code)
-          const match = catalog.find((c) => c.code === code)
-          if (match) setTimezoneDraft(match.defaultTimezone)
-        }}
+        onValueChange={selectCountry}
       />
 
       <SettingsSelectField
@@ -281,7 +293,7 @@ function LocaleSettingsForm({
         value={timezoneValue}
         placeholder="Select timezone..."
         disabled={!hasSelectedCountry}
-        onValueChange={(val) => setTimezoneDraft(val ?? "")}
+        onValueChange={selectTimezone}
       />
 
       <NumberFormatSection

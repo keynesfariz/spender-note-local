@@ -181,7 +181,11 @@ function InitialBalanceFields({
           allowNegative
           value={initialBalance}
           onValueChange={(value) => onPatchForm({ initialBalance: value })}
-          placeholder={minorToFormattedInput(0, effectiveCurrency, numberFormat)}
+          placeholder={minorToFormattedInput(
+            0,
+            effectiveCurrency,
+            numberFormat
+          )}
           {...getInvalidFieldProps(formError, balanceId)}
         />
         <AccountFieldError formError={formError} fieldId={balanceId} />

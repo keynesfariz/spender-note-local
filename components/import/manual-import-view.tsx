@@ -15,8 +15,8 @@ import {
   importManualTransactionsApi,
   invalidateTransactionRelatedQueries,
 } from "@/lib/api/transactions"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import type { AppLocaleView } from "@/lib/api/types.generated"
-import { DEFAULT_NUMBER_FORMAT } from "@/lib/number-format"
 import type {
   ParsedManualImportRow,
   ParseManualImportResult,
@@ -149,14 +149,6 @@ function resolveLocale(data?: AppLocaleView) {
   return { timezone, currency, isConfigured: Boolean(timezone && currency) }
 }
 
-function resolveSeparators(data?: AppLocaleView) {
-  if (!data) return DEFAULT_NUMBER_FORMAT
-  return {
-    thousandSeparator: data.thousand_separator,
-    decimalSeparator: data.decimal_separator,
-  }
-}
-
 function useManualImportContext(selectedAccountId: string) {
   const localeDataQuery = useQuery(localeQuery())
   const accountsDataQuery = useQuery(accountOptionsQuery())
@@ -166,9 +158,7 @@ function useManualImportContext(selectedAccountId: string) {
   const { timezone, currency, isConfigured } = resolveLocale(
     localeDataQuery.data
   )
-  const { thousandSeparator, decimalSeparator } = resolveSeparators(
-    localeDataQuery.data
-  )
+  const numberFormat = useNumberFormat()
 
   const accounts = useMemo(
     () => accountsDataQuery.data ?? [],
@@ -196,9 +186,9 @@ function useManualImportContext(selectedAccountId: string) {
       timezone,
       categories: categoryNames,
       tags: tagNames,
-      numberFormat: { thousandSeparator, decimalSeparator },
+      numberFormat,
     }),
-    [currency, timezone, categoryNames, tagNames, thousandSeparator, decimalSeparator]
+    [currency, timezone, categoryNames, tagNames, numberFormat]
   )
 
   const effectiveAccountId = selectedAccountId || accounts[0]?.id || ""

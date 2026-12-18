@@ -2,12 +2,17 @@
 
 import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import type { AssistantToolArtifact } from "@/lib/api/assistant"
+import { formatMinorCurrency } from "@/lib/format"
+import type { NumberFormatConfig } from "@/lib/number-format"
 
 function PreviewRows({
   rows,
+  numberFormat,
 }: {
   rows: AssistantToolArtifact["previewRows"]
+  numberFormat: NumberFormatConfig
 }) {
   if (!rows?.length) return null
   return (
@@ -16,7 +21,7 @@ function PreviewRows({
         <div key={row.id} className="flex justify-between gap-3 text-xs">
           <span className="truncate">{row.remark}</span>
           <span className="shrink-0 tabular-nums">
-            {(row.amountMinor / 100).toFixed(2)} {row.currency}
+            {formatMinorCurrency(row.amountMinor, row.currency, numberFormat)}
           </span>
         </div>
       ))}
@@ -43,6 +48,8 @@ export function ToolPreviewCard({
 }: {
   artifact: AssistantToolArtifact
 }) {
+  const numberFormat = useNumberFormat()
+
   return (
     <div className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -53,7 +60,7 @@ export function ToolPreviewCard({
           </span>
         )}
       </div>
-      <PreviewRows rows={artifact.previewRows} />
+      <PreviewRows rows={artifact.previewRows} numberFormat={numberFormat} />
       <DeepLinkAction deepLink={artifact.deepLink} />
     </div>
   )

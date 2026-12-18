@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Drawer, DrawerTrigger } from "@/components/ui/drawer"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { accountReconciliationsQuery } from "@/lib/api/accounts"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import {
@@ -22,6 +23,7 @@ export function AccountBillingDrawer({
   account: AccountSummary
   cycle: NonNullable<AccountSummary["billing_cycle"]>
 }) {
+  const numberFormat = useNumberFormat()
   const cycles = [
     { label: "Unbilled", period: cycle.current_cycle },
     { label: "Last cycle", period: cycle.last_cycle },
@@ -57,7 +59,11 @@ export function AccountBillingDrawer({
             <div key={label} className="rounded-xl border bg-muted/40 p-4">
               <dt className="font-medium">{label}</dt>
               <dd className="mt-1 font-heading text-xl font-semibold tabular-nums">
-                {formatMinorCurrency(period.spent_minor, account.currency)}
+                {formatMinorCurrency(
+                  period.spent_minor,
+                  account.currency,
+                  numberFormat
+                )}
               </dd>
               <dd className="mt-1 text-xs text-muted-foreground">
                 {formatDateRangeLabel(period.start_date, period.end_date)}
@@ -78,6 +84,7 @@ export function AccountReconciliationHistory({
   timezone?: string | null
 }) {
   const history = useQuery(accountReconciliationsQuery(accountId))
+  const numberFormat = useNumberFormat()
 
   return (
     <div className="space-y-3">
@@ -115,15 +122,25 @@ export function AccountReconciliationHistory({
               <div className="space-y-0.5">
                 <p className="font-medium tabular-nums">
                   Actual:{" "}
-                  {formatMinorCurrency(rec.actual_balance_minor, rec.currency)}
+                  {formatMinorCurrency(
+                    rec.actual_balance_minor,
+                    rec.currency,
+                    numberFormat
+                  )}
                 </p>
                 <p className="text-muted-foreground tabular-nums">
                   Ledger{" "}
                   {formatMinorCurrency(
                     rec.computed_balance_minor,
-                    rec.currency
+                    rec.currency,
+                    numberFormat
                   )}{" "}
-                  · Adj {formatSignedMinor(rec.adjustment_minor, rec.currency)}
+                  · Adj{" "}
+                  {formatSignedMinor(
+                    rec.adjustment_minor,
+                    rec.currency,
+                    numberFormat
+                  )}
                 </p>
                 {rec.note && (
                   <p className="text-muted-foreground">{rec.note}</p>

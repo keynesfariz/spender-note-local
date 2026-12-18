@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import {
   invalidateTriageRelatedQueries,
   promoteIgnoredEmailApi,
@@ -60,10 +61,11 @@ function buildSenderSelectItems(
 }
 
 function IgnoredEmailAmountBadge({ item }: { item: IgnoredEmailItem }) {
+  const numberFormat = useNumberFormat()
   if (item.amount_minor !== null && item.amount_minor > 0 && item.currency) {
     return (
       <Badge variant="secondary" className="tabular-nums">
-        {formatMinorCurrency(item.amount_minor, item.currency)}
+        {formatMinorCurrency(item.amount_minor, item.currency, numberFormat)}
       </Badge>
     )
   }

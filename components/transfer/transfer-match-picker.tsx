@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { PaginationControls } from "@/components/pagination-controls"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import {
   TRANSACTIONS_PAGE_SIZE,
   transactionsQuery,
 } from "@/lib/api/transactions"
 import { skippedEmailBodyQuery } from "@/lib/api/triage"
 import { formatMinorCurrency, formatUtcInTimezone } from "@/lib/format"
+import { type NumberFormatConfig } from "@/lib/number-format"
 
 export function SkippedPaymentEvidence({ emailId }: { emailId: string }) {
   const [showEvidence, setShowEvidence] = useState(false)
@@ -54,12 +56,14 @@ function TransferMatchCandidate({
   name,
   checked,
   timezone,
+  numberFormat,
   onSelect,
 }: {
   item: TransferCandidateItem
   name: string
   checked: boolean
   timezone?: string | null
+  numberFormat: NumberFormatConfig
   onSelect: () => void
 }) {
   const hasDestinationAmount =
@@ -87,14 +91,15 @@ function TransferMatchCandidate({
         <span className="block font-medium">
           {item.account_name} → {item.destination_account_name}
         </span>
-        {formatMinorCurrency(item.amount_minor, item.currency)}
+        {formatMinorCurrency(item.amount_minor, item.currency, numberFormat)}
         {hasDestinationAmount && (
           <>
             {" "}
             →{" "}
             {formatMinorCurrency(
               item.destination_amount_minor!,
-              item.destination_currency!
+              item.destination_currency!,
+              numberFormat
             )}
           </>
         )}
@@ -115,6 +120,7 @@ function TransferMatchList({
   name,
   matchId,
   timezone,
+  numberFormat,
   onMatchChange,
 }: {
   isPending: boolean
@@ -123,6 +129,7 @@ function TransferMatchList({
   name: string
   matchId: string
   timezone?: string | null
+  numberFormat: NumberFormatConfig
   onMatchChange: (id: string) => void
 }) {
   if (isPending) {
@@ -158,6 +165,7 @@ function TransferMatchList({
           name={name}
           checked={matchId === item.id}
           timezone={timezone}
+          numberFormat={numberFormat}
           onSelect={() => onMatchChange(item.id)}
         />
       ))}
@@ -197,6 +205,7 @@ function ActiveTransferMatchPicker({
 }) {
   const [matchPage, setMatchPage] = useState(1)
   const matches = useQuery(buildTransferMatchQuery(cardPayment, matchPage))
+  const numberFormat = useNumberFormat()
   const data = matches.data
   const candidates = data?.items ?? []
 
@@ -209,6 +218,7 @@ function ActiveTransferMatchPicker({
         name={name}
         matchId={matchId}
         timezone={timezone}
+        numberFormat={numberFormat}
         onMatchChange={onMatchChange}
       />
       <div className="flex flex-wrap items-center gap-2">

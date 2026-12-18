@@ -22,6 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { getAccountTypeBadgeClass } from "@/lib/account-type-badge"
 import { type TransactionInspectorView } from "@/lib/api/types.generated"
 import {
@@ -90,6 +91,7 @@ export function InspectorSummaryHeader({
   magicStatus: string | null
   onMagicEnrich: () => void
 }) {
+  const numberFormat = useNumberFormat()
   const emailNoun = sourceCount === 1 ? "attached email" : "attached emails"
   const accountLabel = isTransfer
     ? `${tx.account_name} → ${tx.destination_account_name}`
@@ -102,7 +104,7 @@ export function InspectorSummaryHeader({
           {tx.remark} · {transactionKindLabel(tx.kind)}
         </p>
         <p className="font-heading text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-          {formatTransactionAmount(tx)}
+          {formatTransactionAmount(tx, numberFormat)}
         </p>
         <p className="text-xs text-muted-foreground">
           {formatUtcInTimezone(tx.occurred_at_utc, timezone)}

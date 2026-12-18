@@ -5,12 +5,14 @@ import {
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { isProvisionalAccount } from "@/lib/account-options"
 import {
   type AccountOption,
   type TransactionListItem,
 } from "@/lib/api/types.generated"
 import { formatMinorCurrency, formatUtcInTimezone } from "@/lib/format"
+import { type NumberFormatConfig } from "@/lib/number-format"
 import { UNASSIGNED_ACCOUNT } from "@/lib/transaction-draft"
 import { cn } from "@/lib/utils"
 
@@ -28,12 +30,14 @@ function DuplicateTransactionRow({
   accounts,
   selected,
   timezone,
+  numberFormat,
   onSelect,
 }: {
   tx: TransactionListItem
   accounts: readonly AccountOption[]
   selected: boolean
   timezone: string | null | undefined
+  numberFormat: NumberFormatConfig
   onSelect: (id: string) => void
 }) {
   return (
@@ -57,7 +61,7 @@ function DuplicateTransactionRow({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="truncate font-medium">{tx.remark}</span>
           <span className="font-medium tabular-nums">
-            {formatMinorCurrency(tx.amount_minor, tx.currency)}
+            {formatMinorCurrency(tx.amount_minor, tx.currency, numberFormat)}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -90,6 +94,8 @@ function DuplicateTransactionPicker({
   setKeepId: (id: string) => void
   timezone: string | null | undefined
 }) {
+  const numberFormat = useNumberFormat()
+
   return (
     <div
       role="radiogroup"
@@ -103,6 +109,7 @@ function DuplicateTransactionPicker({
           accounts={accounts}
           selected={keepId === tx.id}
           timezone={timezone}
+          numberFormat={numberFormat}
           onSelect={setKeepId}
         />
       ))}

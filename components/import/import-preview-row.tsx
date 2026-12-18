@@ -2,8 +2,10 @@ import { AlertTriangleIcon } from "lucide-react"
 import { memo, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { formatMinorCurrency } from "@/lib/format"
 import { type ParsedManualImportRow } from "@/lib/manual-import"
+import { type NumberFormatConfig } from "@/lib/number-format"
 
 function WarningPill({
   title,
@@ -96,9 +98,12 @@ function getCheckboxLabel(row: ParsedManualImportRow): string {
     : `Select row ${row.index + 1}`
 }
 
-function formatRowAmount(row: ParsedManualImportRow): string {
+function formatRowAmount(
+  row: ParsedManualImportRow,
+  numberFormat: NumberFormatConfig
+): string {
   return row.valid
-    ? formatMinorCurrency(row.amountMinor, row.currency)
+    ? formatMinorCurrency(row.amountMinor, row.currency, numberFormat)
     : `${row.amountDisplay} ${row.currency}`
 }
 
@@ -113,6 +118,7 @@ export const ImportPreviewRow = memo(function ImportPreviewRow({
   disabled: boolean
   onToggle: (index: number, checked: boolean) => void
 }) {
+  const numberFormat = useNumberFormat()
   const hasCategoryFallback = !row.categoryMatched && Boolean(row.rawCategory)
   const hasDroppedTags = row.droppedTags.length > 0
   const hasWarning = row.valid && (hasCategoryFallback || hasDroppedTags)
@@ -142,7 +148,7 @@ export const ImportPreviewRow = memo(function ImportPreviewRow({
         hasDroppedTags={hasDroppedTags}
       />
       <td className="px-3 py-2.5 text-right align-top font-medium whitespace-nowrap tabular-nums">
-        {formatRowAmount(row)}
+        {formatRowAmount(row, numberFormat)}
       </td>
     </tr>
   )

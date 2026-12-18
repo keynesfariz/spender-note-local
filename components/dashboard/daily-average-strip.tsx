@@ -9,6 +9,7 @@ import {
   ChartTooltip,
   type ChartConfig,
 } from "@/components/ui/chart"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import type {
   DailySpendingPoint,
   MonthlySpendingSummary,
@@ -18,6 +19,10 @@ import {
   formatMinorCurrency,
   formatSignedMinor,
 } from "@/lib/format"
+import {
+  DEFAULT_NUMBER_FORMAT,
+  type NumberFormatConfig,
+} from "@/lib/number-format"
 import {
   DASHBOARD_FLOW_MODES,
   DEFAULT_DASHBOARD_FLOW_MODE,
@@ -119,12 +124,13 @@ export function getLatestDailyAvgIncomeMinor(
 
 export function formatDailyAverageDelta(
   deltaMinor: number | null,
-  currency: string
+  currency: string,
+  numberFormat: NumberFormatConfig = DEFAULT_NUMBER_FORMAT
 ): string | null {
   if (deltaMinor === null) {
     return null
   }
-  return `${formatSignedMinor(deltaMinor, currency)}/day`
+  return `${formatSignedMinor(deltaMinor, currency, numberFormat)}/day`
 }
 
 export function formatSettledRangeLabel(
@@ -148,12 +154,13 @@ export function formatSettledRangeLabel(
 
 export function formatDailyAverageValue(
   amountMinor: number | null,
-  currency: string
+  currency: string,
+  numberFormat: NumberFormatConfig = DEFAULT_NUMBER_FORMAT
 ): string {
   if (amountMinor === null) {
     return "—"
   }
-  return formatMinorCurrency(amountMinor, currency)
+  return formatMinorCurrency(amountMinor, currency, numberFormat)
 }
 
 const FLOW_SERIES_CONFIG: Record<
@@ -269,7 +276,8 @@ interface DailyAverageTooltipModel {
 export function buildDailyAverageTooltipModel(
   point: DailyAveragePoint,
   flowMode: DashboardFlowMode,
-  currency: string
+  currency: string,
+  numberFormat: NumberFormatConfig = DEFAULT_NUMBER_FORMAT
 ): DailyAverageTooltipModel | null {
   if (
     point.cumAvgExpenseMinor === null ||
@@ -287,7 +295,8 @@ export function buildDailyAverageTooltipModel(
       label: cfg.avgLabel,
       formattedValue: formatMinorCurrency(
         point[cfg.avgKey] as number,
-        currency
+        currency,
+        numberFormat
       ),
       dotClass: cfg.dotClass,
       isActive: mode === flowMode,
@@ -297,9 +306,17 @@ export function buildDailyAverageTooltipModel(
   return {
     date: point.date,
     rows,
-    deltaText: formatDailyAverageDelta(point[activeCfg.deltaKey], currency),
+    deltaText: formatDailyAverageDelta(
+      point[activeCfg.deltaKey],
+      currency,
+      numberFormat
+    ),
     dayLabel: activeCfg.dayLabel,
-    formattedDayAmount: formatMinorCurrency(point[activeCfg.dayKey], currency),
+    formattedDayAmount: formatMinorCurrency(
+      point[activeCfg.dayKey],
+      currency,
+      numberFormat
+    ),
   }
 }
 
@@ -308,11 +325,13 @@ function DailyAverageTooltip({
   payload,
   flowMode,
   currency,
+  numberFormat,
 }: {
   active?: boolean
   payload?: Array<{ payload?: DailyAveragePoint }>
   flowMode: DashboardFlowMode
   currency: string
+  numberFormat: NumberFormatConfig
 }) {
   if (!active || !payload?.length) {
     return null
@@ -322,7 +341,12 @@ function DailyAverageTooltip({
     return null
   }
 
-  const model = buildDailyAverageTooltipModel(point, flowMode, currency)
+  const model = buildDailyAverageTooltipModel(
+    point,
+    flowMode,
+    currency,
+    numberFormat
+  )
   if (!model) {
     return null
   }
@@ -381,6 +405,7 @@ export const DailyAverageStrip = memo(function DailyAverageStrip({
   flowMode?: DashboardFlowMode
   activeFilterLabels?: string[]
 }) {
+  const numberFormat = useNumberFormat()
   const currency = summary.currency ?? "USD"
   const filterSuffix = formatFilterSuffix(activeFilterLabels)
 
@@ -403,8 +428,9 @@ export const DailyAverageStrip = memo(function DailyAverageStrip({
   )
 
   const formatYAxisTick = useCallback(
-    (value: number) => formatMinorCompact(Number(value), currency),
-    [currency]
+    (value: number) =>
+      formatMinorCompact(Number(value), currency, numberFormat),
+    [currency, numberFormat]
   )
 
   const kpiValues: Record<DashboardFlowMode, number | null> = {
@@ -447,7 +473,11 @@ export const DailyAverageStrip = memo(function DailyAverageStrip({
                     </span>
                   </dt>
                   <dd className="mt-0.5 text-base font-medium tabular-nums">
-                    {formatDailyAverageValue(kpiValues[mode], currency)}
+                    {formatDailyAverageValue(
+                      kpiValues[mode],
+                      currency,
+                      numberFormat
+                    )}
                   </dd>
                 </div>
               )
@@ -478,6 +508,7 @@ export const DailyAverageStrip = memo(function DailyAverageStrip({
                   <DailyAverageTooltip
                     flowMode={flowMode}
                     currency={currency}
+                    numberFormat={numberFormat}
                   />
                 }
               />

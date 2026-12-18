@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { categoriesQuery } from "@/lib/api/categories"
 import {
   type ApplyTriageVerdictInput,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/api/types.generated"
 import { buildCategoryIconMap } from "@/lib/categories"
 import { formatMinorCurrency, formatUtcInTimezone } from "@/lib/format"
+import { type NumberFormatConfig } from "@/lib/number-format"
 
 type SkippedTransactionsData = {
   rows: GhostRowItem[]
@@ -174,6 +176,7 @@ function SkippedTransactionRow({
   ghost,
   categoryIcon,
   timezone,
+  numberFormat,
   withoutDraft,
   isTriageBusy,
   pendingTriageVerdict,
@@ -183,6 +186,7 @@ function SkippedTransactionRow({
   ghost: GhostRowItem
   categoryIcon: string | undefined
   timezone?: string | null
+  numberFormat: NumberFormatConfig
   withoutDraft: boolean
   isTriageBusy: boolean
   pendingTriageVerdict: Pick<
@@ -199,7 +203,7 @@ function SkippedTransactionRow({
   const framingLine = formatGhostFramingLine(ghost, ghostTitle)
   const formattedAmount = withoutDraft
     ? null
-    : formatMinorCurrency(ghost.amount_minor, ghost.currency)
+    : formatMinorCurrency(ghost.amount_minor, ghost.currency, numberFormat)
   const statusLabel = ghost.isForeignCurrency
     ? `Foreign (${ghost.currency}) · Not imported`
     : "Not imported"
@@ -253,6 +257,7 @@ function SkippedTransactionRow({
 function SkippedTransactionsBody({
   rows,
   timezone,
+  numberFormat,
   isLoading,
   errorMessage,
   withoutDraft,
@@ -265,6 +270,7 @@ function SkippedTransactionsBody({
 }: {
   rows: GhostRowItem[]
   timezone?: string | null
+  numberFormat: NumberFormatConfig
   isLoading: boolean
   errorMessage: string | null
   withoutDraft: boolean
@@ -320,6 +326,7 @@ function SkippedTransactionsBody({
             ghost.category ? categoryIconMap.get(ghost.category) : undefined
           }
           timezone={timezone}
+          numberFormat={numberFormat}
           withoutDraft={withoutDraft}
           isTriageBusy={isTriageBusy}
           pendingTriageVerdict={pendingTriageVerdict}
@@ -348,6 +355,7 @@ export function SkippedTransactionsList({
   const { onWithoutDraftChange, onCardPayment, onTriageVerdict, onRetry } =
     actions
   const categories = useQuery(categoriesQuery())
+  const numberFormat = useNumberFormat()
   const categoryIconMap = useMemo(
     () => buildCategoryIconMap(categories.data),
     [categories.data]
@@ -396,6 +404,7 @@ export function SkippedTransactionsList({
         <SkippedTransactionsBody
           rows={rows}
           timezone={timezone}
+          numberFormat={numberFormat}
           isLoading={isLoading}
           errorMessage={errorMessage}
           withoutDraft={withoutDraft}

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { DrawerTrigger } from "@/components/ui/drawer"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
 import { formatMinorCurrency } from "@/lib/format"
@@ -118,6 +119,8 @@ export function AccountsBalanceSummary({
 }: {
   summary: BalanceSummary
 }) {
+  const numberFormat = useNumberFormat()
+
   return (
     <div className="space-y-2 rounded-2xl bg-summary px-6 py-4">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -131,7 +134,11 @@ export function AccountsBalanceSummary({
             {summary.availableCount === 1 ? "account" : "accounts"})
           </p>
           <p className="mt-0.5 font-heading text-xl font-semibold tabular-nums">
-            {formatMinorCurrency(summary.availableMinor, summary.currency)}
+            {formatMinorCurrency(
+              summary.availableMinor,
+              summary.currency,
+              numberFormat
+            )}
           </p>
         </div>
         {summary.creditCount > 0 && (
@@ -145,7 +152,11 @@ export function AccountsBalanceSummary({
               {summary.creditCount === 1 ? "card" : "cards"})
             </p>
             <p className="mt-0.5 font-heading text-xl font-semibold tabular-nums">
-              {formatMinorCurrency(summary.creditOwedMinor, summary.currency)}
+              {formatMinorCurrency(
+                summary.creditOwedMinor,
+                summary.currency,
+                numberFormat
+              )}
             </p>
           </div>
         )}

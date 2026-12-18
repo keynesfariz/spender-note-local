@@ -16,6 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import {
   type AccountSummary,
   type AccountType,
@@ -96,6 +97,7 @@ function AccountCardBalance({
   account: AccountSummary
   timezone: string | null | undefined
 }) {
+  const numberFormat = useNumberFormat()
   const hasKnownBalance = account.computed_balance_minor !== null
   const balanceLabel =
     account.type === "credit_card" ? "Balance owed" : "Available balance"
@@ -111,7 +113,8 @@ function AccountCardBalance({
             <p className="font-heading text-2xl leading-tight font-semibold tracking-tight tabular-nums">
               {formatMinorCurrency(
                 account.computed_balance_minor!,
-                account.currency
+                account.currency,
+                numberFormat
               )}
             </p>
           </>
@@ -121,7 +124,11 @@ function AccountCardBalance({
               Net flow (balance unknown)
             </p>
             <p className="font-heading text-xl leading-tight font-medium tracking-tight text-muted-foreground tabular-nums">
-              {formatSignedMinor(account.net_flow_minor, account.currency)}
+              {formatSignedMinor(
+                account.net_flow_minor,
+                account.currency,
+                numberFormat
+              )}
             </p>
           </>
         )}

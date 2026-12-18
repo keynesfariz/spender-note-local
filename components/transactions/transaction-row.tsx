@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { type TransactionListItem } from "@/lib/api/types.generated"
 import {
   formatTransactionAmount,
@@ -117,9 +118,10 @@ export const TransactionRow = memo(function TransactionRow({
   onMarkReviewed: (ids: string[]) => void
 }) {
   const shiftKeyRef = useRef(false)
+  const numberFormat = useNumberFormat()
   const title = tx.remark
   const kindLabel = transactionKindLabel(tx.kind)
-  const formattedAmount = formatTransactionAmount(tx)
+  const formattedAmount = formatTransactionAmount(tx, numberFormat)
   const editedSuffix = tx.manual_override === 1 ? ", edited" : ""
   const foreignSuffix = tx.isForeignCurrency ? ` · Foreign (${tx.currency})` : ""
 

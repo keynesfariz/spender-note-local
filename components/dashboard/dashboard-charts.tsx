@@ -26,6 +26,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import type {
   DailySpendingPoint,
   MonthlySpendingSummary,
@@ -35,6 +36,7 @@ import {
   formatMinorCurrency,
   formatYearMonthLabel,
 } from "@/lib/format"
+import { type NumberFormatConfig } from "@/lib/number-format"
 import { formatDayTick, getShortMonthName } from "./dashboard-view-helpers"
 
 const cashflowChartConfig = {
@@ -59,7 +61,11 @@ function formatMonthTick(month: string): string {
   return getShortMonthName(month) ?? month
 }
 
-function createTooltipFormatter(config: ChartConfig, currency: string) {
+function createTooltipFormatter(
+  config: ChartConfig,
+  currency: string,
+  numberFormat: NumberFormatConfig
+) {
   return function formatTooltipValue(value: unknown, name: unknown) {
     const key = String(name)
     const label = config[key]?.label ?? key
@@ -67,7 +73,7 @@ function createTooltipFormatter(config: ChartConfig, currency: string) {
       <div className="flex flex-1 items-center justify-between gap-4">
         <span className="text-muted-foreground">{label}</span>
         <span className="font-mono font-medium tabular-nums">
-          {formatMinorCurrency(Number(value), currency)}
+          {formatMinorCurrency(Number(value), currency, numberFormat)}
         </span>
       </div>
     )
@@ -146,12 +152,13 @@ export const DashboardCharts = memo(function DashboardCharts({
 }: {
   summary: MonthlySpendingSummary
 }) {
+  const numberFormat = useNumberFormat()
   const currency = summary.currency ?? "USD"
   const dailySeries = summary.dailySeries ?? []
   const monthlyTrend = summary.monthlyTrend ?? []
   const tooltipFormatter = useMemo(
-    () => createTooltipFormatter(cashflowChartConfig, currency),
-    [currency]
+    () => createTooltipFormatter(cashflowChartConfig, currency, numberFormat),
+    [currency, numberFormat]
   )
 
   const hasDailyActivity = dailySeries.some(
@@ -184,7 +191,9 @@ export const DashboardCharts = memo(function DashboardCharts({
             tickLine={false}
             axisLine={false}
             width={48}
-            tickFormatter={(v) => formatMinorCompact(Number(v), currency)}
+            tickFormatter={(v) =>
+              formatMinorCompact(Number(v), currency, numberFormat)
+            }
           />
           <ChartTooltip
             content={<DailyTooltipContent formatter={tooltipFormatter} />}
@@ -227,7 +236,9 @@ export const DashboardCharts = memo(function DashboardCharts({
             tickLine={false}
             axisLine={false}
             width={48}
-            tickFormatter={(v) => formatMinorCompact(Number(v), currency)}
+            tickFormatter={(v) =>
+              formatMinorCompact(Number(v), currency, numberFormat)
+            }
           />
           <ChartTooltip
             content={<ChartTooltipContent formatter={tooltipFormatter} />}

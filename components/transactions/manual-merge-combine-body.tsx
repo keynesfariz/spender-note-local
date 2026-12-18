@@ -10,6 +10,7 @@ import {
   TransactionFormFields,
   UNASSIGNED_ACCOUNT,
 } from "@/components/transactions/transaction-form"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { type useTransactionDraft } from "@/hooks/use-transaction-draft"
 import { categoriesQuery } from "@/lib/api/categories"
 import { tagsQuery } from "@/lib/api/tags"
@@ -39,6 +40,8 @@ function CombineTotalBanner({
   magicStatus: string | null
   onMagicEnrich: () => void
 }) {
+  const numberFormat = useNumberFormat()
+
   return (
     <div className="-mx-6 flex flex-wrap items-center justify-between gap-3 border-b bg-summary px-6 py-3.5">
       <div>
@@ -46,7 +49,7 @@ function CombineTotalBanner({
           Combined total ({transactionCount} transactions)
         </p>
         <p className="font-heading text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-          {formatMinorCurrency(summedAmount, sharedCurrency)}
+          {formatMinorCurrency(summedAmount, sharedCurrency, numberFormat)}
         </p>
       </div>
       {hasSourceEmails && (

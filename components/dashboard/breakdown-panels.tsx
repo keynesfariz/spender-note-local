@@ -6,11 +6,13 @@ import { memo, useMemo } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import type {
   MonthlySpendingSummary,
   SpendingGroupRow,
 } from "@/lib/api/types.generated"
 import { formatMinorCurrency } from "@/lib/format"
+import { type NumberFormatConfig } from "@/lib/number-format"
 import { UNTAGGED_TAG_FILTER } from "@/lib/transaction-list"
 import { type DashboardFlowMode } from "./dashboard-view-helpers"
 import { FlowModeTabs } from "./flow-mode-tabs"
@@ -71,10 +73,12 @@ function AccountTypeBadge({ accountType }: { accountType?: string }) {
 function BreakdownRowAmount({
   amount,
   currency,
+  numberFormat,
   isNetInflow,
 }: {
   amount: number
   currency: string
+  numberFormat: NumberFormatConfig
   isNetInflow: boolean
 }) {
   return (
@@ -82,7 +86,7 @@ function BreakdownRowAmount({
       <span
         className={`font-medium tabular-nums ${isNetInflow ? "text-primary" : ""}`}
       >
-        {formatMinorCurrency(amount, currency)}
+        {formatMinorCurrency(amount, currency, numberFormat)}
       </span>
       {isNetInflow && (
         <span className="block text-xs text-muted-foreground">Net inflow</span>
@@ -96,6 +100,7 @@ function BreakdownRow({
   showSeparator,
   mode,
   currency,
+  numberFormat,
   href,
   accountType,
 }: {
@@ -103,6 +108,7 @@ function BreakdownRow({
   showSeparator: boolean
   mode: DashboardFlowMode
   currency: string
+  numberFormat: NumberFormatConfig
   href: string | null
   accountType?: string
 }) {
@@ -124,8 +130,10 @@ function BreakdownRow({
           {count} {count === 1 ? "transaction" : "transactions"}
           {showSplit && (
             <>
-              {" · "}Expenses {formatMinorCurrency(row.expense_minor, currency)}
-              {" · "}Income {formatMinorCurrency(row.income_minor, currency)}
+              {" · "}Expenses{" "}
+              {formatMinorCurrency(row.expense_minor, currency, numberFormat)}
+              {" · "}Income{" "}
+              {formatMinorCurrency(row.income_minor, currency, numberFormat)}
             </>
           )}
         </p>
@@ -133,6 +141,7 @@ function BreakdownRow({
       <BreakdownRowAmount
         amount={amount}
         currency={currency}
+        numberFormat={numberFormat}
         isNetInflow={isNetInflow}
       />
     </div>
@@ -161,6 +170,7 @@ function BreakdownColumn({
   rows,
   mode,
   currency,
+  numberFormat,
   getRowHref,
   accountTypesById,
   className,
@@ -170,6 +180,7 @@ function BreakdownColumn({
   rows: SpendingGroupRow[]
   mode: DashboardFlowMode
   currency: string
+  numberFormat: NumberFormatConfig
   getRowHref: (row: SpendingGroupRow) => string | null
   accountTypesById?: Record<string, string>
   className?: string
@@ -192,6 +203,7 @@ function BreakdownColumn({
               showSeparator={idx > 0}
               mode={mode}
               currency={currency}
+              numberFormat={numberFormat}
               href={getRowHref(row)}
               accountType={accountTypesById?.[row.key]}
             />
@@ -231,6 +243,7 @@ export const BreakdownPanels = memo(function BreakdownPanels({
   flowMode: DashboardFlowMode
   onFlowModeChange: (mode: DashboardFlowMode) => void
 }) {
+  const numberFormat = useNumberFormat()
   const mode = flowMode
   const currency = summary.currency ?? "USD"
   const { titlePrefix, emptyNoun } = MODE_CONFIG[mode]
@@ -260,6 +273,7 @@ export const BreakdownPanels = memo(function BreakdownPanels({
             rows={summary.byCategory}
             mode={mode}
             currency={currency}
+            numberFormat={numberFormat}
             getRowHref={categoryHref}
             className="p-6"
           />
@@ -269,6 +283,7 @@ export const BreakdownPanels = memo(function BreakdownPanels({
             rows={summary.byTag}
             mode={mode}
             currency={currency}
+            numberFormat={numberFormat}
             getRowHref={tagHref}
             className="p-6"
           />
@@ -278,6 +293,7 @@ export const BreakdownPanels = memo(function BreakdownPanels({
             rows={summary.byAccount}
             mode={mode}
             currency={currency}
+            numberFormat={numberFormat}
             accountTypesById={accountTypesById}
             getRowHref={accountHref}
             className="p-6"

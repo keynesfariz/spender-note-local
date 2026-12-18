@@ -4,6 +4,7 @@ import Link from "next/link"
 
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import type { MonthlySpendingSummary } from "@/lib/api/types.generated"
 import { formatMinorCurrency, formatYearMonthLabel } from "@/lib/format"
 import { formatFilterSuffix } from "./dashboard-view-helpers"
@@ -17,6 +18,7 @@ export function MonthlySummary({
   transactionsHref: string
   activeFilterLabels?: string[]
 }) {
+  const numberFormat = useNumberFormat()
   const currency = summary.currency ?? "USD"
   const monthLabel = formatYearMonthLabel(summary.month)
   const filterSuffix = formatFilterSuffix(activeFilterLabels)
@@ -30,7 +32,7 @@ export function MonthlySummary({
             {filterSuffix}
           </p>
           <p className="monthly-summary-amount font-heading font-semibold tracking-tight text-foreground tabular-nums">
-            {formatMinorCurrency(summary.netSpentMinor, currency)}
+            {formatMinorCurrency(summary.netSpentMinor, currency, numberFormat)}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-1 text-sm">
             <Link
@@ -61,7 +63,11 @@ export function MonthlySummary({
               Expenses
             </dt>
             <dd className="mt-0.5 text-lg font-semibold tabular-nums">
-              {formatMinorCurrency(summary.totalSpentMinor, currency)}
+              {formatMinorCurrency(
+                summary.totalSpentMinor,
+                currency,
+                numberFormat
+              )}
             </dd>
           </div>
           <div>
@@ -73,7 +79,7 @@ export function MonthlySummary({
               Income
             </dt>
             <dd className="mt-0.5 text-lg font-semibold tabular-nums">
-              {formatMinorCurrency(summary.incomeMinor, currency)}
+              {formatMinorCurrency(summary.incomeMinor, currency, numberFormat)}
             </dd>
           </div>
           <div>
@@ -85,7 +91,11 @@ export function MonthlySummary({
               Card payments
             </dt>
             <dd className="mt-0.5 text-lg font-semibold tabular-nums">
-              {formatMinorCurrency(summary.cardPaymentsMinor, currency)}
+              {formatMinorCurrency(
+                summary.cardPaymentsMinor,
+                currency,
+                numberFormat
+              )}
             </dd>
             {summary.foreignCardPaymentCount > 0 && (
               <Badge

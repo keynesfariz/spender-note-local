@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { getAccountTypeBadge } from "@/lib/account-type-badge"
 import { getErrorMessage } from "@/lib/errors"
 import { formatMinorCurrency } from "@/lib/format"
@@ -62,6 +63,8 @@ function PreviewSummaryBar({
   previewFilter: PreviewFilter
   onFilterChange: (filter: PreviewFilter) => void
 }) {
+  const numberFormat = useNumberFormat()
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-summary px-4 py-3">
       <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
@@ -69,7 +72,9 @@ function PreviewSummaryBar({
           <dt className="text-muted-foreground">Expenses</dt>
           <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
             {summaryStats.totals
-              .map((t) => formatMinorCurrency(t.expensesMinor, t.currency))
+              .map((t) =>
+                formatMinorCurrency(t.expensesMinor, t.currency, numberFormat)
+              )
               .join(" · ")}
           </dd>
         </div>
@@ -77,7 +82,9 @@ function PreviewSummaryBar({
           <dt className="text-muted-foreground">Income</dt>
           <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
             {summaryStats.totals
-              .map((t) => formatMinorCurrency(t.incomeMinor, t.currency))
+              .map((t) =>
+                formatMinorCurrency(t.incomeMinor, t.currency, numberFormat)
+              )
               .join(" · ")}
           </dd>
         </div>

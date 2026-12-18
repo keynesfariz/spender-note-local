@@ -10,6 +10,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import { type AccountSummary } from "@/lib/api/types.generated"
 import {
   formatDateString,
@@ -186,13 +187,15 @@ export function ReconcileBalanceFeedback({
   isFutureDate: boolean
   effectiveAsOfDate: string
 }) {
+  const numberFormat = useNumberFormat()
+
   return (
     <>
       {adjustmentPreviewMinor !== null && (
         <p className="text-sm">
           <span className="text-muted-foreground">Ledger adjustment: </span>
           <span className="font-medium tabular-nums">
-            {formatSignedMinor(adjustmentPreviewMinor, currency)}
+            {formatSignedMinor(adjustmentPreviewMinor, currency, numberFormat)}
           </span>
         </p>
       )}
@@ -213,6 +216,7 @@ export function ReconcileCurrentBalanceCard({
 }: {
   account: AccountSummary
 }) {
+  const numberFormat = useNumberFormat()
   const isSettingInitial = account.computed_balance_minor === null
 
   return (
@@ -225,7 +229,8 @@ export function ReconcileCurrentBalanceCard({
           ? "Unknown — enter actual balance to set it"
           : formatMinorCurrency(
               account.computed_balance_minor!,
-              account.currency
+              account.currency,
+              numberFormat
             )}
       </p>
     </div>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
+import type { NumberFormatConfig } from "@/lib/number-format"
 import {
   buildDailyAverageSeries,
   buildDailyAverageTooltipModel,
@@ -200,4 +201,68 @@ test("buildDailyAverageTooltipModel returns all 3 averages, active delta, and ha
   assert.equal(day2.rows.find((row) => row.mode === "net")?.isActive, false)
 
   assert.equal(buildDailyAverageTooltipModel(series[2]!, "net", "USD"), null)
+})
+
+const DOT_COMMA: NumberFormatConfig = {
+  thousandSeparator: ".",
+  decimalSeparator: ",",
+}
+
+test("daily average formatters and tooltip model apply non-default separators", () => {
+  assert.equal(
+    formatDailyAverageValue(123456, "USD", DOT_COMMA),
+    "$1.234,56"
+  )
+  assert.equal(
+    formatDailyAverageValue(-123456, "USD", DOT_COMMA),
+    "-$1.234,56"
+  )
+  assert.equal(
+    formatDailyAverageDelta(100050, "USD", DOT_COMMA),
+    "+$1.000,50/day"
+  )
+  assert.equal(
+    formatDailyAverageDelta(-100050, "USD", DOT_COMMA),
+    "-$1.000,50/day"
+  )
+
+  const series = buildDailyAverageSeries(
+    [
+      {
+        date: "2026-12-01",
+        expense_minor: 100000,
+        income_minor: 200000,
+        net_minor: -100000,
+      },
+      {
+        date: "2026-12-02",
+        expense_minor: 300050,
+        income_minor: 50000,
+        net_minor: 250050,
+      },
+    ],
+    2
+  )
+
+  const day2 = buildDailyAverageTooltipModel(
+    series[1]!,
+    "expenses",
+    "USD",
+    DOT_COMMA
+  )
+  assert.ok(day2)
+  assert.equal(day2.deltaText, "+$1.000,25/day")
+  assert.equal(day2.formattedDayAmount, "$3.000,50")
+  assert.equal(
+    day2.rows.find((row) => row.mode === "expenses")?.formattedValue,
+    "$2.000,25"
+  )
+  assert.equal(
+    day2.rows.find((row) => row.mode === "incomes")?.formattedValue,
+    "$1.250,00"
+  )
+  assert.equal(
+    day2.rows.find((row) => row.mode === "net")?.formattedValue,
+    "$750,25"
+  )
 })

@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { useNumberFormat } from "@/hooks/use-number-format"
 import {
   invalidateAccountRelatedQueries,
   mergeAccountsApi,
@@ -29,6 +30,7 @@ import {
 import { type AccountSummary } from "@/lib/api/types.generated"
 import { getErrorMessage } from "@/lib/errors"
 import { formatMinorCurrency } from "@/lib/format"
+import { type NumberFormatConfig } from "@/lib/number-format"
 
 import { ACCOUNT_TYPE_LABELS } from "./account-type-labels"
 
@@ -49,10 +51,13 @@ function getEligibleMergeTargets(
   )
 }
 
-function formatTargetOption(target: AccountSummary) {
+function formatTargetOption(
+  target: AccountSummary,
+  numberFormat: NumberFormatConfig
+) {
   const balanceSuffix =
     target.computed_balance_minor !== null
-      ? ` · ${formatMinorCurrency(target.computed_balance_minor, target.currency)}`
+      ? ` · ${formatMinorCurrency(target.computed_balance_minor, target.currency, numberFormat)}`
       : " · balance unknown"
   return {
     value: target.id,
@@ -62,8 +67,10 @@ function formatTargetOption(target: AccountSummary) {
 
 function MergeSourceSummary({
   sourceAccount,
+  numberFormat,
 }: {
   sourceAccount: AccountSummary
+  numberFormat: NumberFormatConfig
 }) {
   const identifierCount = sourceAccount.identifiers?.length ?? 0
   const balanceLabel =
@@ -72,7 +79,8 @@ function MergeSourceSummary({
     sourceAccount.computed_balance_minor !== null
       ? formatMinorCurrency(
           sourceAccount.computed_balance_minor,
-          sourceAccount.currency
+          sourceAccount.currency,
+          numberFormat
         )
       : "Balance unknown"
 
@@ -192,6 +200,7 @@ function MergeAccountForm({
   onMerged?: (message: string) => void
 }) {
   const queryClient = useQueryClient()
+  const numberFormat = useNumberFormat()
   const [targetId, setTargetId] = useState("")
   const [formError, setFormError] = useState<string | null>(null)
 
@@ -200,8 +209,9 @@ function MergeAccountForm({
     [sourceAccount, allAccounts]
   )
   const targetItems = useMemo(
-    () => eligibleTargets.map(formatTargetOption),
-    [eligibleTargets]
+    () =>
+      eligibleTargets.map((target) => formatTargetOption(target, numberFormat)),
+    [eligibleTargets, numberFormat]
   )
   const selectedTarget = eligibleTargets.find((a) => a.id === targetId) ?? null
   const hasExcludedAccounts = allAccounts.length - 1 > eligibleTargets.length
@@ -235,7 +245,10 @@ function MergeAccountForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <MergeSourceSummary sourceAccount={sourceAccount} />
+      <MergeSourceSummary
+        sourceAccount={sourceAccount}
+        numberFormat={numberFormat}
+      />
 
       <MergeDestinationSection
         sourceAccount={sourceAccount}

@@ -2,10 +2,12 @@ import { queryOptions } from "@tanstack/react-query"
 import { apiFetch } from "./client"
 import type {
   AppLocaleView,
+  DecimalSeparator,
   ModelDiscoveryView,
   SavedSettingsView,
   GmailStatusView,
   SenderRecord,
+  ThousandSeparator,
 } from "./types.generated"
 
 export const settingsQuery = () =>
@@ -45,6 +47,8 @@ export const updateLocaleSettingsApi = (input: {
   country_code: string
   timezone?: string
   currency?: string
+  thousand_separator?: ThousandSeparator
+  decimal_separator?: DecimalSeparator
 }) =>
   apiFetch("/api/settings", {
     method: "PATCH",

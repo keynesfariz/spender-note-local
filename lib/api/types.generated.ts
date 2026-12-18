@@ -3,6 +3,8 @@
 
 export type AccountType = "credit_card" | "debit_card" | "digital_wallet"
 export type AccountStatus = "provisional" | "confirmed"
+export type ThousandSeparator = "," | "." | " " | "'" | ""
+export type DecimalSeparator = "." | ","
 
 export interface AccountIdentifierInput {
   value: string
@@ -114,11 +116,15 @@ export interface TransactionSourceBody {
 export interface AppLocaleView {
   timezone: string | null
   currency: string | null
+  thousand_separator: ThousandSeparator
+  decimal_separator: DecimalSeparator
 }
 
 export interface SavedSettingsView {
   timezone: string | null
   currency: string | null
+  thousand_separator: ThousandSeparator
+  decimal_separator: DecimalSeparator
   country_code: string | null
   llm_provider: "openai_compatible"
   llm_base_url: string
@@ -139,6 +145,8 @@ export interface ModelDiscoveryView {
 export interface AppSettingsView {
   timezone: string | null
   currency: string | null
+  thousand_separator: ThousandSeparator
+  decimal_separator: DecimalSeparator
   country_code: string | null
   llm_provider: "openai_compatible"
   llm_base_url: string

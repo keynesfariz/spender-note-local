@@ -72,18 +72,31 @@ var typeSpecs = []structSpec{
 	{tsName: "TransactionInspectorNeighbors", goType: reflect.TypeOf(domain.TransactionInspectorNeighbors{})},
 	{tsName: "TransactionInspectorView", goType: reflect.TypeOf(domain.TransactionInspectorView{})},
 	{tsName: "TransactionSourceBody", goType: reflect.TypeOf(domain.TransactionSourceBody{})},
-	{tsName: "AppLocaleView", goType: reflect.TypeOf(domain.AppLocaleView{})},
 	{
-		tsName:    "SavedSettingsView",
-		goType:    reflect.TypeOf(domain.SavedSettingsView{}),
-		overrides: map[string]string{"llm_provider": `"openai_compatible"`},
+		tsName: "AppLocaleView",
+		goType: reflect.TypeOf(domain.AppLocaleView{}),
+		overrides: map[string]string{
+			"thousand_separator": "ThousandSeparator",
+			"decimal_separator":  "DecimalSeparator",
+		},
+	},
+	{
+		tsName: "SavedSettingsView",
+		goType: reflect.TypeOf(domain.SavedSettingsView{}),
+		overrides: map[string]string{
+			"llm_provider":       `"openai_compatible"`,
+			"thousand_separator": "ThousandSeparator",
+			"decimal_separator":  "DecimalSeparator",
+		},
 	},
 	{tsName: "ModelDiscoveryView", goType: reflect.TypeOf(domain.ModelDiscoveryView{})},
 	{
 		tsName: "AppSettingsView",
 		goType: reflect.TypeOf(domain.AppSettingsView{}),
 		overrides: map[string]string{
-			"llm_provider": `"openai_compatible"`,
+			"llm_provider":       `"openai_compatible"`,
+			"thousand_separator": "ThousandSeparator",
+			"decimal_separator":  "DecimalSeparator",
 		},
 	},
 	{
@@ -257,6 +270,8 @@ func generateTypeScript() string {
 	buf.WriteString("// Run `bun run generate:types` to regenerate.\n\n")
 	buf.WriteString(`export type AccountType = "credit_card" | "debit_card" | "digital_wallet"` + "\n")
 	buf.WriteString(`export type AccountStatus = "provisional" | "confirmed"` + "\n")
+	buf.WriteString(`export type ThousandSeparator = "," | "." | " " | "'" | ""` + "\n")
+	buf.WriteString(`export type DecimalSeparator = "." | ","` + "\n")
 
 	for _, spec := range typeSpecs {
 		buf.WriteString("\nexport interface ")

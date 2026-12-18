@@ -53,6 +53,8 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 		CountryCode       string  `json:"country_code"`
 		Timezone          *string `json:"timezone"`
 		Currency          *string `json:"currency"`
+		ThousandSeparator *string `json:"thousand_separator"`
+		DecimalSeparator  *string `json:"decimal_separator"`
 		LlmBaseURL        *string `json:"llm_base_url"`
 		LlmModel          *string `json:"llm_model"`
 		LlmAssistantModel *string `json:"llm_assistant_model"`
@@ -67,9 +69,11 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 	switch body.Section {
 	case "locale":
 		res, err := domain.UpdateLocaleSettings(gdb, domain.UpdateLocaleInput{
-			CountryCode: body.CountryCode,
-			Timezone:    body.Timezone,
-			Currency:    body.Currency,
+			CountryCode:       body.CountryCode,
+			Timezone:          body.Timezone,
+			Currency:          body.Currency,
+			ThousandSeparator: body.ThousandSeparator,
+			DecimalSeparator:  body.DecimalSeparator,
 		})
 		if err != nil {
 			httpx.WriteDomainErrorWithFallback(w, err, http.StatusBadRequest)

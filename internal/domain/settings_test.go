@@ -50,7 +50,7 @@ func TestGetAppSettings_LiveModelsAndOfflineFallback(t *testing.T) {
 		t.Fatalf("saved settings = %+v, %v", config, err)
 	}
 	locale, err := GetAppLocale(gdb)
-	if err != nil || locale.Timezone != nil || locale.Currency != nil {
+	if err != nil || locale.Timezone != nil || locale.Currency != nil || locale.ThousandSeparator != "," || locale.DecimalSeparator != "." {
 		t.Fatalf("initial locale = %+v, %v", locale, err)
 	}
 	if probes.Load() != 0 {
@@ -154,5 +154,107 @@ func TestAssistantLLMRuntimeOverrideAndFallback(t *testing.T) {
 	}
 	if _, err := LoadAssistantLLMRuntime(gdb); err == nil {
 		t.Fatal("expected clear configuration error when both models are empty")
+	}
+}
+
+func TestUpdateLocaleSettings_NumberSeparators(t *testing.T) {
+	gdb, err := db.OpenDatabase(":memory:", false)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+
+	strPtr := func(v string) *string { return &v }
+
+	// Seed initial locale and lock currency by creating an account.
+	if _, err := UpdateLocaleSettings(gdb, UpdateLocaleInput{
+		CountryCode: "ID",
+		Timezone:    strPtr("Asia/Jakarta"),
+		Currency:    strPtr("IDR"),
+	}); err != nil {
+		t.Fatalf("seed locale: %v", err)
+	}
+	if err := gdb.Create(&db.Account{
+		ID:                    "acct-lock",
+		Name:                  "Checking",
+		Type:                  "debit_card",
+		Currency:              "IDR",
+		InitialBalanceAsOfUtc: "2026-11-23T00:00:00Z",
+		Status:                "confirmed",
+		CreatedAtUtc:          "2026-11-23T00:00:00Z",
+	}).Error; err != nil {
+		t.Fatalf("seed account: %v", err)
+	}
+
+	validPairs := [][2]string{
+		{" ", "."},
+		{"'", ","},
+		{"", "."},
+		{".", ","},
+		{",", "."},
+	}
+	for _, pair := range validPairs {
+		res, err := UpdateLocaleSettings(gdb, UpdateLocaleInput{
+			CountryCode:       "ID",
+			Timezone:          strPtr("Asia/Jakarta"),
+			Currency:          strPtr("IDR"),
+			ThousandSeparator: strPtr(pair[0]),
+			DecimalSeparator:  strPtr(pair[1]),
+		})
+		if err != nil {
+			t.Fatalf("expected valid pair %q/%q to succeed even when currencyLocked, got %v", pair[0], pair[1], err)
+		}
+		if res["thousand_separator"] != pair[0] || res["decimal_separator"] != pair[1] {
+			t.Fatalf("unexpected response for %q/%q: %+v", pair[0], pair[1], res)
+		}
+		locale, err := GetAppLocale(gdb)
+		if err != nil || locale.ThousandSeparator != pair[0] || locale.DecimalSeparator != pair[1] {
+			t.Fatalf("GetAppLocale after %q/%q = %+v, %v", pair[0], pair[1], locale, err)
+		}
+	}
+
+	// Partial update omitting separator fields preserves existing saved separators.
+	if _, err := UpdateLocaleSettings(gdb, UpdateLocaleInput{
+		CountryCode:       "ID",
+		Timezone:          strPtr("Asia/Jakarta"),
+		Currency:          strPtr("IDR"),
+		ThousandSeparator: strPtr(" "),
+		DecimalSeparator:  strPtr("."),
+	}); err != nil {
+		t.Fatalf("set space/dot: %v", err)
+	}
+	if _, err := UpdateLocaleSettings(gdb, UpdateLocaleInput{
+		CountryCode: "ID",
+		Timezone:    strPtr("Asia/Makassar"),
+		Currency:    strPtr("IDR"),
+	}); err != nil {
+		t.Fatalf("partial locale update: %v", err)
+	}
+	locale, err := GetAppLocale(gdb)
+	if err != nil || locale.ThousandSeparator != " " || locale.DecimalSeparator != "." {
+		t.Fatalf("expected partial update to preserve ' ' and '.', got %+v, %v", locale, err)
+	}
+
+	// Invalid characters and colliding pairs must be rejected.
+	invalidCases := []struct {
+		name     string
+		thousand string
+		decimal  string
+	}{
+		{"unsupported thousand underscore", "_", "."},
+		{"unsupported thousand minus", "-", "."},
+		{"unsupported decimal space", ",", " "},
+		{"colliding dot", ".", "."},
+		{"colliding comma", ",", ","},
+	}
+	for _, tc := range invalidCases {
+		if _, err := UpdateLocaleSettings(gdb, UpdateLocaleInput{
+			CountryCode:       "ID",
+			Timezone:          strPtr("Asia/Jakarta"),
+			Currency:          strPtr("IDR"),
+			ThousandSeparator: strPtr(tc.thousand),
+			DecimalSeparator:  strPtr(tc.decimal),
+		}); err == nil {
+			t.Fatalf("%s: expected validation error, got nil", tc.name)
+		}
 	}
 }

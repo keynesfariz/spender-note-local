@@ -18,9 +18,45 @@ import (
 
 var strictEmailRe = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 
+const (
+	defaultThousandSeparator = ","
+	defaultDecimalSeparator  = "."
+)
+
+func isValidThousandSeparator(sep string) bool {
+	return sep == "," || sep == "." || sep == " " || sep == "'" || sep == ""
+}
+
+func isValidDecimalSeparator(sep string) bool {
+	return sep == "." || sep == ","
+}
+
+func normalizeStoredSeparators(thousand, decimal string) (string, string) {
+	if !isValidThousandSeparator(thousand) {
+		thousand = defaultThousandSeparator
+	}
+	if !isValidDecimalSeparator(decimal) {
+		decimal = defaultDecimalSeparator
+	}
+	if thousand == decimal {
+		return defaultThousandSeparator, defaultDecimalSeparator
+	}
+	return thousand, decimal
+}
+
+func getNumberFormatConfig(gdb *gorm.DB) (string, string) {
+	var row db.AppSetting
+	if err := gdb.Select("thousand_separator, decimal_separator").First(&row, 1).Error; err != nil {
+		return defaultThousandSeparator, defaultDecimalSeparator
+	}
+	return normalizeStoredSeparators(row.ThousandSeparator, row.DecimalSeparator)
+}
+
 type AppLocaleView struct {
-	Timezone *string `json:"timezone"`
-	Currency *string `json:"currency"`
+	Timezone          *string `json:"timezone"`
+	Currency          *string `json:"currency"`
+	ThousandSeparator string  `json:"thousand_separator"`
+	DecimalSeparator  string  `json:"decimal_separator"`
 }
 
 type SavedSettingsView struct {
@@ -75,8 +111,23 @@ func IsCurrencyLocked(gdb *gorm.DB) bool {
 }
 
 func GetAppLocale(gdb *gorm.DB) (AppLocaleView, error) {
-	timezone, currency, err := getLocaleConfig(gdb)
-	return AppLocaleView{Timezone: timezone, Currency: currency}, err
+	var row db.AppSetting
+	if err := gdb.Select("timezone, currency, thousand_separator, decimal_separator").First(&row, 1).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return AppLocaleView{
+				ThousandSeparator: defaultThousandSeparator,
+				DecimalSeparator:  defaultDecimalSeparator,
+			}, nil
+		}
+		return AppLocaleView{}, err
+	}
+	thousandSep, decimalSep := normalizeStoredSeparators(row.ThousandSeparator, row.DecimalSeparator)
+	return AppLocaleView{
+		Timezone:          row.Timezone,
+		Currency:          row.Currency,
+		ThousandSeparator: thousandSep,
+		DecimalSeparator:  decimalSep,
+	}, nil
 }
 
 func settingsModelBaseURL(raw string) string {
@@ -95,8 +146,14 @@ func GetSavedSettings(gdb *gorm.DB) (*SavedSettingsView, error) {
 		}
 		return nil, err
 	}
+	thousandSep, decimalSep := normalizeStoredSeparators(row.ThousandSeparator, row.DecimalSeparator)
 	return &SavedSettingsView{
-		AppLocaleView:     AppLocaleView{Timezone: row.Timezone, Currency: row.Currency},
+		AppLocaleView: AppLocaleView{
+			Timezone:          row.Timezone,
+			Currency:          row.Currency,
+			ThousandSeparator: thousandSep,
+			DecimalSeparator:  decimalSep,
+		},
 		CountryCode:       row.CountryCode,
 		LlmProvider:       row.LlmProvider,
 		LlmBaseURL:        settingsModelBaseURL(row.LlmBaseURL),
@@ -156,9 +213,31 @@ func GetAppSettings(ctx context.Context, gdb *gorm.DB, probeBaseURLOverride stri
 }
 
 type UpdateLocaleInput struct {
-	CountryCode string  `json:"country_code"`
-	Timezone    *string `json:"timezone"`
-	Currency    *string `json:"currency"`
+	CountryCode       string  `json:"country_code"`
+	Timezone          *string `json:"timezone"`
+	Currency          *string `json:"currency"`
+	ThousandSeparator *string `json:"thousand_separator"`
+	DecimalSeparator  *string `json:"decimal_separator"`
+}
+
+func resolveLocaleSeparators(current db.AppSetting, input UpdateLocaleInput) (string, string, error) {
+	thousandSep, decimalSep := normalizeStoredSeparators(current.ThousandSeparator, current.DecimalSeparator)
+	if input.ThousandSeparator != nil {
+		if !isValidThousandSeparator(*input.ThousandSeparator) {
+			return "", "", &ValidationError{Message: fmt.Sprintf("Unsupported thousand separator: %q", *input.ThousandSeparator)}
+		}
+		thousandSep = *input.ThousandSeparator
+	}
+	if input.DecimalSeparator != nil {
+		if !isValidDecimalSeparator(*input.DecimalSeparator) {
+			return "", "", &ValidationError{Message: fmt.Sprintf("Unsupported decimal separator: %q", *input.DecimalSeparator)}
+		}
+		decimalSep = *input.DecimalSeparator
+	}
+	if thousandSep == decimalSep {
+		return "", "", &ValidationError{Message: "Thousand separator and decimal separator must be different."}
+	}
+	return thousandSep, decimalSep, nil
 }
 
 func UpdateLocaleSettings(gdb *gorm.DB, input UpdateLocaleInput) (map[string]string, error) {
@@ -184,6 +263,7 @@ func UpdateLocaleSettings(gdb *gorm.DB, input UpdateLocaleInput) (map[string]str
 		return nil, err
 	}
 
+	var savedThousand, savedDecimal string
 	err = gdb.Transaction(func(tx *gorm.DB) error {
 		var current db.AppSetting
 		if err := tx.First(&current, 1).Error; err != nil {
@@ -192,10 +272,18 @@ func UpdateLocaleSettings(gdb *gorm.DB, input UpdateLocaleInput) (map[string]str
 		if current.Currency != nil && *current.Currency != currency && IsCurrencyLocked(tx) {
 			return &ConflictError{Message: "Currency cannot be changed once accounts or transactions exist."}
 		}
+		thousandSep, decimalSep, sepErr := resolveLocaleSeparators(current, input)
+		if sepErr != nil {
+			return sepErr
+		}
+		savedThousand = thousandSep
+		savedDecimal = decimalSep
 		return tx.Model(&db.AppSetting{}).Where("id = 1").Updates(map[string]any{
-			"country_code": country.Code,
-			"timezone":     tz,
-			"currency":     currency,
+			"country_code":       country.Code,
+			"timezone":           tz,
+			"currency":           currency,
+			"thousand_separator": thousandSep,
+			"decimal_separator":  decimalSep,
 		}).Error
 	})
 	if err != nil {
@@ -203,9 +291,11 @@ func UpdateLocaleSettings(gdb *gorm.DB, input UpdateLocaleInput) (map[string]str
 	}
 
 	return map[string]string{
-		"country_code": country.Code,
-		"timezone":     tz,
-		"currency":     currency,
+		"country_code":       country.Code,
+		"timezone":           tz,
+		"currency":           currency,
+		"thousand_separator": savedThousand,
+		"decimal_separator":  savedDecimal,
 	}, nil
 }
 

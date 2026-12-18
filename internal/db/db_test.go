@@ -31,6 +31,12 @@ func TestOpenDatabase_FreshSchemaDefaultsAndIndexes(t *testing.T) {
 	if s.LlmModel != nil {
 		t.Fatalf("expected llm_model=nil, got %q", *s.LlmModel)
 	}
+	if s.ThousandSeparator != "," {
+		t.Fatalf("expected thousand_separator=',', got %q", s.ThousandSeparator)
+	}
+	if s.DecimalSeparator != "." {
+		t.Fatalf("expected decimal_separator='.', got %q", s.DecimalSeparator)
+	}
 
 	var mig struct {
 		Version int  `gorm:"column:version"`
@@ -39,8 +45,8 @@ func TestOpenDatabase_FreshSchemaDefaultsAndIndexes(t *testing.T) {
 	if err := gdb.Raw(`SELECT version, dirty FROM schema_migrations`).Scan(&mig).Error; err != nil {
 		t.Fatalf("read schema_migrations: %v", err)
 	}
-	if mig.Version != 5 || mig.Dirty {
-		t.Fatalf("expected schema_migrations version=5 dirty=false, got version=%d dirty=%v", mig.Version, mig.Dirty)
+	if mig.Version != 6 || mig.Dirty {
+		t.Fatalf("expected schema_migrations version=6 dirty=false, got version=%d dirty=%v", mig.Version, mig.Dirty)
 	}
 
 	for _, idxName := range []string{
@@ -529,4 +535,50 @@ func TestWarnLegacyDatabase_RealTempFiles(t *testing.T) {
 	if string(after) != string(sentinel) {
 		t.Errorf("legacy file must be untouched, got %q", after)
 	}
+}
+
+func TestOpenDatabase_UpgradeV5ToV6NumberSeparators(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "upgrade-v5.db")
+	gdb, err := OpenDatabase(path, false)
+	if err != nil {
+		t.Fatalf("seed db: %v", err)
+	}
+	if err := gdb.Exec(`UPDATE app_settings SET country_code = 'ID', timezone = 'Asia/Jakarta', currency = 'IDR' WHERE id = 1`).Error; err != nil {
+		t.Fatalf("seed locale: %v", err)
+	}
+	if err := gdb.Exec(`ALTER TABLE app_settings DROP COLUMN thousand_separator`).Error; err != nil {
+		t.Fatalf("drop thousand_separator: %v", err)
+	}
+	if err := gdb.Exec(`ALTER TABLE app_settings DROP COLUMN decimal_separator`).Error; err != nil {
+		t.Fatalf("drop decimal_separator: %v", err)
+	}
+	if err := gdb.Exec(`UPDATE schema_migrations SET version = 5, dirty = 0`).Error; err != nil {
+		t.Fatalf("stamp v5: %v", err)
+	}
+	sqlDB, _ := gdb.DB()
+	_ = sqlDB.Close()
+
+	upgraded, err := OpenDatabase(path, false)
+	if err != nil {
+		t.Fatalf("upgrade v5 -> v6: %v", err)
+	}
+	var s AppSetting
+	if err := upgraded.First(&s, 1).Error; err != nil {
+		t.Fatalf("load upgraded app_settings: %v", err)
+	}
+	if s.CountryCode == nil || *s.CountryCode != "ID" || s.Currency == nil || *s.Currency != "IDR" {
+		t.Fatalf("existing locale fields were not preserved: %+v", s)
+	}
+	if s.ThousandSeparator != "," || s.DecimalSeparator != "." {
+		t.Fatalf("expected default separators ',' and '.', got %q and %q", s.ThousandSeparator, s.DecimalSeparator)
+	}
+	sqlDB2, _ := upgraded.DB()
+	_ = sqlDB2.Close()
+
+	reopened, err := OpenDatabase(path, false)
+	if err != nil {
+		t.Fatalf("idempotent reopen at v6: %v", err)
+	}
+	sqlDB3, _ := reopened.DB()
+	_ = sqlDB3.Close()
 }

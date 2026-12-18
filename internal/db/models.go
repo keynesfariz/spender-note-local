@@ -10,6 +10,8 @@ type AppSetting struct {
 	CountryCode       *string `gorm:"column:country_code" json:"country_code"`
 	Timezone          *string `gorm:"column:timezone" json:"timezone"`
 	Currency          *string `gorm:"column:currency" json:"currency"`
+	ThousandSeparator string  `gorm:"column:thousand_separator;not null;default:," json:"thousand_separator"`
+	DecimalSeparator  string  `gorm:"column:decimal_separator;not null;default:." json:"decimal_separator"`
 	LlmProvider       string  `gorm:"column:llm_provider;not null;default:openai_compatible" json:"llm_provider"`
 	LlmBaseURL        string  `gorm:"column:llm_base_url;not null;default:http://localhost:9931/v1" json:"llm_base_url"`
 	LlmModel          *string `gorm:"column:llm_model" json:"llm_model"`

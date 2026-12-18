@@ -25,8 +25,11 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 ## Quality & Verification (`ce-work`)
 
 - Invoke Fallow via `bunx fallow` (installed as a local `devDependency`).
-- `bun run lint` runs `eslint && bunx fallow audit` (`bun run audit` runs `bunx fallow audit` standalone).
-- During `ce-work`, run `bunx fallow audit --format json --quiet --explain --gate-marker agent` before incremental commits and before shipping; fix any newly introduced `fail` findings before proceeding.
+- During `ce-work`, run `bun run lint` before each incremental commit and before shipping. It runs these steps in order and stops on failure.
+  1. Apply ESLint fixes with `eslint --fix`.
+  2. Run Prettier through `bun run format`.
+  3. Audit the resulting code with `bun run audit --format json --quiet --explain --gate-marker agent`.
+- Fix newly introduced Fallow `fail` findings and any remaining lint errors, then rerun the workflow. Review automatic edits before committing.
 
 ---
 

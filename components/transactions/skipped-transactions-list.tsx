@@ -1,7 +1,8 @@
 "use client"
 
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { ChevronDownIcon } from "lucide-react"
 import { CategoryBadge } from "@/components/categories/category-badge"
 import { PaginationControls } from "@/components/pagination-controls"
 import { TransactionListErrorAlert } from "@/components/transactions/transaction-list-error-alert"
@@ -11,6 +12,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useNumberFormat } from "@/hooks/use-number-format"
 import { categoriesQuery } from "@/lib/api/categories"
+import { skippedEmailBodyQuery } from "@/lib/api/triage"
 import {
   type ApplyTriageVerdictInput,
   type GhostRowItem,
@@ -172,6 +174,57 @@ function SkippedRowActions({
   )
 }
 
+function SkippedEmailPreview({ emailId }: { emailId: string }) {
+  const [open, setOpen] = useState(false)
+  const body = useQuery(skippedEmailBodyQuery(emailId, open))
+
+  return (
+    <div className="col-span-full min-w-0 space-y-2">
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        className="-ml-2.5 text-muted-foreground"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronDownIcon aria-hidden className={open ? "rotate-180" : ""} />
+        {open ? "Hide email" : "Show email"}
+      </Button>
+      {open && body.isPending && (
+        <p role="status" className="text-xs text-muted-foreground">
+          Loading email…
+        </p>
+      )}
+      {open && body.isError && (
+        <div className="flex items-center gap-2">
+          <p role="alert" className="text-xs text-destructive">
+            {body.error.message}
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => void body.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+      {open && body.isSuccess && (
+        <div
+          role="group"
+          aria-label="Email body"
+          tabIndex={body.data.cleanedText ? 0 : undefined}
+          className="max-h-56 overflow-auto rounded-md border bg-muted/30 p-3 text-sm wrap-anywhere whitespace-pre-wrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {body.data.cleanedText || "No email body available."}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function SkippedTransactionRow({
   ghost,
   categoryIcon,
@@ -210,8 +263,8 @@ function SkippedTransactionRow({
 
   return (
     <li>
-      <div className="flex flex-col gap-3 rounded-xl border border-dashed border-input bg-muted/35 p-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1 space-y-1.5">
+      <div className="grid grid-cols-1 gap-x-3 gap-y-2 rounded-xl border border-dashed border-input bg-muted/35 p-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate font-semibold text-foreground">
               {ghostTitle}
@@ -231,7 +284,7 @@ function SkippedTransactionRow({
             <p className="text-xs text-muted-foreground">{framingLine}</p>
           )}
         </div>
-        <div className="flex shrink-0 flex-col gap-2 sm:items-end sm:text-right">
+        <div className="flex flex-col gap-2 sm:items-end sm:text-right">
           <div>
             <span className="block font-semibold break-all tabular-nums">
               {formattedAmount}
@@ -249,6 +302,7 @@ function SkippedTransactionRow({
             onTriageVerdict={onTriageVerdict}
           />
         </div>
+        <SkippedEmailPreview emailId={ghost.email_id} />
       </div>
     </li>
   )

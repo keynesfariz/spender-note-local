@@ -17,11 +17,11 @@
     "db:backup": "set -a; [ -f .env.local ] && . ./.env.local; set +a; DB=\"${DATABASE_PATH:-data/cashnote.db}\" && DIR=$(dirname \"$DB\") && BASE=$(basename \"$DB\") && OUT=\"$DIR/$(date +%Y%m%d-%H%M)-$BASE\" && test -f \"$DB\" && sqlite3 \"$DB\" \".backup \\\"$OUT\\\"\" && chmod 600 \"$OUT\" && echo \"$OUT\""
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@tanstack/ai": "^1.15.0",
     "@tanstack/ai-openai": "^1.5.0",
     "@tanstack/ai-react": "^1.5.0",
-    "@tanstack/react-query": "^5.108.8",
+    "@tanstack/react-query": "^5.108.9",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
@@ -47,7 +47,7 @@
     "eslint-config-next": "16.5.3",
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-better-tailwindcss": "^4.12.0",
-    "fallow": "^3.59.0",
+    "fallow": "^3.59.1",
     "happy-dom": "^21.0.4",
     "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",

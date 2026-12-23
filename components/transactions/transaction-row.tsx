@@ -1,4 +1,10 @@
-import { Clock3Icon, PencilIcon } from "lucide-react"
+import {
+  ArrowDownLeftIcon,
+  ArrowLeftRightIcon,
+  ArrowUpRightIcon,
+  Clock3Icon,
+  PencilIcon,
+} from "lucide-react"
 import { memo, useRef } from "react"
 import { CategoryBadge } from "@/components/categories/category-badge"
 import { IconTooltip } from "@/components/icon-tooltip"
@@ -10,10 +16,36 @@ import { Separator } from "@/components/ui/separator"
 import { type TransactionListItem } from "@/lib/api/types.generated"
 import type { NumberFormatConfig } from "@/lib/number-format"
 import {
+  formatSignedTransactionAmount,
   formatTransactionAmount,
   formatUtcInTimezone,
   transactionKindLabel,
 } from "@/lib/format"
+
+const KIND_PRESENTATION = {
+  expense: {
+    Icon: ArrowUpRightIcon,
+    iconClass: "bg-expense/10 text-expense",
+    amountClass: "text-expense",
+  },
+  income: {
+    Icon: ArrowDownLeftIcon,
+    iconClass: "bg-income/10 text-income",
+    amountClass: "text-income",
+  },
+  transfer: {
+    Icon: ArrowLeftRightIcon,
+    iconClass: "bg-muted text-muted-foreground",
+    amountClass: "text-muted-foreground",
+  },
+} as const
+
+function getKindPresentation(kind: TransactionListItem["kind"]) {
+  return (
+    KIND_PRESENTATION[kind as keyof typeof KIND_PRESENTATION] ??
+    KIND_PRESENTATION.expense
+  )
+}
 
 function sourceBadgeLabel(tx: TransactionListItem): string {
   if (tx.sourceCount > 1) return `${tx.sourceCount} emails`
@@ -122,7 +154,10 @@ export const TransactionRow = memo(function TransactionRow({
   const shiftKeyRef = useRef(false)
   const title = tx.remark
   const kindLabel = transactionKindLabel(tx.kind)
+  const presentation = getKindPresentation(tx.kind)
+  const KindIcon = presentation.Icon
   const formattedAmount = formatTransactionAmount(tx, numberFormat)
+  const signedAmount = formatSignedTransactionAmount(tx, numberFormat)
   const editedSuffix = tx.manual_override === 1 ? ", edited" : ""
   const foreignSuffix = tx.isForeignCurrency
     ? ` · Foreign (${tx.currency})`
@@ -155,6 +190,15 @@ export const TransactionRow = memo(function TransactionRow({
         >
           <span className="min-w-0 space-y-1">
             <span className="flex items-center gap-2">
+              <IconTooltip label={kindLabel}>
+                <span
+                  data-slot="transaction-kind-icon"
+                  aria-hidden="true"
+                  className={`inline-flex size-5 shrink-0 items-center justify-center rounded-md ${presentation.iconClass}`}
+                >
+                  <KindIcon className="size-3.5" aria-hidden="true" />
+                </span>
+              </IconTooltip>
               <span className="truncate font-semibold">{title}</span>
               {tx.manual_override === 1 && (
                 <IconTooltip label="Edited">
@@ -171,7 +215,6 @@ export const TransactionRow = memo(function TransactionRow({
             />
           </span>
           <span className="flex flex-wrap items-center gap-1.5 sm:col-start-1 sm:row-start-2">
-            <Badge variant="outline">{kindLabel}</Badge>
             <CategoryBadge category={tx.category} icon={categoryIcon} />
             {(tx.tags ?? []).map((tag) => (
               <Badge
@@ -184,8 +227,11 @@ export const TransactionRow = memo(function TransactionRow({
             ))}
           </span>
           <span className="min-w-0 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:text-right">
-            <span className="block font-semibold break-all tabular-nums">
-              {formattedAmount}
+            <span
+              data-slot="transaction-amount"
+              className={`block font-semibold break-all tabular-nums ${presentation.amountClass}`}
+            >
+              {signedAmount}
             </span>
             <span className="block text-xs text-muted-foreground">
               {sourceBadgeLabel(tx)}

@@ -288,7 +288,7 @@ export function TransactionListFilters({
         />
       </div>
 
-      <InlineTransactionSelect
+      <PlainTransactionFilter
         items={TRANSACTION_TYPE_OPTIONS}
         value={typeSelectValue}
         onValueChange={(next) =>
@@ -296,7 +296,7 @@ export function TransactionListFilters({
         }
         label="Filter by type"
         placeholder="All types"
-        triggerClassName="w-28"
+        triggerClassName="w-28 border-transparent bg-transparent shadow-none"
       />
 
       <CategoryFilterSelect
@@ -306,13 +306,13 @@ export function TransactionListFilters({
         onChange={actions.onCategoryChange}
       />
 
-      <InlineTransactionSelect
+      <PlainTransactionFilter
         items={TRANSACTION_SORT_OPTIONS}
         value={values.sort}
         onValueChange={(next) => actions.onSortChange(next ?? "newest")}
         label="Sort transactions"
         placeholder="Newest first"
-        triggerClassName="w-36"
+        triggerClassName="w-36 border-transparent bg-transparent shadow-none"
       />
 
       <ExtraFiltersPopover
@@ -337,56 +337,24 @@ export function TransactionListFilters({
   )
 }
 
-function InlineTransactionSelect<Value extends string>({
-  items,
-  value,
-  onValueChange,
-  label,
-  placeholder,
-  triggerClassName,
-}: {
-  items: readonly { value: Value; label: string }[]
-  value: Value
-  onValueChange: (value: Value | null) => void
-  label: string
-  placeholder: string
-  triggerClassName: string
-}) {
-  return (
-    <Select items={items} value={value} onValueChange={onValueChange}>
-      <SelectTrigger
-        className={`${triggerClassName} border-transparent bg-transparent shadow-none`}
-        aria-label={label}
-      >
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
-            {item.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
-}
-
 function PlainTransactionFilter<Value extends string>({
   items,
   value,
   onValueChange,
   label,
   placeholder,
+  triggerClassName = "w-full",
 }: {
   items: readonly { value: Value; label: string }[]
   value: Value
   onValueChange: (value: Value | null) => void
   label: string
   placeholder: string
+  triggerClassName?: string
 }) {
   return (
     <Select items={items} value={value} onValueChange={onValueChange}>
-      <SelectTrigger className="w-full" aria-label={label}>
+      <SelectTrigger className={triggerClassName} aria-label={label}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

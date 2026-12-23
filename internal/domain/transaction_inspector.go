@@ -65,35 +65,16 @@ func GetTransactionInspector(gdb *gorm.DB, id string, scope *ListTransactionsPar
 	}, nil
 }
 
-func neighborQuerySpec(sortKey string, isPrev bool) (string, string, bool, error) {
-	switch strings.TrimSpace(sortKey) {
-	case "", "newest":
-		if isPrev {
-			return ">", "t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", false, nil
-		}
-		return "<", "t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", false, nil
-	case "oldest":
-		if isPrev {
-			return "<", "t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", false, nil
-		}
-		return ">", "t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", false, nil
-	case "amount_desc":
-		if isPrev {
-			return ">|>", "t.amount_minor ASC, t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", true, nil
-		}
-		return "<|<", "t.amount_minor DESC, t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", true, nil
-	case "amount_asc":
-		if isPrev {
-			return "<|>", "t.amount_minor DESC, t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", true, nil
-		}
-		return ">|<", "t.amount_minor ASC, t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", true, nil
-	default:
-		return "", "", false, &ValidationError{Message: "Invalid transaction sort."}
+func neighborCompareOp(desc, isPrev bool) string {
+	if desc == isPrev {
+		return ">"
 	}
+	return "<"
 }
 
 func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scope ListTransactionsParams) (*TransactionInspectorNeighbors, error) {
-	if _, err := resolveTransactionSortOrder(scope.Sort); err != nil {
+	sortSpec, err := resolveTransactionSortSpec(scope.Sort)
+	if err != nil {
 		return nil, err
 	}
 	tz := "UTC"
@@ -109,37 +90,32 @@ func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scop
 	}
 
 	queryNeighbor := func(isPrev bool) (*string, error) {
-		opSpec, orderBy, byAmount, err := neighborQuerySpec(scope.Sort, isPrev)
-		if err != nil {
-			return nil, err
+		orderSpec := sortSpec
+		if isPrev {
+			orderSpec.amountDesc = !orderSpec.amountDesc
+			orderSpec.dateDesc = !orderSpec.dateDesc
 		}
-		var predicate string
-		var qArgs []any
-		if byAmount {
-			parts := strings.Split(opSpec, "|")
-			amtOp, dateOp := parts[0], parts[1]
-			predicate = `(t.amount_minor ` + amtOp + ` ? OR (t.amount_minor = ? AND (t.occurred_at_utc ` + dateOp + ` ? OR (t.occurred_at_utc = ? AND t.created_at_utc ` + dateOp + ` ?) OR (t.occurred_at_utc = ? AND t.created_at_utc = ? AND t.id ` + dateOp + ` ?))))`
-			qArgs = append(append([]any{}, args...),
-				current.AmountMinor,
-				current.AmountMinor,
-				current.OccurredAtUtc,
-				current.OccurredAtUtc, current.CreatedAtUtc,
-				current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
-			)
-		} else {
-			predicate = `(t.occurred_at_utc ` + opSpec + ` ? OR (t.occurred_at_utc = ? AND t.created_at_utc ` + opSpec + ` ?) OR (t.occurred_at_utc = ? AND t.created_at_utc = ? AND t.id ` + opSpec + ` ?))`
-			qArgs = append(append([]any{}, args...),
-				current.OccurredAtUtc,
-				current.OccurredAtUtc, current.CreatedAtUtc,
-				current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
-			)
+		dateOp := neighborCompareOp(sortSpec.dateDesc, isPrev)
+		datePredicate := `(t.occurred_at_utc ` + dateOp + ` ? OR (t.occurred_at_utc = ? AND t.created_at_utc ` + dateOp + ` ?) OR (t.occurred_at_utc = ? AND t.created_at_utc = ? AND t.id ` + dateOp + ` ?))`
+		dateArgs := []any{
+			current.OccurredAtUtc,
+			current.OccurredAtUtc, current.CreatedAtUtc,
+			current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
+		}
+		predicate := datePredicate
+		qArgs := append(append([]any{}, args...), dateArgs...)
+		if sortSpec.byAmount {
+			amtOp := neighborCompareOp(sortSpec.amountDesc, isPrev)
+			predicate = `(t.amount_minor ` + amtOp + ` ? OR (t.amount_minor = ? AND ` + datePredicate + `))`
+			qArgs = append(append([]any{}, args...), current.AmountMinor, current.AmountMinor)
+			qArgs = append(qArgs, dateArgs...)
 		}
 		qConds := append(append([]string{}, conds...), predicate)
 		var rows []struct {
 			ID string `gorm:"column:id"`
 		}
 		if err := gdb.Raw(
-			`SELECT t.id FROM transactions t WHERE `+strings.Join(qConds, " AND ")+` ORDER BY `+orderBy+` LIMIT 1`,
+			`SELECT t.id FROM transactions t WHERE `+strings.Join(qConds, " AND ")+` ORDER BY `+orderSpec.orderBy()+` LIMIT 1`,
 			qArgs...,
 		).Scan(&rows).Error; err != nil {
 			return nil, err

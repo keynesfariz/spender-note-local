@@ -765,18 +765,40 @@ type transactionListQuery struct {
 	orderBy     string
 }
 
-func resolveTransactionSortOrder(sortKey string) (string, error) {
+type transactionSortSpec struct {
+	byAmount   bool
+	amountDesc bool
+	dateDesc   bool
+}
+
+func (s transactionSortSpec) orderBy() string {
+	dateDir := "ASC"
+	if s.dateDesc {
+		dateDir = "DESC"
+	}
+	dateClause := "t.occurred_at_utc " + dateDir + ", t.created_at_utc " + dateDir + ", t.id " + dateDir
+	if !s.byAmount {
+		return dateClause
+	}
+	amtDir := "ASC"
+	if s.amountDesc {
+		amtDir = "DESC"
+	}
+	return "t.amount_minor " + amtDir + ", " + dateClause
+}
+
+func resolveTransactionSortSpec(sortKey string) (transactionSortSpec, error) {
 	switch strings.TrimSpace(sortKey) {
 	case "", "newest":
-		return "t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", nil
+		return transactionSortSpec{dateDesc: true}, nil
 	case "oldest":
-		return "t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", nil
+		return transactionSortSpec{dateDesc: false}, nil
 	case "amount_desc":
-		return "t.amount_minor DESC, t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", nil
+		return transactionSortSpec{byAmount: true, amountDesc: true, dateDesc: true}, nil
 	case "amount_asc":
-		return "t.amount_minor ASC, t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", nil
+		return transactionSortSpec{byAmount: true, amountDesc: false, dateDesc: true}, nil
 	default:
-		return "", &ValidationError{Message: "Invalid transaction sort."}
+		return transactionSortSpec{}, &ValidationError{Message: "Invalid transaction sort."}
 	}
 }
 
@@ -827,7 +849,7 @@ func resolveLedgerScope(params *ListTransactionsParams, tz string, now time.Time
 }
 
 func buildTransactionListQuery(params ListTransactionsParams, tz string) (transactionListQuery, error) {
-	orderBy, err := resolveTransactionSortOrder(params.Sort)
+	sortSpec, err := resolveTransactionSortSpec(params.Sort)
 	if err != nil {
 		return transactionListQuery{}, err
 	}
@@ -838,7 +860,7 @@ func buildTransactionListQuery(params ListTransactionsParams, tz string) (transa
 	q := transactionListQuery{
 		rangeArgs: rangeArgs,
 		args:      args,
-		orderBy:   orderBy,
+		orderBy:   sortSpec.orderBy(),
 	}
 	if len(rangeConds) > 0 {
 		q.rangeWhere = "WHERE " + strings.Join(rangeConds, " AND ")

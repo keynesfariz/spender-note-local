@@ -62,6 +62,8 @@ async function renderFilters(t: TestContext, props: FilterProps) {
     Event: window.Event,
     MouseEvent: window.MouseEvent,
     KeyboardEvent: window.KeyboardEvent,
+    MutationObserver: window.MutationObserver,
+    ResizeObserver: window.ResizeObserver,
     getComputedStyle: window.getComputedStyle.bind(window),
     requestAnimationFrame: (cb: FrameRequestCallback) =>
       setTimeout(() => cb(0), 0),
@@ -84,9 +86,8 @@ async function renderFilters(t: TestContext, props: FilterProps) {
 
   const { createRoot } = await import("react-dom/client")
   const { flushSync } = await import("react-dom")
-  const { TransactionListFilters: Filters } = await import(
-    "./transaction-list-filters"
-  )
+  const { TransactionListFilters: Filters } =
+    await import("./transaction-list-filters")
 
   const container = document.createElement("div")
   document.body.appendChild(container)
@@ -165,4 +166,49 @@ test("Reset button appears when only sort is non-default", async (t) => {
     b.textContent?.includes("Reset")
   )
   assert.ok(resetBtn, "Reset button should appear when sort is non-default")
+})
+
+test("Selecting Type and Sort options invokes callbacks with normalized values", async (t) => {
+  const typeCalls: ("expense" | "income" | "transfer" | null)[] = []
+  const sortCalls: TransactionSort[] = []
+  const { container, document, flushSync } = await renderFilters(
+    t,
+    makeProps({
+      values: { type: "income", sort: "newest" },
+      actions: {
+        onTypeChange: (value) => typeCalls.push(value),
+        onSortChange: (value) => sortCalls.push(value),
+      },
+    })
+  )
+
+  const typeTrigger = container.querySelector('[aria-label="Filter by type"]')
+  assert.ok(typeTrigger)
+  flushSync(() => {
+    ;(typeTrigger as unknown as { click: () => void }).click()
+  })
+  const allTypesOption = Array.from(
+    document.querySelectorAll('[role="option"]')
+  ).find((el) => el.textContent?.trim() === "All types")
+  assert.ok(allTypesOption, "All types option should render in listbox")
+  flushSync(() => {
+    ;(allTypesOption as unknown as { click: () => void }).click()
+  })
+  assert.deepEqual(typeCalls, [null])
+
+  const sortTrigger = container.querySelector(
+    '[aria-label="Sort transactions"]'
+  )
+  assert.ok(sortTrigger)
+  flushSync(() => {
+    ;(sortTrigger as unknown as { click: () => void }).click()
+  })
+  const largestOption = Array.from(
+    document.querySelectorAll('[role="option"]')
+  ).find((el) => el.textContent?.trim() === "Largest amount")
+  assert.ok(largestOption, "Largest amount option should render in listbox")
+  flushSync(() => {
+    ;(largestOption as unknown as { click: () => void }).click()
+  })
+  assert.deepEqual(sortCalls, ["amount_desc"])
 })

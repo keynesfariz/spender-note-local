@@ -202,6 +202,7 @@ function useConfiguredTransactionsController({
       untagged: null,
       uncategorized: null,
       type: null,
+      sort: null,
       minAmount: null,
       maxAmount: null,
     })
@@ -333,6 +334,8 @@ function ConfiguredTransactionsView({
               tag: queryState.filters.tag,
               accountId: queryState.filters.accountId,
               source: queryState.filters.source,
+              type: queryState.filters.type,
+              sort: queryState.filters.sort,
               unreviewedOnly: queryState.filters.unreviewed,
             },
             options: controller.filterOptions,
@@ -343,6 +346,8 @@ function ConfiguredTransactionsView({
             onAccountIdChange: (accountId) =>
               controller.updateFilters({ accountId }),
             onSourceChange: (source) => controller.updateFilters({ source }),
+            onTypeChange: (type) => controller.updateFilters({ type }),
+            onSortChange: (sort) => controller.updateFilters({ sort }),
             onResetFilters: controller.handleResetFilters,
           }}
           unreviewedOnly={queryState.filters.unreviewed}

@@ -254,6 +254,12 @@ type TransactionsLedgerTabPanelProps = {
     onSourceChange: ComponentProps<
       typeof TransactionListFilters
     >["actions"]["onSourceChange"]
+    onTypeChange: ComponentProps<
+      typeof TransactionListFilters
+    >["actions"]["onTypeChange"]
+    onSortChange: ComponentProps<
+      typeof TransactionListFilters
+    >["actions"]["onSortChange"]
     onResetFilters: () => void
   }
   unreviewedOnly: boolean
@@ -304,6 +310,8 @@ export function TransactionsLedgerTabPanel(
               onTagChange: filters.onTagChange,
               onAccountIdChange: filters.onAccountIdChange,
               onSourceChange: filters.onSourceChange,
+              onTypeChange: filters.onTypeChange,
+              onSortChange: filters.onSortChange,
               onResetFilters: filters.onResetFilters,
             }}
           />

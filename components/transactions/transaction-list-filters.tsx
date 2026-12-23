@@ -17,9 +17,33 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+import type { TransactionSort } from "@/lib/api/transactions"
 import type { TransactionSourceFilter } from "@/lib/transaction-ledger"
 
 export type { TransactionSourceFilter }
+
+type TransactionKindFilter = "expense" | "income" | "transfer"
+type TypeSelectValue = "all" | TransactionKindFilter
+
+const TRANSACTION_TYPE_OPTIONS: readonly {
+  value: TypeSelectValue
+  label: string
+}[] = [
+  { value: "all", label: "All types" },
+  { value: "expense", label: "Expense" },
+  { value: "income", label: "Income" },
+  { value: "transfer", label: "Transfer" },
+]
+
+const TRANSACTION_SORT_OPTIONS: readonly {
+  value: TransactionSort
+  label: string
+}[] = [
+  { value: "newest", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
+  { value: "amount_desc", label: "Largest amount" },
+  { value: "amount_asc", label: "Smallest amount" },
+]
 
 const TRANSACTION_SOURCE_OPTIONS: readonly {
   value: TransactionSourceFilter
@@ -37,6 +61,8 @@ type TransactionListFilterValues = {
   tag: string
   accountId: string
   source: TransactionSourceFilter
+  type: TransactionKindFilter | null
+  sort: TransactionSort
   unreviewedOnly: boolean
 }
 
@@ -53,6 +79,8 @@ type TransactionListFilterActions = {
   onTagChange: (value: string) => void
   onAccountIdChange: (value: string) => void
   onSourceChange: (value: TransactionSourceFilter) => void
+  onTypeChange: (value: TransactionKindFilter | null) => void
+  onSortChange: (value: TransactionSort) => void
   onResetFilters: () => void
 }
 
@@ -116,7 +144,7 @@ function CategoryFilterSelect({
       onValueChange={(nextValue) => onChange(nextValue ?? "")}
     >
       <SelectTrigger
-        className="w-44 border-transparent bg-transparent shadow-none"
+        className="w-36 border-transparent bg-transparent shadow-none"
         aria-label="Filter by category"
       >
         <SelectValue placeholder="All categories" />
@@ -214,6 +242,20 @@ function ExtraFiltersPopover({
   )
 }
 
+function hasActiveToolbarControls(
+  values: TransactionListFilterValues,
+  extraFilterCount: number
+): boolean {
+  return [
+    values.search,
+    values.category,
+    values.type,
+    values.sort !== "newest",
+    extraFilterCount > 0,
+    values.unreviewedOnly,
+  ].some(Boolean)
+}
+
 export function TransactionListFilters({
   values,
   options,
@@ -231,16 +273,12 @@ export function TransactionListFilters({
     values.accountId,
     values.source
   )
-  const hasAnyFilter = Boolean(
-    values.search ||
-    values.category ||
-    extraFilterCount > 0 ||
-    values.unreviewedOnly
-  )
+  const showReset = hasActiveToolbarControls(values, extraFilterCount)
+  const typeSelectValue: TypeSelectValue = values.type ?? "all"
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div ref={searchWrapRef} className="min-w-0 flex-[1_1_14rem]">
+    <div className="flex flex-wrap items-center gap-1.5">
+      <div ref={searchWrapRef} className="min-w-40 flex-1">
         <DebouncedSearchInput
           key={values.searchResetKey}
           label="Search transactions"
@@ -250,11 +288,31 @@ export function TransactionListFilters({
         />
       </div>
 
+      <InlineTransactionSelect
+        items={TRANSACTION_TYPE_OPTIONS}
+        value={typeSelectValue}
+        onValueChange={(next) =>
+          actions.onTypeChange(!next || next === "all" ? null : next)
+        }
+        label="Filter by type"
+        placeholder="All types"
+        triggerClassName="w-28"
+      />
+
       <CategoryFilterSelect
         items={options.categoryFilterItems}
         value={values.category}
         categoryIconMap={options.categoryIconMap}
         onChange={actions.onCategoryChange}
+      />
+
+      <InlineTransactionSelect
+        items={TRANSACTION_SORT_OPTIONS}
+        value={values.sort}
+        onValueChange={(next) => actions.onSortChange(next ?? "newest")}
+        label="Sort transactions"
+        placeholder="Newest first"
+        triggerClassName="w-36"
       />
 
       <ExtraFiltersPopover
@@ -269,13 +327,47 @@ export function TransactionListFilters({
         onSourceChange={actions.onSourceChange}
       />
 
-      {hasAnyFilter && (
+      {showReset && (
         <Button type="button" variant="ghost" onClick={actions.onResetFilters}>
           <RotateCcwIcon aria-hidden="true" />
           Reset
         </Button>
       )}
     </div>
+  )
+}
+
+function InlineTransactionSelect<Value extends string>({
+  items,
+  value,
+  onValueChange,
+  label,
+  placeholder,
+  triggerClassName,
+}: {
+  items: readonly { value: Value; label: string }[]
+  value: Value
+  onValueChange: (value: Value | null) => void
+  label: string
+  placeholder: string
+  triggerClassName: string
+}) {
+  return (
+    <Select items={items} value={value} onValueChange={onValueChange}>
+      <SelectTrigger
+        className={`${triggerClassName} border-transparent bg-transparent shadow-none`}
+        aria-label={label}
+      >
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 

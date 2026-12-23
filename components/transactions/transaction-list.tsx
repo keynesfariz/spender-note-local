@@ -164,7 +164,7 @@ function TransactionListDefaultToolbar({
   onToggleSelectAllPage: (checked: boolean) => void
 }) {
   return (
-    <div className="transaction-list-toolbar flex flex-wrap items-center gap-2 rounded-4xl border border-border bg-card p-1 **:data-[slot=input]:bg-transparent **:data-[slot=input]:not-focus-visible:border-transparent">
+    <div className="transaction-list-toolbar flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-1 **:data-[slot=input]:bg-transparent **:data-[slot=input]:not-focus-visible:border-transparent lg:rounded-4xl">
       <IconTooltip label="Select all on page (Shift+Click for range)">
         <Checkbox
           aria-label="Select all on page"
@@ -177,13 +177,19 @@ function TransactionListDefaultToolbar({
       </IconTooltip>
       {filters && (
         <>
-          <span aria-hidden="true" className="h-4 w-px bg-border" />
+          <span
+            aria-hidden="true"
+            className="hidden h-4 w-px bg-border lg:inline-block"
+          />
           <div className="min-w-0 flex-1">{filters}</div>
         </>
       )}
       {toolbarEnd && (
         <>
-          <span aria-hidden="true" className="h-4 w-px bg-border" />
+          <span
+            aria-hidden="true"
+            className="hidden h-4 w-px bg-border lg:inline-block"
+          />
           {toolbarEnd}
         </>
       )}

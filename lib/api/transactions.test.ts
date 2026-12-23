@@ -59,6 +59,27 @@ test("buildTransactionsSearchParams returns empty search params when params are 
   assert.equal(buildTransactionsSearchParams().toString(), "")
 })
 
+test("appendTransactionFilterParams and buildTransactionsSearchParams serialize sort only when present", () => {
+  const sp = new URLSearchParams()
+  appendTransactionFilterParams(sp, { sort: "amount_asc" })
+  assert.equal(sp.toString(), "sort=amount_asc")
+
+  const defaultSp = buildTransactionsSearchParams({
+    ledgerRange: "dates",
+    page: 1,
+    pageSize: 25,
+  })
+  assert.equal(defaultSp.get("sort"), null)
+
+  const sortedSp = buildTransactionsSearchParams({
+    ledgerRange: "dates",
+    sort: "amount_desc",
+    page: 1,
+    pageSize: 25,
+  })
+  assert.equal(sortedSp.get("sort"), "amount_desc")
+})
+
 type CapturedRequest = { url: string; init?: RequestInit }
 
 function installFetchMock(): CapturedRequest[] {

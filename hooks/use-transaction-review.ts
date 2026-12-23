@@ -70,6 +70,7 @@ function useNeighborScope(params: LedgerParams): TransactionInspectorScope {
       sourceType: params.sourceType,
       destinationAccountType: params.destinationAccountType,
       search: params.search,
+      sort: params.sort,
       unreviewedOnly: params.unreviewedOnly,
     }),
     [
@@ -79,6 +80,7 @@ function useNeighborScope(params: LedgerParams): TransactionInspectorScope {
       params.kind,
       params.month,
       params.search,
+      params.sort,
       params.sourceType,
       params.tag,
       params.unreviewedOnly,

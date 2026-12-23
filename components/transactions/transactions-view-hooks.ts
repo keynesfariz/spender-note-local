@@ -39,6 +39,7 @@ import {
   getTotalPages,
   selectAllIds,
   toggleSelectedId,
+  TRANSACTION_SORT_VALUES,
   TRANSACTION_SOURCE_VALUES,
 } from "@/lib/transaction-ledger"
 import {
@@ -351,6 +352,7 @@ export function useLedgerQueryState(
     tag: parseAsString.withDefault(""),
     accountId: parseAsString.withDefault("all"),
     source: parseAsStringLiteral(TRANSACTION_SOURCE_VALUES).withDefault("all"),
+    sort: parseAsStringLiteral(TRANSACTION_SORT_VALUES).withDefault("newest"),
     unreviewed: parseAsBoolean.withDefault(false),
     untagged: parseAsBoolean.withDefault(false),
     uncategorized: parseAsBoolean.withDefault(false),
@@ -379,6 +381,7 @@ export function useLedgerQueryState(
         tag: filters.tag,
         accountId: filters.accountId,
         source: filters.source,
+        sort: filters.sort,
         unreviewed: filters.unreviewed,
         untagged: filters.untagged,
         uncategorized: filters.uncategorized,
@@ -395,6 +398,7 @@ export function useLedgerQueryState(
       filters.tag,
       filters.accountId,
       filters.source,
+      filters.sort,
       filters.unreviewed,
       filters.untagged,
       filters.uncategorized,

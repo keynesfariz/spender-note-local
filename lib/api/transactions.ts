@@ -36,6 +36,14 @@ export const monthlySummaryQuery = (
 
 export const TRANSACTIONS_PAGE_SIZE = 25
 
+export const TRANSACTION_SORT_VALUES = [
+  "newest",
+  "oldest",
+  "amount_desc",
+  "amount_asc",
+] as const
+export type TransactionSort = (typeof TRANSACTION_SORT_VALUES)[number]
+
 export const DEFAULT_LEDGER_PARAMS = {
   ledgerRange: "dates",
   page: 1,
@@ -51,6 +59,7 @@ export type TransactionFilterParams = {
   destinationAccountType?: "credit_card"
   sourceType?: TransactionListItem["source_type"]
   search?: string
+  sort?: TransactionSort
   unreviewedOnly?: boolean
   untaggedOnly?: boolean
   uncategorizedOnly?: boolean
@@ -77,6 +86,7 @@ const STRING_FILTER_KEYS: readonly [
   ["destinationAccountType", "destination_account_type"],
   ["sourceType", "sourceType"],
   ["search", "search"],
+  ["sort", "sort"],
 ]
 
 export function appendTransactionFilterParams(

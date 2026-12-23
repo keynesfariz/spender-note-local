@@ -91,6 +91,7 @@ test("buildLedgerParams forwards extended transaction filters", () => {
     tag: "",
     accountId: "all",
     source: "all",
+    sort: "newest",
     unreviewed: false,
     untagged: true,
     uncategorized: true,
@@ -102,8 +103,29 @@ test("buildLedgerParams forwards extended transaction filters", () => {
   assert.equal(result.ledgerParams.untaggedOnly, true)
   assert.equal(result.ledgerParams.uncategorizedOnly, true)
   assert.equal(result.ledgerParams.kind, "expense")
+  assert.equal(result.ledgerParams.sort, undefined)
   assert.equal(result.ledgerParams.minAmountMinor, 100)
   assert.equal(result.ledgerParams.maxAmountMinor, 500)
+
+  const sorted = buildLedgerParams({
+    from: "2026-11-01",
+    to: "2026-11-30",
+    range: null,
+    search: "",
+    category: "",
+    tag: "",
+    accountId: "all",
+    source: "all",
+    sort: "amount_desc",
+    unreviewed: false,
+    untagged: false,
+    uncategorized: false,
+    type: "income",
+    minAmount: null,
+    maxAmount: null,
+  })
+  assert.equal(sorted.ledgerParams.kind, "income")
+  assert.equal(sorted.ledgerParams.sort, "amount_desc")
 })
 
 test("toggleSelectedId and selectAllIds update selection immutably", () => {

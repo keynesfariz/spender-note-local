@@ -5,6 +5,7 @@ import { getBulkEditButtonState } from "./transaction-list-bulk-bar"
 import {
   createDialogSessionTracker,
   deriveLedgerMetrics,
+  hasActiveTransactionFilters,
 } from "./transactions-view-hooks"
 
 type MockTxQuery = Parameters<typeof deriveLedgerMetrics>[0]
@@ -125,4 +126,18 @@ test("getBulkEditButtonState disables Edit for transfers or busy mutations", () 
     disabled: true,
     showTransferTooltip: false,
   })
+})
+
+test("hasActiveTransactionFilters includes type and excludes non-narrowing state", () => {
+  const base = {
+    search: "",
+    category: "",
+    tag: "",
+    accountId: "all",
+    source: "all" as const,
+    unreviewed: false,
+    type: null as "expense" | "income" | "transfer" | null,
+  }
+  assert.equal(hasActiveTransactionFilters(base), false)
+  assert.equal(hasActiveTransactionFilters({ ...base, type: "income" }), true)
 })

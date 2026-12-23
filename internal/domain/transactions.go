@@ -646,6 +646,7 @@ type ListTransactionsParams struct {
 	Kind                   string
 	SourceType             string
 	Search                 string
+	Sort                   string
 	UnreviewedOnly         bool
 	UntaggedOnly           bool
 	UncategorizedOnly      bool
@@ -761,6 +762,22 @@ type transactionListQuery struct {
 	rangeArgs   []any
 	whereClause string
 	args        []any
+	orderBy     string
+}
+
+func resolveTransactionSortOrder(sortKey string) (string, error) {
+	switch strings.TrimSpace(sortKey) {
+	case "", "newest":
+		return "t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", nil
+	case "oldest":
+		return "t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", nil
+	case "amount_desc":
+		return "t.amount_minor DESC, t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", nil
+	case "amount_asc":
+		return "t.amount_minor ASC, t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", nil
+	default:
+		return "", &ValidationError{Message: "Invalid transaction sort."}
+	}
 }
 
 type rangeStatsRow struct {
@@ -810,6 +827,10 @@ func resolveLedgerScope(params *ListTransactionsParams, tz string, now time.Time
 }
 
 func buildTransactionListQuery(params ListTransactionsParams, tz string) (transactionListQuery, error) {
+	orderBy, err := resolveTransactionSortOrder(params.Sort)
+	if err != nil {
+		return transactionListQuery{}, err
+	}
 	rangeConds, rangeArgs, conds, args, err := buildTransactionFilterClause(params, tz)
 	if err != nil {
 		return transactionListQuery{}, err
@@ -817,6 +838,7 @@ func buildTransactionListQuery(params ListTransactionsParams, tz string) (transa
 	q := transactionListQuery{
 		rangeArgs: rangeArgs,
 		args:      args,
+		orderBy:   orderBy,
 	}
 	if len(rangeConds) > 0 {
 		q.rangeWhere = "WHERE " + strings.Join(rangeConds, " AND ")
@@ -860,7 +882,7 @@ func fetchTransactionPageRows(gdb *gorm.DB, q transactionListQuery, limit, offse
 		LEFT JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN accounts destination ON destination.id = t.destination_account_id
 		` + q.whereClause + `
-		ORDER BY t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC
+		ORDER BY ` + q.orderBy + `
 		LIMIT ? OFFSET ?`
 
 	if err := gdb.Raw(query, pageArgs...).Scan(&rows).Error; err != nil {

@@ -49,6 +49,18 @@ func explainCases() []explainCase {
 			args: []any{25, 0},
 		},
 		{
+			name: "transaction_page_oldest",
+			query: `
+				SELECT t.*, c.name AS category, a.name AS account_name, destination.name AS destination_account_name
+				FROM transactions t
+				CROSS JOIN categories c ON c.id = t.category_id
+				LEFT JOIN accounts a ON a.id = t.account_id
+				LEFT JOIN accounts destination ON destination.id = t.destination_account_id
+				ORDER BY t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC
+				LIMIT ? OFFSET ?`,
+			args: []any{25, 0},
+		},
+		{
 			name: "transaction_page_category",
 			query: `
 				SELECT t.*, c.name AS category, a.name AS account_name, destination.name AS destination_account_name

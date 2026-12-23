@@ -65,7 +65,37 @@ func GetTransactionInspector(gdb *gorm.DB, id string, scope *ListTransactionsPar
 	}, nil
 }
 
+func neighborQuerySpec(sortKey string, isPrev bool) (string, string, bool, error) {
+	switch strings.TrimSpace(sortKey) {
+	case "", "newest":
+		if isPrev {
+			return ">", "t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", false, nil
+		}
+		return "<", "t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", false, nil
+	case "oldest":
+		if isPrev {
+			return "<", "t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", false, nil
+		}
+		return ">", "t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", false, nil
+	case "amount_desc":
+		if isPrev {
+			return ">|>", "t.amount_minor ASC, t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", true, nil
+		}
+		return "<|<", "t.amount_minor DESC, t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", true, nil
+	case "amount_asc":
+		if isPrev {
+			return "<|>", "t.amount_minor DESC, t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC", true, nil
+		}
+		return ">|<", "t.amount_minor ASC, t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC", true, nil
+	default:
+		return "", "", false, &ValidationError{Message: "Invalid transaction sort."}
+	}
+}
+
 func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scope ListTransactionsParams) (*TransactionInspectorNeighbors, error) {
+	if _, err := resolveTransactionSortOrder(scope.Sort); err != nil {
+		return nil, err
+	}
 	tz := "UTC"
 	if tzPtr, _, err := getLocaleConfig(gdb); err != nil {
 		return nil, err
@@ -78,20 +108,38 @@ func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scop
 		return nil, err
 	}
 
-	queryNeighbor := func(op, dir string) (*string, error) {
-		qConds := append(append([]string{}, conds...),
-			`(t.occurred_at_utc `+op+` ? OR (t.occurred_at_utc = ? AND t.created_at_utc `+op+` ?) OR (t.occurred_at_utc = ? AND t.created_at_utc = ? AND t.id `+op+` ?))`,
-		)
-		qArgs := append(append([]any{}, args...),
-			current.OccurredAtUtc,
-			current.OccurredAtUtc, current.CreatedAtUtc,
-			current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
-		)
+	queryNeighbor := func(isPrev bool) (*string, error) {
+		opSpec, orderBy, byAmount, err := neighborQuerySpec(scope.Sort, isPrev)
+		if err != nil {
+			return nil, err
+		}
+		var predicate string
+		var qArgs []any
+		if byAmount {
+			parts := strings.Split(opSpec, "|")
+			amtOp, dateOp := parts[0], parts[1]
+			predicate = `(t.amount_minor ` + amtOp + ` ? OR (t.amount_minor = ? AND (t.occurred_at_utc ` + dateOp + ` ? OR (t.occurred_at_utc = ? AND t.created_at_utc ` + dateOp + ` ?) OR (t.occurred_at_utc = ? AND t.created_at_utc = ? AND t.id ` + dateOp + ` ?))))`
+			qArgs = append(append([]any{}, args...),
+				current.AmountMinor,
+				current.AmountMinor,
+				current.OccurredAtUtc,
+				current.OccurredAtUtc, current.CreatedAtUtc,
+				current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
+			)
+		} else {
+			predicate = `(t.occurred_at_utc ` + opSpec + ` ? OR (t.occurred_at_utc = ? AND t.created_at_utc ` + opSpec + ` ?) OR (t.occurred_at_utc = ? AND t.created_at_utc = ? AND t.id ` + opSpec + ` ?))`
+			qArgs = append(append([]any{}, args...),
+				current.OccurredAtUtc,
+				current.OccurredAtUtc, current.CreatedAtUtc,
+				current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
+			)
+		}
+		qConds := append(append([]string{}, conds...), predicate)
 		var rows []struct {
 			ID string `gorm:"column:id"`
 		}
 		if err := gdb.Raw(
-			`SELECT t.id FROM transactions t WHERE `+strings.Join(qConds, " AND ")+` ORDER BY t.occurred_at_utc `+dir+`, t.created_at_utc `+dir+`, t.id `+dir+` LIMIT 1`,
+			`SELECT t.id FROM transactions t WHERE `+strings.Join(qConds, " AND ")+` ORDER BY `+orderBy+` LIMIT 1`,
 			qArgs...,
 		).Scan(&rows).Error; err != nil {
 			return nil, err
@@ -103,11 +151,11 @@ func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scop
 		return &id, nil
 	}
 
-	prevID, err := queryNeighbor(">", "ASC")
+	prevID, err := queryNeighbor(true)
 	if err != nil {
 		return nil, err
 	}
-	nextID, err := queryNeighbor("<", "DESC")
+	nextID, err := queryNeighbor(false)
 	if err != nil {
 		return nil, err
 	}

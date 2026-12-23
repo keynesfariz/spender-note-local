@@ -108,6 +108,7 @@ func ParseListTransactionsParams(q url.Values) domain.ListTransactionsParams {
 		SourceType:             q.Get("sourceType"),
 		DestinationAccountType: q.Get("destination_account_type"),
 		Search:                 q.Get("search"),
+		Sort:                   q.Get("sort"),
 		UnreviewedOnly:         q.Get("unreviewedOnly") == "true" || q.Get("unreviewedOnly") == "1",
 		UntaggedOnly:           q.Get("untagged") == "true" || q.Get("untagged") == "1",
 		UncategorizedOnly:      q.Get("uncategorized") == "true" || q.Get("uncategorized") == "1",

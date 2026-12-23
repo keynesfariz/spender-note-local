@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -645,5 +646,91 @@ func TestListTransactions_SearchMatchesRemarkAndNote(t *testing.T) {
 	byRawMerchant, err := ListTransactions(gdb, ListTransactionsParams{Search: "HiddenRawMerchant", LedgerRange: "all"})
 	if err != nil || len(byRawMerchant.Items) != 0 {
 		t.Fatalf("expected Search not to match unreferenced email_extractions.merchant_raw (other=%s), got %+v", other.ID, byRawMerchant)
+	}
+}
+
+func TestListTransactions_SortOrdersAndValidation(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctA := seedTestAccount(t, gdb, "acct-sort-a", "Bank A", "IDR")
+	acctB := seedTestAccount(t, gdb, "acct-sort-b", "Wallet B", "IDR")
+	destAmount := int64(120000)
+	destCur := "IDR"
+	seed := []db.Transaction{
+		{
+			ID: "tx-a", SourceType: "manual", Kind: "expense", AmountMinor: 50000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-03T10:00:00Z", Remark: "Expense newest tie", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-03T10:00:00Z", UpdatedAtUtc: "2026-12-03T10:00:00Z",
+		},
+		{
+			ID: "tx-b", SourceType: "manual", Kind: "income", AccountID: &acctA, AmountMinor: 50000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-02T10:00:00Z", Remark: "Income older tie", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-02T10:00:00Z", UpdatedAtUtc: "2026-12-02T10:00:00Z",
+		},
+		{
+			ID: "tx-c", SourceType: "manual", Kind: "transfer", AccountID: &acctA, DestinationAccountID: &acctB,
+			AmountMinor: 120000, Currency: "IDR", DestinationAmountMinor: &destAmount, DestinationCurrency: &destCur,
+			OccurredAtUtc: "2026-12-01T10:00:00Z", Remark: "Transfer largest", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-01T10:00:00Z", UpdatedAtUtc: "2026-12-01T10:00:00Z",
+		},
+		{
+			ID: "tx-d", SourceType: "manual", Kind: "expense", AmountMinor: 15000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-04T10:00:00Z", Remark: "Expense smallest newest", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-04T10:00:00Z", UpdatedAtUtc: "2026-12-04T10:00:00Z",
+		},
+	}
+	for _, tx := range seed {
+		if err := gdb.Create(&tx).Error; err != nil {
+			t.Fatalf("seed %s: %v", tx.ID, err)
+		}
+	}
+
+	cases := []struct {
+		sort string
+		want []string
+	}{
+		{sort: "", want: []string{"tx-d", "tx-a", "tx-b", "tx-c"}},
+		{sort: "newest", want: []string{"tx-d", "tx-a", "tx-b", "tx-c"}},
+		{sort: "oldest", want: []string{"tx-c", "tx-b", "tx-a", "tx-d"}},
+		{sort: "amount_desc", want: []string{"tx-c", "tx-a", "tx-b", "tx-d"}},
+		{sort: "amount_asc", want: []string{"tx-d", "tx-a", "tx-b", "tx-c"}},
+	}
+	for _, tc := range cases {
+		res, err := ListTransactions(gdb, ListTransactionsParams{LedgerRange: "all", Sort: tc.sort})
+		if err != nil {
+			t.Fatalf("sort=%q returned error: %v", tc.sort, err)
+		}
+		got := make([]string, len(res.Items))
+		for i, item := range res.Items {
+			got[i] = item.ID
+		}
+		if len(got) != len(tc.want) {
+			t.Fatalf("sort=%q len=%d want %d (%v)", tc.sort, len(got), len(tc.want), got)
+		}
+		for i := range tc.want {
+			if got[i] != tc.want[i] {
+				t.Fatalf("sort=%q order=%v want %v", tc.sort, got, tc.want)
+			}
+		}
+	}
+
+	page1, err := ListTransactions(gdb, ListTransactionsParams{LedgerRange: "all", Sort: "amount_desc", Page: 1, PageSize: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page2, err := ListTransactions(gdb, ListTransactionsParams{LedgerRange: "all", Sort: "amount_desc", Page: 2, PageSize: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page1.Items) != 2 || page1.Items[0].ID != "tx-c" || page1.Items[1].ID != "tx-a" {
+		t.Fatalf("amount_desc page 1 mismatch: %+v", page1.Items)
+	}
+	if len(page2.Items) != 2 || page2.Items[0].ID != "tx-b" || page2.Items[1].ID != "tx-d" {
+		t.Fatalf("amount_desc page 2 mismatch: %+v", page2.Items)
+	}
+
+	_, err = ListTransactions(gdb, ListTransactionsParams{LedgerRange: "all", Sort: "amount"})
+	var valErr *ValidationError
+	if !errors.As(err, &valErr) {
+		t.Fatalf("invalid sort error = %T (%v), want *ValidationError", err, err)
 	}
 }

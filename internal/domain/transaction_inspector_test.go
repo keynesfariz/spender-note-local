@@ -169,3 +169,76 @@ func TestGetTransactionInspector_ResolvesScopedNeighborsInCanonicalOrder(t *test
 		t.Fatalf("unreviewed NextID=%+v, want tx-3", unreviewed.Neighbors)
 	}
 }
+
+func TestGetTransactionInspector_ResolvesNeighborsAcrossSortModes(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	acctA := seedTestAccount(t, gdb, "acct-insp-a", "Bank A", "IDR")
+	acctB := seedTestAccount(t, gdb, "acct-insp-b", "Wallet B", "IDR")
+	destAmount := int64(120000)
+	destCur := "IDR"
+	seed := []db.Transaction{
+		{
+			ID: "tx-a", SourceType: "manual", Kind: "expense", AmountMinor: 50000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-03T10:00:00Z", Remark: "Tie newer", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-03T10:00:00Z", UpdatedAtUtc: "2026-12-03T10:00:00Z",
+		},
+		{
+			ID: "tx-b", SourceType: "manual", Kind: "income", AccountID: &acctA, AmountMinor: 50000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-02T10:00:00Z", Remark: "Tie older", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-02T10:00:00Z", UpdatedAtUtc: "2026-12-02T10:00:00Z",
+		},
+		{
+			ID: "tx-c", SourceType: "manual", Kind: "transfer", AccountID: &acctA, DestinationAccountID: &acctB,
+			AmountMinor: 120000, Currency: "IDR", DestinationAmountMinor: &destAmount, DestinationCurrency: &destCur,
+			OccurredAtUtc: "2026-12-01T10:00:00Z", Remark: "Largest oldest", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-01T10:00:00Z", UpdatedAtUtc: "2026-12-01T10:00:00Z",
+		},
+		{
+			ID: "tx-d", SourceType: "manual", Kind: "expense", AmountMinor: 15000, Currency: "IDR",
+			OccurredAtUtc: "2026-12-04T10:00:00Z", Remark: "Smallest newest", CategoryID: "cat-food",
+			Reviewed: 0, CreatedAtUtc: "2026-12-04T10:00:00Z", UpdatedAtUtc: "2026-12-04T10:00:00Z",
+		},
+	}
+	for _, tx := range seed {
+		if err := gdb.Create(&tx).Error; err != nil {
+			t.Fatalf("seed %s: %v", tx.ID, err)
+		}
+	}
+
+	sortModes := []string{"newest", "oldest", "amount_desc", "amount_asc"}
+	for _, mode := range sortModes {
+		list, err := ListTransactions(gdb, ListTransactionsParams{LedgerRange: "all", Sort: mode})
+		if err != nil {
+			t.Fatalf("ListTransactions(sort=%q): %v", mode, err)
+		}
+		for i, item := range list.Items {
+			inspector, err := GetTransactionInspector(gdb, item.ID, &ListTransactionsParams{Sort: mode})
+			if err != nil {
+				t.Fatalf("GetTransactionInspector(%s, sort=%q): %v", item.ID, mode, err)
+			}
+			var wantPrev, wantNext *string
+			if i > 0 {
+				p := list.Items[i-1].ID
+				wantPrev = &p
+			}
+			if i+1 < len(list.Items) {
+				n := list.Items[i+1].ID
+				wantNext = &n
+			}
+			gotPrev := inspector.Neighbors.PreviousID
+			gotNext := inspector.Neighbors.NextID
+			if (wantPrev == nil) != (gotPrev == nil) || (wantPrev != nil && *wantPrev != *gotPrev) {
+				t.Fatalf("sort=%q id=%s PreviousID=%v want %v", mode, item.ID, gotPrev, wantPrev)
+			}
+			if (wantNext == nil) != (gotNext == nil) || (wantNext != nil && *wantNext != *gotNext) {
+				t.Fatalf("sort=%q id=%s NextID=%v want %v", mode, item.ID, gotNext, wantNext)
+			}
+		}
+	}
+
+	_, err := GetTransactionInspector(gdb, "tx-a", &ListTransactionsParams{Sort: "invalid"})
+	var valErr *ValidationError
+	if !errors.As(err, &valErr) {
+		t.Fatalf("invalid sort error = %T (%v), want *ValidationError", err, err)
+	}
+}

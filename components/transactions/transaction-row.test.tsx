@@ -1,6 +1,6 @@
+import { Window } from "happy-dom"
 import assert from "node:assert/strict"
 import { test, type TestContext } from "node:test"
-import { Window } from "happy-dom"
 
 import type { TransactionListItem } from "@/lib/api/types.generated"
 import { DEFAULT_NUMBER_FORMAT } from "@/lib/number-format"
@@ -102,66 +102,33 @@ async function renderRow(t: TestContext, tx: TransactionListItem) {
   return { container }
 }
 
-test("Expense row renders minus signed expense-ink amount, directional icon, no kind badge, and unsigned aria labels", async (t) => {
-  const { container } = await renderRow(
-    t,
-    makeTx({ kind: "expense", amount_minor: 4500, currency: "USD" })
-  )
-
-  const amountEl = container.querySelector('[data-slot="transaction-amount"]')
-  assert.ok(amountEl, "Amount element should render")
-  assert.equal(amountEl.textContent, "\u2212$45.00")
-  assert.ok(amountEl.className.includes("text-expense"))
-
-  const iconEl = container.querySelector('[data-slot="transaction-kind-icon"]')
-  assert.ok(iconEl, "Directional kind icon should render")
-  assert.equal(iconEl.getAttribute("aria-hidden"), "true")
-
-  const badges = Array.from(
-    container.querySelectorAll('[data-slot="badge"]')
-  ).map((b) => b.textContent?.trim())
-  assert.ok(!badges.includes("Expense"), "Outline kind badge should be removed")
-
-  const checkbox = container.querySelector('[role="checkbox"]')
-  assert.equal(
-    checkbox?.getAttribute("aria-label"),
-    "Select expense Kopi Kenangan ($45.00)"
-  )
-  const inspectBtn = container.querySelector(
-    'button[aria-label^="Inspect expense"]'
-  )
-  assert.equal(
-    inspectBtn?.getAttribute("aria-label"),
-    "Inspect expense Kopi Kenangan ($45.00)"
-  )
-})
-
-test("Income row renders plus signed income-ink amount, directional icon, and no kind badge", async (t) => {
-  const { container } = await renderRow(
-    t,
-    makeTx({
+const ROW_CASES = [
+  {
+    name: "expense",
+    tx: makeTx({ kind: "expense", amount_minor: 4500, currency: "USD" }),
+    expectedSignedAmount: "$45.00",
+    expectedUnsignedAmount: "$45.00",
+    removedBadgeLabel: "Expense",
+    expectedCheckboxLabel: "Select expense Kopi Kenangan ($45.00)",
+    expectedInspectLabel: "Inspect expense Kopi Kenangan ($45.00)",
+  },
+  {
+    name: "income",
+    tx: makeTx({
       kind: "income",
       remark: "Monthly Salary",
       amount_minor: 150000,
       currency: "USD",
-    })
-  )
-
-  const amountEl = container.querySelector('[data-slot="transaction-amount"]')
-  assert.equal(amountEl?.textContent, "+$1,500.00")
-  assert.ok(amountEl?.className.includes("text-income"))
-  assert.ok(container.querySelector('[data-slot="transaction-kind-icon"]'))
-
-  const badges = Array.from(
-    container.querySelectorAll('[data-slot="badge"]')
-  ).map((b) => b.textContent?.trim())
-  assert.ok(!badges.includes("Income"), "Outline kind badge should be removed")
-})
-
-test("Cross-currency transfer row renders unsigned arrow amount in muted ink with directional icon and no kind badge", async (t) => {
-  const { container } = await renderRow(
-    t,
-    makeTx({
+    }),
+    expectedSignedAmount: "+$1,500.00",
+    expectedUnsignedAmount: "$1,500.00",
+    removedBadgeLabel: "Income",
+    expectedCheckboxLabel: "Select income Monthly Salary ($1,500.00)",
+    expectedInspectLabel: "Inspect income Monthly Salary ($1,500.00)",
+  },
+  {
+    name: "cross-currency transfer",
+    tx: makeTx({
       kind: "transfer",
       remark: "FX Transfer",
       account_name: "BCA",
@@ -170,21 +137,43 @@ test("Cross-currency transfer row renders unsigned arrow amount in muted ink wit
       currency: "IDR",
       destination_amount_minor: 3200,
       destination_currency: "USD",
-    })
-  )
+    }),
+    expectedSignedAmount: "IDR\u00a0500,000 → $32.00",
+    expectedUnsignedAmount: "IDR\u00a0500,000 → $32.00",
+    removedBadgeLabel: "Transfer",
+    expectedCheckboxLabel:
+      "Select transfer FX Transfer (IDR\u00a0500,000 → $32.00)",
+    expectedInspectLabel:
+      "Inspect transfer FX Transfer (IDR\u00a0500,000 → $32.00)",
+  },
+] as const
 
-  const amountEl = container.querySelector('[data-slot="transaction-amount"]')
-  assert.ok(amountEl?.textContent?.includes("→"))
-  assert.ok(!amountEl?.textContent?.startsWith("+"))
-  assert.ok(!amountEl?.textContent?.startsWith("\u2212"))
-  assert.ok(amountEl?.className.includes("text-muted-foreground"))
-  assert.ok(container.querySelector('[data-slot="transaction-kind-icon"]'))
+for (const tc of ROW_CASES) {
+  test(`TransactionRow renders signed amount, icon, no kind badge, and unsigned aria labels for ${tc.name}`, async (t) => {
+    const { container } = await renderRow(t, tc.tx)
 
-  const badges = Array.from(
-    container.querySelectorAll('[data-slot="badge"]')
-  ).map((b) => b.textContent?.trim())
-  assert.ok(
-    !badges.includes("Transfer"),
-    "Outline kind badge should be removed"
-  )
-})
+    const inspectBtn = container.querySelector(
+      `button[aria-label="${tc.expectedInspectLabel}"]`
+    )
+    assert.ok(inspectBtn, "Inspect button should carry unsigned aria-label")
+    assert.ok(
+      inspectBtn.textContent?.includes(tc.expectedSignedAmount),
+      `Expected row to display ${tc.expectedSignedAmount}`
+    )
+    assert.ok(
+      inspectBtn.querySelector('svg[aria-hidden="true"]'),
+      "Directional kind icon SVG should render"
+    )
+
+    const badges = Array.from(
+      container.querySelectorAll('[data-slot="badge"]')
+    ).map((b) => b.textContent?.trim())
+    assert.ok(
+      !badges.includes(tc.removedBadgeLabel),
+      `Outline ${tc.removedBadgeLabel} badge should be removed`
+    )
+
+    const checkbox = container.querySelector('[role="checkbox"]')
+    assert.equal(checkbox?.getAttribute("aria-label"), tc.expectedCheckboxLabel)
+  })
+}

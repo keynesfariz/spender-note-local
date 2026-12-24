@@ -36,6 +36,13 @@ export const monthlySummaryQuery = (
 
 export const TRANSACTIONS_PAGE_SIZE = 25
 
+export const TRANSACTION_KIND_VALUES = [
+  "expense",
+  "income",
+  "transfer",
+] as const
+export type TransactionKind = (typeof TRANSACTION_KIND_VALUES)[number]
+
 export const TRANSACTION_SORT_VALUES = [
   "newest",
   "oldest",
@@ -55,7 +62,7 @@ export type TransactionFilterParams = {
   category?: string
   tag?: string
   accountId?: string
-  kind?: "expense" | "income" | "transfer"
+  kind?: TransactionKind
   destinationAccountType?: "credit_card"
   sourceType?: TransactionListItem["source_type"]
   search?: string

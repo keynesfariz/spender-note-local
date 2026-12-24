@@ -23,7 +23,9 @@ import {
   deleteTransactionsApi,
   invalidateTransactionRelatedQueries,
   markTransactionsReviewedApi,
+  TRANSACTION_KIND_VALUES,
   TRANSACTIONS_PAGE_SIZE,
+  type TransactionKind,
 } from "@/lib/api/transactions"
 import { triageSkippedTransactionsQuery } from "@/lib/api/triage"
 import type {
@@ -66,7 +68,7 @@ export function hasActiveTransactionFilters(filters: {
   unreviewed: boolean
   untagged?: boolean
   uncategorized?: boolean
-  type?: "expense" | "income" | "transfer" | null
+  type?: TransactionKind | null
   minAmount?: string | null
   maxAmount?: string | null
 }): boolean {
@@ -356,7 +358,7 @@ export function useLedgerQueryState(
     unreviewed: parseAsBoolean.withDefault(false),
     untagged: parseAsBoolean.withDefault(false),
     uncategorized: parseAsBoolean.withDefault(false),
-    type: parseAsStringLiteral(["expense", "income", "transfer"] as const),
+    type: parseAsStringLiteral(TRANSACTION_KIND_VALUES),
     minAmount: parseAsString,
     maxAmount: parseAsString,
     tab: parseAsStringLiteral(["transactions", "skipped"] as const).withDefault(

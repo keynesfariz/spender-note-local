@@ -137,6 +137,7 @@ test("hasActiveTransactionFilters includes type and excludes non-narrowing state
     source: "all" as const,
     unreviewed: false,
     type: null as "expense" | "income" | "transfer" | null,
+    sort: "oldest" as const,
   }
   assert.equal(hasActiveTransactionFilters(base), false)
   assert.equal(hasActiveTransactionFilters({ ...base, type: "income" }), true)

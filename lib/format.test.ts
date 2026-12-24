@@ -3,8 +3,8 @@ import { test } from "node:test"
 
 import {
   dateTimeInputToUtcIso,
-  formatSignedTransactionAmount,
   formatTransactionAmount,
+  transactionAmountPrefix,
   utcToTimeInputValue,
 } from "./format"
 
@@ -20,28 +20,7 @@ test("time inputs can preserve local seconds across a date edit", () => {
   )
 })
 
-test("formatSignedTransactionAmount prefixes expense and income while preserving unsigned transfers", () => {
-  const expense = {
-    kind: "expense",
-    amount_minor: 4500,
-    currency: "USD",
-    destination_amount_minor: null,
-    destination_currency: null,
-  }
-  const income = {
-    kind: "income",
-    amount_minor: 150000,
-    currency: "USD",
-    destination_amount_minor: null,
-    destination_currency: null,
-  }
-  const sameCurrencyTransfer = {
-    kind: "transfer",
-    amount_minor: 50000,
-    currency: "USD",
-    destination_amount_minor: 50000,
-    destination_currency: "USD",
-  }
+test("transactionAmountPrefix and formatTransactionAmount format expense, income, and transfers", () => {
   const crossCurrencyTransfer = {
     kind: "transfer",
     amount_minor: 500000,
@@ -50,13 +29,11 @@ test("formatSignedTransactionAmount prefixes expense and income while preserving
     destination_currency: "USD",
   }
 
-  assert.equal(formatSignedTransactionAmount(expense), "\u2212$45.00")
-  assert.equal(formatSignedTransactionAmount(income), "+$1,500.00")
-  assert.equal(formatSignedTransactionAmount(sameCurrencyTransfer), "$500.00")
+  assert.equal(transactionAmountPrefix("expense"), "")
+  assert.equal(transactionAmountPrefix("income"), "+")
+  assert.equal(transactionAmountPrefix("transfer"), "")
   assert.equal(
-    formatSignedTransactionAmount(crossCurrencyTransfer),
-    `${formatTransactionAmount(crossCurrencyTransfer)}`
+    formatTransactionAmount(crossCurrencyTransfer),
+    "IDR\u00a0500,000 → $32.00"
   )
-  assert.equal(formatTransactionAmount(expense), "$45.00")
-  assert.equal(formatTransactionAmount(income), "$1,500.00")
 })

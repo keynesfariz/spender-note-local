@@ -1,6 +1,7 @@
 import {
   DEFAULT_LEDGER_PARAMS,
   TRANSACTION_SORT_VALUES,
+  type TransactionKind,
   type TransactionSort,
 } from "./api/transactions"
 import type {
@@ -25,7 +26,7 @@ type LedgerUrlFilters = {
   unreviewed: boolean
   untagged: boolean
   uncategorized: boolean
-  type: "expense" | "income" | "transfer" | null
+  type: TransactionKind | null
   minAmount: string | null
   maxAmount: string | null
 }

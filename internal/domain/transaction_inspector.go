@@ -102,12 +102,16 @@ func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scop
 			current.OccurredAtUtc, current.CreatedAtUtc,
 			current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
 		}
-		predicate := datePredicate
-		qArgs := append(append([]any{}, args...), dateArgs...)
+		var predicate string
+		var qArgs []any
 		if sortSpec.byAmount {
 			amtOp := neighborCompareOp(sortSpec.amountDesc, isPrev)
-			predicate = `(t.amount_minor ` + amtOp + ` ? OR (t.amount_minor = ? AND ` + datePredicate + `))`
-			qArgs = append(append([]any{}, args...), current.AmountMinor, current.AmountMinor)
+			predicate = `t.amount_minor ` + amtOp + `= ? AND (t.amount_minor ` + amtOp + ` ? OR (t.amount_minor = ? AND ` + datePredicate + `))`
+			qArgs = append(append([]any{}, args...), current.AmountMinor, current.AmountMinor, current.AmountMinor)
+			qArgs = append(qArgs, dateArgs...)
+		} else {
+			predicate = `t.occurred_at_utc ` + dateOp + `= ? AND ` + datePredicate
+			qArgs = append(append([]any{}, args...), current.OccurredAtUtc)
 			qArgs = append(qArgs, dateArgs...)
 		}
 		qConds := append(append([]string{}, conds...), predicate)

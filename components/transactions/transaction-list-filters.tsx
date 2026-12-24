@@ -17,13 +17,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import type { TransactionSort } from "@/lib/api/transactions"
+import type { TransactionKind, TransactionSort } from "@/lib/api/transactions"
 import type { TransactionSourceFilter } from "@/lib/transaction-ledger"
 
 export type { TransactionSourceFilter }
 
-type TransactionKindFilter = "expense" | "income" | "transfer"
-type TypeSelectValue = "all" | TransactionKindFilter
+type TypeSelectValue = "all" | TransactionKind
 
 const TRANSACTION_TYPE_OPTIONS: readonly {
   value: TypeSelectValue
@@ -61,7 +60,7 @@ type TransactionListFilterValues = {
   tag: string
   accountId: string
   source: TransactionSourceFilter
-  type: TransactionKindFilter | null
+  type: TransactionKind | null
   sort: TransactionSort
   unreviewedOnly: boolean
 }
@@ -79,7 +78,7 @@ type TransactionListFilterActions = {
   onTagChange: (value: string) => void
   onAccountIdChange: (value: string) => void
   onSourceChange: (value: TransactionSourceFilter) => void
-  onTypeChange: (value: TransactionKindFilter | null) => void
+  onTypeChange: (value: TransactionKind | null) => void
   onSortChange: (value: TransactionSort) => void
   onResetFilters: () => void
 }

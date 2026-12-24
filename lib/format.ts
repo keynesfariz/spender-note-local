@@ -148,16 +148,14 @@ export function formatTransactionAmount(
 }
 
 const TRANSACTION_AMOUNT_PREFIX: Readonly<Record<string, string>> = {
-  expense: "\u2212",
+  expense: "",
   income: "+",
 }
 
-export function formatSignedTransactionAmount(
-  tx: Parameters<typeof formatTransactionAmount>[0],
-  config: NumberFormatConfig = DEFAULT_NUMBER_FORMAT
+export function transactionAmountPrefix(
+  kind: TransactionListItem["kind"]
 ): string {
-  const prefix = TRANSACTION_AMOUNT_PREFIX[tx.kind] ?? ""
-  return `${prefix}${formatTransactionAmount(tx, config)}`
+  return TRANSACTION_AMOUNT_PREFIX[kind] ?? ""
 }
 
 export function formatUtcInTimezone(

@@ -136,37 +136,31 @@ test("Default Type and Sort labels render and Reset button hides when nothing is
   assert.equal(resetBtn, undefined)
 })
 
-test("Reset button appears when only type is active and fires onResetFilters", async (t) => {
-  let resetCalls = 0
-  const { container } = await renderFilters(
-    t,
-    makeProps({
-      values: { type: "expense" },
-      actions: {
-        onResetFilters: () => {
-          resetCalls += 1
+for (const tc of [
+  { name: "only type is active", values: { type: "expense" as const } },
+  { name: "only sort is non-default", values: { sort: "oldest" as const } },
+]) {
+  test(`Reset button appears when ${tc.name} and fires onResetFilters`, async (t) => {
+    let resetCalls = 0
+    const { container } = await renderFilters(
+      t,
+      makeProps({
+        values: tc.values,
+        actions: {
+          onResetFilters: () => {
+            resetCalls += 1
+          },
         },
-      },
-    })
-  )
-  const resetBtn = Array.from(container.querySelectorAll("button")).find((b) =>
-    b.textContent?.includes("Reset")
-  )
-  assert.ok(resetBtn, "Reset button should appear when type filter is active")
-  resetBtn.click()
-  assert.equal(resetCalls, 1)
-})
-
-test("Reset button appears when only sort is non-default", async (t) => {
-  const { container } = await renderFilters(
-    t,
-    makeProps({ values: { sort: "oldest" } })
-  )
-  const resetBtn = Array.from(container.querySelectorAll("button")).find((b) =>
-    b.textContent?.includes("Reset")
-  )
-  assert.ok(resetBtn, "Reset button should appear when sort is non-default")
-})
+      })
+    )
+    const resetBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Reset")
+    )
+    assert.ok(resetBtn, `Reset button should appear when ${tc.name}`)
+    resetBtn.click()
+    assert.equal(resetCalls, 1)
+  })
+}
 
 test("Selecting Type and Sort options invokes callbacks with normalized values", async (t) => {
   const typeCalls: ("expense" | "income" | "transfer" | null)[] = []

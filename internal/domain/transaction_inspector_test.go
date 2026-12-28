@@ -172,38 +172,7 @@ func TestGetTransactionInspector_ResolvesScopedNeighborsInCanonicalOrder(t *test
 
 func TestGetTransactionInspector_ResolvesNeighborsAcrossSortModes(t *testing.T) {
 	gdb := openDomainTestDB(t)
-	acctA := seedTestAccount(t, gdb, "acct-insp-a", "Bank A", "IDR")
-	acctB := seedTestAccount(t, gdb, "acct-insp-b", "Wallet B", "IDR")
-	destAmount := int64(120000)
-	destCur := "IDR"
-	seed := []db.Transaction{
-		{
-			ID: "tx-a", SourceType: "manual", Kind: "expense", AmountMinor: 50000, Currency: "IDR",
-			OccurredAtUtc: "2026-12-03T10:00:00Z", Remark: "Tie newer", CategoryID: "cat-food",
-			Reviewed: 0, CreatedAtUtc: "2026-12-03T10:00:00Z", UpdatedAtUtc: "2026-12-03T10:00:00Z",
-		},
-		{
-			ID: "tx-b", SourceType: "manual", Kind: "income", AccountID: &acctA, AmountMinor: 50000, Currency: "IDR",
-			OccurredAtUtc: "2026-12-02T10:00:00Z", Remark: "Tie older", CategoryID: "cat-food",
-			Reviewed: 0, CreatedAtUtc: "2026-12-02T10:00:00Z", UpdatedAtUtc: "2026-12-02T10:00:00Z",
-		},
-		{
-			ID: "tx-c", SourceType: "manual", Kind: "transfer", AccountID: &acctA, DestinationAccountID: &acctB,
-			AmountMinor: 120000, Currency: "IDR", DestinationAmountMinor: &destAmount, DestinationCurrency: &destCur,
-			OccurredAtUtc: "2026-12-01T10:00:00Z", Remark: "Largest oldest", CategoryID: "cat-food",
-			Reviewed: 0, CreatedAtUtc: "2026-12-01T10:00:00Z", UpdatedAtUtc: "2026-12-01T10:00:00Z",
-		},
-		{
-			ID: "tx-d", SourceType: "manual", Kind: "expense", AmountMinor: 15000, Currency: "IDR",
-			OccurredAtUtc: "2026-12-04T10:00:00Z", Remark: "Smallest newest", CategoryID: "cat-food",
-			Reviewed: 0, CreatedAtUtc: "2026-12-04T10:00:00Z", UpdatedAtUtc: "2026-12-04T10:00:00Z",
-		},
-	}
-	for _, tx := range seed {
-		if err := gdb.Create(&tx).Error; err != nil {
-			t.Fatalf("seed %s: %v", tx.ID, err)
-		}
-	}
+	seedSortFixture(t, gdb)
 
 	sortModes := []string{"newest", "oldest", "amount_desc", "amount_asc"}
 	for _, mode := range sortModes {
@@ -237,8 +206,5 @@ func TestGetTransactionInspector_ResolvesNeighborsAcrossSortModes(t *testing.T) 
 	}
 
 	_, err := GetTransactionInspector(gdb, "tx-a", &ListTransactionsParams{Sort: "invalid"})
-	var valErr *ValidationError
-	if !errors.As(err, &valErr) {
-		t.Fatalf("invalid sort error = %T (%v), want *ValidationError", err, err)
-	}
+	requireValidationError(t, err)
 }

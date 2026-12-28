@@ -65,13 +65,6 @@ func GetTransactionInspector(gdb *gorm.DB, id string, scope *ListTransactionsPar
 	}, nil
 }
 
-func neighborCompareOp(desc, isPrev bool) string {
-	if desc == isPrev {
-		return ">"
-	}
-	return "<"
-}
-
 func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scope ListTransactionsParams) (*TransactionInspectorNeighbors, error) {
 	sortSpec, err := resolveTransactionSortSpec(scope.Sort)
 	if err != nil {
@@ -89,37 +82,16 @@ func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scop
 		return nil, err
 	}
 
-	queryNeighbor := func(isPrev bool) (*string, error) {
-		orderSpec := sortSpec
-		if isPrev {
-			orderSpec.amountDesc = !orderSpec.amountDesc
-			orderSpec.dateDesc = !orderSpec.dateDesc
-		}
-		dateOp := neighborCompareOp(sortSpec.dateDesc, isPrev)
-		datePredicate := `(t.occurred_at_utc ` + dateOp + ` ? OR (t.occurred_at_utc = ? AND t.created_at_utc ` + dateOp + ` ?) OR (t.occurred_at_utc = ? AND t.created_at_utc = ? AND t.id ` + dateOp + ` ?))`
-		dateArgs := []any{
-			current.OccurredAtUtc,
-			current.OccurredAtUtc, current.CreatedAtUtc,
-			current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
-		}
-		var predicate string
-		var qArgs []any
-		if sortSpec.byAmount {
-			amtOp := neighborCompareOp(sortSpec.amountDesc, isPrev)
-			predicate = `t.amount_minor ` + amtOp + `= ? AND (t.amount_minor ` + amtOp + ` ? OR (t.amount_minor = ? AND ` + datePredicate + `))`
-			qArgs = append(append([]any{}, args...), current.AmountMinor, current.AmountMinor, current.AmountMinor)
-			qArgs = append(qArgs, dateArgs...)
-		} else {
-			predicate = `t.occurred_at_utc ` + dateOp + `= ? AND ` + datePredicate
-			qArgs = append(append([]any{}, args...), current.OccurredAtUtc)
-			qArgs = append(qArgs, dateArgs...)
-		}
+	queryNeighbor := func(side neighborSide) (*string, error) {
+		predicate, predicateArgs := sortSpec.neighborPredicate(side, current)
+		qArgs := append(append([]any{}, args...), predicateArgs...)
 		qConds := append(append([]string{}, conds...), predicate)
 		var rows []struct {
 			ID string `gorm:"column:id"`
 		}
+		orderBy := sortSpec.scanSpecFor(side).orderBy()
 		if err := gdb.Raw(
-			`SELECT t.id FROM transactions t WHERE `+strings.Join(qConds, " AND ")+` ORDER BY `+orderSpec.orderBy()+` LIMIT 1`,
+			`SELECT t.id FROM transactions t WHERE `+strings.Join(qConds, " AND ")+` ORDER BY `+orderBy+` LIMIT 1`,
 			qArgs...,
 		).Scan(&rows).Error; err != nil {
 			return nil, err
@@ -131,11 +103,11 @@ func resolveTransactionNeighbors(gdb *gorm.DB, current TransactionListItem, scop
 		return &id, nil
 	}
 
-	prevID, err := queryNeighbor(true)
+	prevID, err := queryNeighbor(previousNeighbor)
 	if err != nil {
 		return nil, err
 	}
-	nextID, err := queryNeighbor(false)
+	nextID, err := queryNeighbor(nextNeighbor)
 	if err != nil {
 		return nil, err
 	}

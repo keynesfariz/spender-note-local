@@ -51,6 +51,10 @@ export const TRANSACTION_SORT_VALUES = [
 ] as const
 export type TransactionSort = (typeof TRANSACTION_SORT_VALUES)[number]
 
+export function isTransactionKind(value: string): value is TransactionKind {
+  return (TRANSACTION_KIND_VALUES as readonly string[]).includes(value)
+}
+
 export const DEFAULT_LEDGER_PARAMS = {
   ledgerRange: "dates",
   page: 1,

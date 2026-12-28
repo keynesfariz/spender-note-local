@@ -1,6 +1,5 @@
 import {
   DEFAULT_LEDGER_PARAMS,
-  TRANSACTION_SORT_VALUES,
   type TransactionKind,
   type TransactionSort,
 } from "./api/transactions"
@@ -9,7 +8,9 @@ import type {
   TransactionListItem,
 } from "./api/types.generated"
 
-export { TRANSACTION_SORT_VALUES }
+export { TRANSACTION_SORT_VALUES } from "./api/transactions"
+export type { TransactionSort }
+
 export const TRANSACTION_SOURCE_VALUES = ["all", "gmail", "manual"] as const
 export type TransactionSourceFilter = (typeof TRANSACTION_SOURCE_VALUES)[number]
 
@@ -22,7 +23,7 @@ type LedgerUrlFilters = {
   tag: string
   accountId: string
   source: TransactionSourceFilter
-  sort?: TransactionSort
+  sort: TransactionSort
   unreviewed: boolean
   untagged: boolean
   uncategorized: boolean
@@ -67,8 +68,7 @@ export function buildLedgerParams(filters: LedgerUrlFilters) {
       accountId: excludeAll(filters.accountId),
       sourceType: excludeAll(filters.source),
       search: nonEmpty(filters.search.trim()),
-      sort:
-        filters.sort && filters.sort !== "newest" ? filters.sort : undefined,
+      sort: filters.sort !== "newest" ? filters.sort : undefined,
       unreviewedOnly: filters.unreviewed || undefined,
       untaggedOnly: filters.untagged || undefined,
       uncategorizedOnly: filters.uncategorized || undefined,

@@ -765,38 +765,94 @@ type transactionListQuery struct {
 	orderBy     string
 }
 
+const (
+	sortDirectionAsc  = "ASC"
+	sortDirectionDesc = "DESC"
+)
+
 type transactionSortSpec struct {
-	byAmount   bool
-	amountDesc bool
-	dateDesc   bool
+	amountDir string // empty when sorting by date only
+	dateDir   string // applies to occurred_at_utc, created_at_utc, and id
 }
 
 func (s transactionSortSpec) orderBy() string {
-	dateDir := "ASC"
-	if s.dateDesc {
-		dateDir = "DESC"
-	}
-	dateClause := "t.occurred_at_utc " + dateDir + ", t.created_at_utc " + dateDir + ", t.id " + dateDir
-	if !s.byAmount {
+	dateClause := "t.occurred_at_utc " + s.dateDir + ", t.created_at_utc " + s.dateDir + ", t.id " + s.dateDir
+	if s.amountDir == "" {
 		return dateClause
 	}
-	amtDir := "ASC"
-	if s.amountDesc {
-		amtDir = "DESC"
+	return "t.amount_minor " + s.amountDir + ", " + dateClause
+}
+
+func flipSortDirection(direction string) string {
+	if direction == sortDirectionDesc {
+		return sortDirectionAsc
 	}
-	return "t.amount_minor " + amtDir + ", " + dateClause
+	return sortDirectionDesc
+}
+
+func (s transactionSortSpec) reversed() transactionSortSpec {
+	reversed := transactionSortSpec{dateDir: flipSortDirection(s.dateDir)}
+	if s.amountDir != "" {
+		reversed.amountDir = flipSortDirection(s.amountDir)
+	}
+	return reversed
+}
+
+type neighborSide int
+
+const (
+	nextNeighbor neighborSide = iota
+	previousNeighbor
+)
+
+// keyAfterOp returns the strict comparison that selects rows appearing after
+// the current row in a key ordered by direction.
+func keyAfterOp(direction string) string {
+	if direction == sortDirectionAsc {
+		return ">"
+	}
+	return "<"
+}
+
+// scanSpecFor returns the ordering to scan when looking for the adjacent row
+// on side. Scanning for the previous row is the next row in reversed order.
+func (s transactionSortSpec) scanSpecFor(side neighborSide) transactionSortSpec {
+	if side == previousNeighbor {
+		return s.reversed()
+	}
+	return s
+}
+
+// neighborPredicate builds the keyset condition for the row on side of
+// current in this sort order.
+func (s transactionSortSpec) neighborPredicate(side neighborSide, current TransactionListItem) (string, []any) {
+	scanSpec := s.scanSpecFor(side)
+	dateOp := keyAfterOp(scanSpec.dateDir)
+	datePredicate := `(t.occurred_at_utc ` + dateOp + ` ? OR (t.occurred_at_utc = ? AND t.created_at_utc ` + dateOp + ` ?) OR (t.occurred_at_utc = ? AND t.created_at_utc = ? AND t.id ` + dateOp + ` ?))`
+	dateArgs := []any{
+		current.OccurredAtUtc,
+		current.OccurredAtUtc, current.CreatedAtUtc,
+		current.OccurredAtUtc, current.CreatedAtUtc, current.ID,
+	}
+	if scanSpec.amountDir == "" {
+		return datePredicate, dateArgs
+	}
+	amountOp := keyAfterOp(scanSpec.amountDir)
+	predicate := `(t.amount_minor ` + amountOp + ` ? OR (t.amount_minor = ? AND ` + datePredicate + `))`
+	args := append([]any{current.AmountMinor, current.AmountMinor}, dateArgs...)
+	return predicate, args
 }
 
 func resolveTransactionSortSpec(sortKey string) (transactionSortSpec, error) {
 	switch strings.TrimSpace(sortKey) {
 	case "", "newest":
-		return transactionSortSpec{dateDesc: true}, nil
+		return transactionSortSpec{dateDir: sortDirectionDesc}, nil
 	case "oldest":
-		return transactionSortSpec{dateDesc: false}, nil
+		return transactionSortSpec{dateDir: sortDirectionAsc}, nil
 	case "amount_desc":
-		return transactionSortSpec{byAmount: true, amountDesc: true, dateDesc: true}, nil
+		return transactionSortSpec{amountDir: sortDirectionDesc, dateDir: sortDirectionDesc}, nil
 	case "amount_asc":
-		return transactionSortSpec{byAmount: true, amountDesc: false, dateDesc: true}, nil
+		return transactionSortSpec{amountDir: sortDirectionAsc, dateDir: sortDirectionDesc}, nil
 	default:
 		return transactionSortSpec{}, &ValidationError{Message: "Invalid transaction sort."}
 	}
@@ -892,10 +948,8 @@ func fetchTransactionCounts(gdb *gorm.DB, q transactionListQuery) (rangeStatsRow
 	return rangeStats, totalCount, nil
 }
 
-func fetchTransactionPageRows(gdb *gorm.DB, q transactionListQuery, limit, offset int) ([]transactionLedgerRow, error) {
-	pageArgs := append(append([]any{}, q.args...), limit, offset)
-	var rows []transactionLedgerRow
-	query := `
+func transactionPageQuerySQL(q transactionListQuery) string {
+	return `
 		SELECT
 			t.*, c.name AS category,
 			a.name AS account_name, destination.name AS destination_account_name
@@ -906,8 +960,12 @@ func fetchTransactionPageRows(gdb *gorm.DB, q transactionListQuery, limit, offse
 		` + q.whereClause + `
 		ORDER BY ` + q.orderBy + `
 		LIMIT ? OFFSET ?`
+}
 
-	if err := gdb.Raw(query, pageArgs...).Scan(&rows).Error; err != nil {
+func fetchTransactionPageRows(gdb *gorm.DB, q transactionListQuery, limit, offset int) ([]transactionLedgerRow, error) {
+	pageArgs := append(append([]any{}, q.args...), limit, offset)
+	var rows []transactionLedgerRow
+	if err := gdb.Raw(transactionPageQuerySQL(q), pageArgs...).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -978,6 +1036,9 @@ func ListTransactions(gdb *gorm.DB, params ListTransactionsParams) (*PaginatedTr
 
 func listTransactionsAt(gdb *gorm.DB, params ListTransactionsParams, now time.Time) (*PaginatedTransactionsResponse, error) {
 	page, pageSize := normalizePagination(params.Page, params.PageSize)
+	if _, err := resolveTransactionSortSpec(params.Sort); err != nil {
+		return nil, err
+	}
 
 	tzPtr, curPtr, err := getLocaleConfig(gdb)
 	if err != nil {

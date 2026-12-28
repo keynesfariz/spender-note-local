@@ -1,9 +1,10 @@
 package domain
 
 import (
-	"errors"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"cashnote/internal/db"
 )
@@ -649,8 +650,8 @@ func TestListTransactions_SearchMatchesRemarkAndNote(t *testing.T) {
 	}
 }
 
-func TestListTransactions_SortOrdersAndValidation(t *testing.T) {
-	gdb := openDomainTestDB(t)
+func seedSortFixture(t *testing.T, gdb *gorm.DB) {
+	t.Helper()
 	acctA := seedTestAccount(t, gdb, "acct-sort-a", "Bank A", "IDR")
 	acctB := seedTestAccount(t, gdb, "acct-sort-b", "Wallet B", "IDR")
 	destAmount := int64(120000)
@@ -683,6 +684,11 @@ func TestListTransactions_SortOrdersAndValidation(t *testing.T) {
 			t.Fatalf("seed %s: %v", tx.ID, err)
 		}
 	}
+}
+
+func TestListTransactions_SortOrdersAndValidation(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	seedSortFixture(t, gdb)
 
 	cases := []struct {
 		sort string
@@ -713,24 +719,46 @@ func TestListTransactions_SortOrdersAndValidation(t *testing.T) {
 		}
 	}
 
-	page1, err := ListTransactions(gdb, ListTransactionsParams{LedgerRange: "all", Sort: "amount_desc", Page: 1, PageSize: 2})
-	if err != nil {
-		t.Fatal(err)
+	paginationCases := []struct {
+		sort      string
+		wantPages [][]string
+	}{
+		{sort: "amount_desc", wantPages: [][]string{{"tx-c", "tx-a"}, {"tx-b", "tx-d"}}},
+		{sort: "amount_asc", wantPages: [][]string{{"tx-d", "tx-a"}, {"tx-b", "tx-c"}}},
 	}
-	page2, err := ListTransactions(gdb, ListTransactionsParams{LedgerRange: "all", Sort: "amount_desc", Page: 2, PageSize: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page1.Items) != 2 || page1.Items[0].ID != "tx-c" || page1.Items[1].ID != "tx-a" {
-		t.Fatalf("amount_desc page 1 mismatch: %+v", page1.Items)
-	}
-	if len(page2.Items) != 2 || page2.Items[0].ID != "tx-b" || page2.Items[1].ID != "tx-d" {
-		t.Fatalf("amount_desc page 2 mismatch: %+v", page2.Items)
+	for _, tc := range paginationCases {
+		for pageIndex, want := range tc.wantPages {
+			res, err := ListTransactions(gdb, ListTransactionsParams{
+				LedgerRange: "all", Sort: tc.sort, Page: pageIndex + 1, PageSize: 2,
+			})
+			if err != nil {
+				t.Fatalf("sort=%s page=%d: %v", tc.sort, pageIndex+1, err)
+			}
+			got := make([]string, len(res.Items))
+			for i, item := range res.Items {
+				got[i] = item.ID
+			}
+			if len(got) != len(want) {
+				t.Fatalf("sort=%s page=%d len=%d want %d (%v)", tc.sort, pageIndex+1, len(got), len(want), got)
+			}
+			for i := range want {
+				if got[i] != want[i] {
+					t.Fatalf("sort=%s page=%d order=%v want %v", tc.sort, pageIndex+1, got, want)
+				}
+			}
+		}
 	}
 
-	_, err = ListTransactions(gdb, ListTransactionsParams{LedgerRange: "all", Sort: "amount"})
-	var valErr *ValidationError
-	if !errors.As(err, &valErr) {
-		t.Fatalf("invalid sort error = %T (%v), want *ValidationError", err, err)
+	_, err := ListTransactions(gdb, ListTransactionsParams{LedgerRange: "all", Sort: "amount"})
+	requireValidationError(t, err)
+}
+
+func TestListTransactions_RejectsInvalidSortWithoutLocaleConfig(t *testing.T) {
+	gdb := openDomainTestDB(t)
+	if err := gdb.Exec(`UPDATE app_settings SET timezone = NULL, currency = NULL WHERE id = 1`).Error; err != nil {
+		t.Fatalf("clear locale config: %v", err)
 	}
+
+	_, err := ListTransactions(gdb, ListTransactionsParams{Sort: "bogus"})
+	requireValidationError(t, err)
 }

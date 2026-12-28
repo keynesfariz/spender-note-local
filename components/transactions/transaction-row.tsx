@@ -5,11 +5,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
+import { isTransactionKind, type TransactionKind } from "@/lib/api/transactions"
 import { type TransactionListItem } from "@/lib/api/types.generated"
 import {
+  formatSignedTransactionAmount,
   formatTransactionAmount,
   formatUtcInTimezone,
-  transactionAmountPrefix,
   transactionKindLabel,
 } from "@/lib/format"
 import type { NumberFormatConfig } from "@/lib/number-format"
@@ -26,7 +27,7 @@ const KIND_PRESENTATION = {
   expense: {
     Icon: ArrowUpRightIcon,
     iconClass: "bg-expense/10 text-expense",
-    amountClass: "",
+    amountClass: "text-expense",
   },
   income: {
     Icon: ArrowDownLeftIcon,
@@ -38,13 +39,13 @@ const KIND_PRESENTATION = {
     iconClass: "bg-muted text-muted-foreground",
     amountClass: "text-muted-foreground",
   },
-} as const
+} satisfies Record<
+  TransactionKind,
+  { Icon: typeof ArrowUpRightIcon; iconClass: string; amountClass: string }
+>
 
 function getKindPresentation(kind: TransactionListItem["kind"]) {
-  return (
-    KIND_PRESENTATION[kind as keyof typeof KIND_PRESENTATION] ??
-    KIND_PRESENTATION.expense
-  )
+  return KIND_PRESENTATION[isTransactionKind(kind) ? kind : "expense"]
 }
 
 function sourceBadgeLabel(tx: TransactionListItem): string {
@@ -157,7 +158,7 @@ export const TransactionRow = memo(function TransactionRow({
   const presentation = getKindPresentation(tx.kind)
   const KindIcon = presentation.Icon
   const formattedAmount = formatTransactionAmount(tx, numberFormat)
-  const signedAmount = `${transactionAmountPrefix(tx.kind)}${formattedAmount}`
+  const signedAmount = formatSignedTransactionAmount(tx, numberFormat)
   const editedSuffix = tx.manual_override === 1 ? ", edited" : ""
   const foreignSuffix = tx.isForeignCurrency
     ? ` · Foreign (${tx.currency})`

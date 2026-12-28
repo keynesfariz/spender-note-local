@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
+import type { TransactionKind } from "@/lib/api/transactions"
 import { getBulkEditButtonState } from "./transaction-list-bulk-bar"
 import {
   createDialogSessionTracker,
@@ -136,7 +137,7 @@ test("hasActiveTransactionFilters includes type and excludes non-narrowing state
     accountId: "all",
     source: "all" as const,
     unreviewed: false,
-    type: null as "expense" | "income" | "transfer" | null,
+    type: null as TransactionKind | null,
     sort: "oldest" as const,
   }
   assert.equal(hasActiveTransactionFilters(base), false)

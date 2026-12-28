@@ -1,9 +1,9 @@
-import { Window } from "happy-dom"
 import assert from "node:assert/strict"
 import { test, type TestContext } from "node:test"
 
 import type { TransactionListItem } from "@/lib/api/types.generated"
 import { DEFAULT_NUMBER_FORMAT } from "@/lib/number-format"
+import { renderInDom } from "./dom-test-utils"
 
 function makeTx(
   overrides: Partial<TransactionListItem> = {}
@@ -41,73 +41,37 @@ function makeTx(
 }
 
 async function renderRow(t: TestContext, tx: TransactionListItem) {
-  const window = new Window()
-  const { document } = window
-  const previous = Object.getOwnPropertyDescriptors(globalThis)
-  const globals = {
-    window,
-    document,
-    HTMLElement: window.HTMLElement,
-    Node: window.Node,
-    Element: window.Element,
-    Event: window.Event,
-    MouseEvent: window.MouseEvent,
-    KeyboardEvent: window.KeyboardEvent,
-    getComputedStyle: window.getComputedStyle.bind(window),
-  }
-  const cleanups: (() => void)[] = []
-  t.after(async () => {
-    try {
-      for (const fn of cleanups) fn()
-      await window.happyDOM.close()
-    } finally {
-      for (const name of Object.keys(globals)) {
-        if (previous[name])
-          Object.defineProperty(globalThis, name, previous[name])
-        else Reflect.deleteProperty(globalThis, name)
-      }
-    }
-  })
-  Object.assign(globalThis, globals)
-
-  const { createRoot } = await import("react-dom/client")
-  const { flushSync } = await import("react-dom")
-  const { TransactionRow } = await import("./transaction-row")
-
-  const container = document.createElement("ul")
-  document.body.appendChild(container)
-  const root = createRoot(container as unknown as Element)
-  cleanups.push(() => {
-    flushSync(() => {
-      root.unmount()
-    })
-  })
-  flushSync(() => {
-    root.render(
-      <TransactionRow
-        tx={tx}
-        accountType="wallet"
-        categoryIcon={undefined}
-        timezone="UTC"
-        isSelected={false}
-        separated={false}
-        actionsDisabled={false}
-        numberFormat={DEFAULT_NUMBER_FORMAT}
-        onToggleRow={() => {}}
-        onSelectTransaction={() => {}}
-        onMarkReviewed={() => {}}
-      />
-    )
-  })
-  return { container }
+  return renderInDom(
+    t,
+    async () => {
+      const { TransactionRow } = await import("./transaction-row")
+      return (
+        <TransactionRow
+          tx={tx}
+          accountType="wallet"
+          categoryIcon={undefined}
+          timezone="UTC"
+          isSelected={false}
+          separated={false}
+          actionsDisabled={false}
+          numberFormat={DEFAULT_NUMBER_FORMAT}
+          onToggleRow={() => {}}
+          onSelectTransaction={() => {}}
+          onMarkReviewed={() => {}}
+        />
+      )
+    },
+    { containerTag: "ul" }
+  )
 }
 
 const ROW_CASES = [
   {
     name: "expense",
     tx: makeTx({ kind: "expense", amount_minor: 4500, currency: "USD" }),
-    expectedSignedAmount: "$45.00",
-    expectedUnsignedAmount: "$45.00",
+    expectedSignedAmount: "\u2212$45.00",
+    expectedAmountClass: "text-expense",
+    expectedKindIconClass: "lucide-arrow-up-right",
     removedBadgeLabel: "Expense",
     expectedCheckboxLabel: "Select expense Kopi Kenangan ($45.00)",
     expectedInspectLabel: "Inspect expense Kopi Kenangan ($45.00)",
@@ -121,7 +85,8 @@ const ROW_CASES = [
       currency: "USD",
     }),
     expectedSignedAmount: "+$1,500.00",
-    expectedUnsignedAmount: "$1,500.00",
+    expectedAmountClass: "text-income",
+    expectedKindIconClass: "lucide-arrow-down-left",
     removedBadgeLabel: "Income",
     expectedCheckboxLabel: "Select income Monthly Salary ($1,500.00)",
     expectedInspectLabel: "Inspect income Monthly Salary ($1,500.00)",
@@ -139,7 +104,8 @@ const ROW_CASES = [
       destination_currency: "USD",
     }),
     expectedSignedAmount: "IDR\u00a0500,000 → $32.00",
-    expectedUnsignedAmount: "IDR\u00a0500,000 → $32.00",
+    expectedAmountClass: "text-muted-foreground",
+    expectedKindIconClass: "lucide-arrow-left-right",
     removedBadgeLabel: "Transfer",
     expectedCheckboxLabel:
       "Select transfer FX Transfer (IDR\u00a0500,000 → $32.00)",
@@ -156,13 +122,20 @@ for (const tc of ROW_CASES) {
       `button[aria-label="${tc.expectedInspectLabel}"]`
     )
     assert.ok(inspectBtn, "Inspect button should carry unsigned aria-label")
-    assert.ok(
-      inspectBtn.textContent?.includes(tc.expectedSignedAmount),
-      `Expected row to display ${tc.expectedSignedAmount}`
+    const amountEl = Array.from(inspectBtn.querySelectorAll("span")).find(
+      (el) => el.textContent?.trim() === tc.expectedSignedAmount
     )
     assert.ok(
-      inspectBtn.querySelector('svg[aria-hidden="true"]'),
-      "Directional kind icon SVG should render"
+      amountEl,
+      `Expected row amount to be exactly ${tc.expectedSignedAmount}`
+    )
+    assert.ok(
+      amountEl.classList.contains(tc.expectedAmountClass),
+      `Expected row amount to use ${tc.expectedAmountClass}`
+    )
+    assert.ok(
+      inspectBtn.querySelector(`svg.${tc.expectedKindIconClass}`),
+      `Expected ${tc.expectedKindIconClass} kind icon to render`
     )
 
     const badges = Array.from(

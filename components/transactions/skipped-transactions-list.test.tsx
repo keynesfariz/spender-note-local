@@ -2,10 +2,10 @@ import assert from "node:assert/strict"
 import { test, type TestContext } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { Window } from "happy-dom"
 import { categoriesQuery } from "@/lib/api/categories"
 import { localeQuery } from "@/lib/api/settings"
 import type { GhostRowItem } from "@/lib/api/types.generated"
+import { renderInDom } from "./dom-test-utils"
 
 function skippedRow(emailId: string): GhostRowItem {
   return {
@@ -33,71 +33,52 @@ async function renderList(
   withoutDraft: boolean,
   responses: Response[]
 ) {
-  const window = new Window()
-  const { document } = window
   const requests: string[] = []
-  const previous = Object.getOwnPropertyDescriptors(globalThis)
-  const globals = {
-    window,
-    document,
-    HTMLElement: window.HTMLElement,
-    fetch: async (url: string) => {
-      requests.push(url)
-      const response = responses.shift()
-      assert.ok(response, "Unexpected request: " + url)
-      return response
-    },
-  }
   const client = new QueryClient()
-  let unmount: (() => void) | undefined = undefined
-  t.after(async () => {
-    try {
-      unmount?.()
-      client.clear()
-      await window.happyDOM.close()
-    } finally {
-      for (const name of Object.keys(globals)) {
-        if (previous[name])
-          Object.defineProperty(globalThis, name, previous[name])
-        else Reflect.deleteProperty(globalThis, name)
-      }
-    }
-  })
-  Object.assign(globalThis, globals)
   client.setQueryDefaults(categoriesQuery().queryKey, { enabled: false })
   client.setQueryDefaults(localeQuery().queryKey, { enabled: false })
-  const { createRoot } = await import("react-dom/client")
-  const { flushSync } = await import("react-dom")
-  const { SkippedTransactionsList } =
-    await import("./skipped-transactions-list")
-  const root = createRoot(document.body as unknown as HTMLElement)
-  unmount = () => flushSync(() => root.unmount())
   const unexpectedAction = () => assert.fail("Preview triggered a list action")
   const rows = [skippedRow("first"), skippedRow("second")]
-  flushSync(() =>
-    root.render(
-      <QueryClientProvider client={client}>
-        <SkippedTransactionsList
-          data={{ rows, isLoading: false, errorMessage: null }}
-          triage={{
-            withoutDraft,
-            triageError: null,
-            pendingTriageVerdict: null,
-            isUndoing: false,
-          }}
-          pagination={{
-            page: 1,
-            totalPages: 1,
-            onPageChange: unexpectedAction,
-          }}
-          actions={{
-            onWithoutDraftChange: unexpectedAction,
-            onCardPayment: unexpectedAction,
-            onTriageVerdict: unexpectedAction,
-          }}
-        />
-      </QueryClientProvider>
-    )
+  const { document, flushSync } = await renderInDom(
+    t,
+    async () => {
+      const { SkippedTransactionsList } =
+        await import("./skipped-transactions-list")
+      return (
+        <QueryClientProvider client={client}>
+          <SkippedTransactionsList
+            data={{ rows, isLoading: false, errorMessage: null }}
+            triage={{
+              withoutDraft,
+              triageError: null,
+              pendingTriageVerdict: null,
+              isUndoing: false,
+            }}
+            pagination={{
+              page: 1,
+              totalPages: 1,
+              onPageChange: unexpectedAction,
+            }}
+            actions={{
+              onWithoutDraftChange: unexpectedAction,
+              onCardPayment: unexpectedAction,
+              onTriageVerdict: unexpectedAction,
+            }}
+          />
+        </QueryClientProvider>
+      )
+    },
+    {
+      globals: {
+        fetch: async (url: string) => {
+          requests.push(url)
+          const response = responses.shift()
+          assert.ok(response, "Unexpected request: " + url)
+          return response
+        },
+      },
+      cleanup: () => client.clear(),
+    }
   )
   const items = document.querySelectorAll("li")
   function click(index: number, label: string) {

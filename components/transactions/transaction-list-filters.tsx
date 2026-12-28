@@ -17,8 +17,16 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import type { TransactionKind, TransactionSort } from "@/lib/api/transactions"
-import type { TransactionSourceFilter } from "@/lib/transaction-ledger"
+import {
+  TRANSACTION_KIND_VALUES,
+  type TransactionKind,
+} from "@/lib/api/transactions"
+import { transactionKindLabel } from "@/lib/format"
+import {
+  TRANSACTION_SORT_VALUES,
+  type TransactionSort,
+  type TransactionSourceFilter,
+} from "@/lib/transaction-ledger"
 
 export type { TransactionSourceFilter }
 
@@ -29,20 +37,26 @@ const TRANSACTION_TYPE_OPTIONS: readonly {
   label: string
 }[] = [
   { value: "all", label: "All types" },
-  { value: "expense", label: "Expense" },
-  { value: "income", label: "Income" },
-  { value: "transfer", label: "Transfer" },
+  ...TRANSACTION_KIND_VALUES.map((value) => ({
+    value,
+    label: transactionKindLabel(value),
+  })),
 ]
+
+const TRANSACTION_SORT_LABELS: Record<TransactionSort, string> = {
+  newest: "Newest first",
+  oldest: "Oldest first",
+  amount_desc: "Largest amount",
+  amount_asc: "Smallest amount",
+}
 
 const TRANSACTION_SORT_OPTIONS: readonly {
   value: TransactionSort
   label: string
-}[] = [
-  { value: "newest", label: "Newest first" },
-  { value: "oldest", label: "Oldest first" },
-  { value: "amount_desc", label: "Largest amount" },
-  { value: "amount_asc", label: "Smallest amount" },
-]
+}[] = TRANSACTION_SORT_VALUES.map((value) => ({
+  value,
+  label: TRANSACTION_SORT_LABELS[value],
+}))
 
 const TRANSACTION_SOURCE_OPTIONS: readonly {
   value: TransactionSourceFilter
@@ -241,7 +255,9 @@ function ExtraFiltersPopover({
   )
 }
 
-function hasActiveToolbarControls(
+// Toolbar Reset also appears for a non-default sort; the empty-state filter
+// check intentionally excludes sort because sorting alone cannot empty a range.
+function shouldShowToolbarReset(
   values: TransactionListFilterValues,
   extraFilterCount: number
 ): boolean {
@@ -272,12 +288,12 @@ export function TransactionListFilters({
     values.accountId,
     values.source
   )
-  const showReset = hasActiveToolbarControls(values, extraFilterCount)
+  const showReset = shouldShowToolbarReset(values, extraFilterCount)
   const typeSelectValue: TypeSelectValue = values.type ?? "all"
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <div ref={searchWrapRef} className="min-w-40 flex-1">
+      <div ref={searchWrapRef} className="min-w-0 flex-[1_1_10rem]">
         <DebouncedSearchInput
           key={values.searchResetKey}
           label="Search transactions"

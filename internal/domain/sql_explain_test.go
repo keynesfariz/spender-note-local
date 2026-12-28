@@ -16,6 +16,8 @@ import (
 // Known unavoidable scans:
 //   - remark_search: substring LOWER(remark) LIKE '%...%' cannot use a
 //     B-tree index, and full-text virtual tables are out of scope.
+//   - transaction_page_amount_desc/asc: the plan defers a leading
+//     amount_minor index, so SQLite scans transactions and temp-sorts them.
 var scanRe = regexp.MustCompile(`\bSCAN\s+(?:transactions|t|raw_emails|re|email_extractions|ee|transaction_sources|transaction_tags|tt|ts|account_reconciliations|senders|tags|accounts|categories)\b`)
 
 func isUnindexedScan(detail string) bool {
@@ -33,73 +35,35 @@ type explainCase struct {
 	allowTempBTree bool
 }
 
+// transactionPageExplainCase builds the page query through the production
+// query builder so the plan guard cannot drift from shipped SQL.
+func transactionPageExplainCase(name string, params ListTransactionsParams, allowScan, allowTempBTree bool) explainCase {
+	query, err := buildTransactionListQuery(params, "UTC")
+	if err != nil {
+		panic("build explain query " + name + ": " + err.Error())
+	}
+	args := append(append([]any{}, query.args...), 25, 0)
+	return explainCase{
+		name:           name,
+		query:          transactionPageQuerySQL(query),
+		args:           args,
+		allowScan:      allowScan,
+		allowTempBTree: allowTempBTree,
+	}
+}
+
 func explainCases() []explainCase {
 	monthStart, monthEnd := "2025-06-01T00:00:00Z", "2025-07-01T00:00:00Z"
 	return []explainCase{
-		{
-			name: "transaction_page_unfiltered",
-			query: `
-				SELECT t.*, c.name AS category, a.name AS account_name, destination.name AS destination_account_name
-				FROM transactions t
-				CROSS JOIN categories c ON c.id = t.category_id
-				LEFT JOIN accounts a ON a.id = t.account_id
-				LEFT JOIN accounts destination ON destination.id = t.destination_account_id
-				ORDER BY t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC
-				LIMIT ? OFFSET ?`,
-			args: []any{25, 0},
-		},
-		{
-			name: "transaction_page_oldest",
-			query: `
-				SELECT t.*, c.name AS category, a.name AS account_name, destination.name AS destination_account_name
-				FROM transactions t
-				CROSS JOIN categories c ON c.id = t.category_id
-				LEFT JOIN accounts a ON a.id = t.account_id
-				LEFT JOIN accounts destination ON destination.id = t.destination_account_id
-				ORDER BY t.occurred_at_utc ASC, t.created_at_utc ASC, t.id ASC
-				LIMIT ? OFFSET ?`,
-			args: []any{25, 0},
-		},
-		{
-			name: "transaction_page_category",
-			query: `
-				SELECT t.*, c.name AS category, a.name AS account_name, destination.name AS destination_account_name
-				FROM transactions t
-				CROSS JOIN categories c ON c.id = t.category_id
-				LEFT JOIN accounts a ON a.id = t.account_id
-				LEFT JOIN accounts destination ON destination.id = t.destination_account_id
-				WHERE t.category_id = (SELECT id FROM categories WHERE name = ?)
-				ORDER BY t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC
-				LIMIT ? OFFSET ?`,
-			args: []any{"Food", 25, 0},
-		},
-		{
-			name: "transaction_page_untagged",
-			query: `
-				SELECT t.*, c.name AS category, a.name AS account_name, destination.name AS destination_account_name
-				FROM transactions t
-				CROSS JOIN categories c ON c.id = t.category_id
-				LEFT JOIN accounts a ON a.id = t.account_id
-				LEFT JOIN accounts destination ON destination.id = t.destination_account_id
-				WHERE NOT EXISTS (SELECT 1 FROM transaction_tags tt WHERE tt.transaction_id = t.id)
-				ORDER BY t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC
-				LIMIT ? OFFSET ?`,
-			args: []any{25, 0},
-		},
-		{
-			name:      "transaction_page_remark_search",
-			allowScan: true, // substring search; see header comment
-			query: `
-				SELECT t.*, c.name AS category, a.name AS account_name, destination.name AS destination_account_name
-				FROM transactions t
-				CROSS JOIN categories c ON c.id = t.category_id
-				LEFT JOIN accounts a ON a.id = t.account_id
-				LEFT JOIN accounts destination ON destination.id = t.destination_account_id
-				WHERE (LOWER(t.remark) LIKE ? OR LOWER(COALESCE(t.note, '')) LIKE ?)
-				ORDER BY t.occurred_at_utc DESC, t.created_at_utc DESC, t.id DESC
-				LIMIT ? OFFSET ?`,
-			args: []any{"%coffee%", "%coffee%", 25, 0},
-		},
+		// Amount sorts have no leading amount_minor index; SQLite sorts the
+		// filtered slice in a temp B-tree (see the plan's index decision).
+		transactionPageExplainCase("transaction_page_unfiltered", ListTransactionsParams{}, false, false),
+		transactionPageExplainCase("transaction_page_oldest", ListTransactionsParams{Sort: "oldest"}, false, false),
+		transactionPageExplainCase("transaction_page_amount_desc", ListTransactionsParams{Sort: "amount_desc"}, true, true),
+		transactionPageExplainCase("transaction_page_amount_asc", ListTransactionsParams{Sort: "amount_asc"}, true, true),
+		transactionPageExplainCase("transaction_page_category", ListTransactionsParams{Category: "Food"}, false, false),
+		transactionPageExplainCase("transaction_page_untagged", ListTransactionsParams{UntaggedOnly: true}, false, false),
+		transactionPageExplainCase("transaction_page_remark_search", ListTransactionsParams{Search: "coffee"}, true, false), // substring search; see header comment
 		{
 			name: "monthly_summary_rows",
 			query: `
@@ -229,12 +193,9 @@ func explainQueryPlan(t *testing.T, gdb *gorm.DB, c explainCase) []string {
 }
 
 func unexpectedScanDetails(c explainCase, details []string) []string {
-	if c.allowScan {
-		return nil
-	}
 	var bad []string
 	for _, d := range details {
-		if isUnindexedScan(d) {
+		if !c.allowScan && isUnindexedScan(d) {
 			bad = append(bad, d)
 		}
 		if !c.allowTempBTree && (strings.Contains(d, "USE TEMP B-TREE FOR ORDER BY") || strings.Contains(d, "USE TEMP B-TREE FOR RIGHT PART OF ORDER BY")) {

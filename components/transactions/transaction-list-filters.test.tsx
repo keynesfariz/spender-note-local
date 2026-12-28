@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test, type TestContext } from "node:test"
-import { Window } from "happy-dom"
 
-import type { TransactionSort } from "@/lib/api/transactions"
+import type { TransactionKind, TransactionSort } from "@/lib/api/transactions"
+import { renderInDom } from "./dom-test-utils"
 import type { TransactionListFilters } from "./transaction-list-filters"
 
 type FilterProps = Parameters<typeof TransactionListFilters>[0]
@@ -50,57 +50,11 @@ function makeProps(
 }
 
 async function renderFilters(t: TestContext, props: FilterProps) {
-  const window = new Window()
-  const { document } = window
-  const previous = Object.getOwnPropertyDescriptors(globalThis)
-  const globals = {
-    window,
-    document,
-    HTMLElement: window.HTMLElement,
-    Node: window.Node,
-    Element: window.Element,
-    Event: window.Event,
-    MouseEvent: window.MouseEvent,
-    KeyboardEvent: window.KeyboardEvent,
-    MutationObserver: window.MutationObserver,
-    ResizeObserver: window.ResizeObserver,
-    getComputedStyle: window.getComputedStyle.bind(window),
-    requestAnimationFrame: (cb: FrameRequestCallback) =>
-      setTimeout(() => cb(0), 0),
-    cancelAnimationFrame: (id: number) => clearTimeout(id),
-  }
-  const cleanups: (() => void)[] = []
-  t.after(async () => {
-    try {
-      for (const fn of cleanups) fn()
-      await window.happyDOM.close()
-    } finally {
-      for (const name of Object.keys(globals)) {
-        if (previous[name])
-          Object.defineProperty(globalThis, name, previous[name])
-        else Reflect.deleteProperty(globalThis, name)
-      }
-    }
+  return renderInDom(t, async () => {
+    const { TransactionListFilters: Filters } =
+      await import("./transaction-list-filters")
+    return <Filters {...props} />
   })
-  Object.assign(globalThis, globals)
-
-  const { createRoot } = await import("react-dom/client")
-  const { flushSync } = await import("react-dom")
-  const { TransactionListFilters: Filters } =
-    await import("./transaction-list-filters")
-
-  const container = document.createElement("div")
-  document.body.appendChild(container)
-  const root = createRoot(container as unknown as Element)
-  cleanups.push(() => {
-    flushSync(() => {
-      root.unmount()
-    })
-  })
-  flushSync(() => {
-    root.render(<Filters {...props} />)
-  })
-  return { container, document, flushSync }
 }
 
 test("Type and Sort selects display human-readable labels when closed", async (t) => {
@@ -163,7 +117,7 @@ for (const tc of [
 }
 
 test("Selecting Type and Sort options invokes callbacks with normalized values", async (t) => {
-  const typeCalls: ("expense" | "income" | "transfer" | null)[] = []
+  const typeCalls: (TransactionKind | null)[] = []
   const sortCalls: TransactionSort[] = []
   const { container, document, flushSync } = await renderFilters(
     t,

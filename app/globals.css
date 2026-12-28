@@ -98,7 +98,8 @@
   --warning-foreground: oklch(0.42 0.11 65);
   --warning-border: oklch(0.84 0.09 80);
   --expense: oklch(0.49 0.16 18);
-  --income: oklch(0.46 0.12 162);
+  /* Emerald hue kept distinct from the mint wallet tint and peach credit tint. */
+  --income: oklch(0.46 0.12 145);
 
   --radius: 0.625rem;
   --sidebar: oklch(0.985 0.001 106.423);
@@ -145,7 +146,7 @@
   --warning-foreground: oklch(0.86 0.11 85);
   --warning-border: oklch(0.45 0.09 75);
   --expense: oklch(0.73 0.14 18);
-  --income: oklch(0.74 0.13 162);
+  --income: oklch(0.74 0.13 145);
   --sidebar: oklch(0.216 0.006 56.043);
   --sidebar-foreground: oklch(0.985 0.001 106.423);
   --sidebar-primary: oklch(0.715 0.143 215.221);

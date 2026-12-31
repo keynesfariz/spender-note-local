@@ -36,7 +36,7 @@ The initial pending-state guard covered Save and Combine. It protected the submi
 
 ## Why This Works
 
-When Magic enrichment completes, `useTransactionDraft` dispatches `"magic_apply"` to `transactionDraftReducer`, which merges suggestions into the reducer's latest `selectedTagIds` via `mergeEnrichedPreviewTags` (defined in `lib/transaction-draft-magic.ts`, re-exported from `lib/transaction-draft.ts`). Guarding both start orders (`canStartMagicEnrich` blocks Magic while `tagCreatePending` is true; disabling/inerting the picker blocks new tag creation while `isEnriching` is true) prevents overlapping mutations from racing. See [transaction-draft-magic.ts](../../../lib/transaction-draft-magic.ts) and [transaction-draft.test.ts](../../../lib/transaction-draft.test.ts).
+When Magic enrichment completes, `useTransactionDraft` dispatches `"magic_apply"` to `transactionDraftReducer`, which merges suggestions into the reducer's latest `selectedTagIds` via `applyMagicPreview` and its internal helper `mergeEnrichedPreviewTags` in `lib/transaction-draft-magic.ts`. Guarding both start orders (`canStartMagicEnrich` blocks Magic while `tagCreatePending` is true; disabling/inerting the picker blocks new tag creation while `isEnriching` is true) prevents overlapping mutations from racing. See [transaction-draft-magic.ts](../../../lib/transaction-draft-magic.ts) and [transaction-draft.test.ts](../../../lib/transaction-draft.test.ts).
 
 ## Prevention
 

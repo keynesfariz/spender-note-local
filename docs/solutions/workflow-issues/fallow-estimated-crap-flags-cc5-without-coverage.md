@@ -12,7 +12,7 @@ problem_type: workflow-issue
 
 ## Problem
 
-When running `bun run lint` (`eslint && bunx fallow audit`) or `bunx fallow`, newly added TypeScript/React functions with modest complexity (cyclomatic 5–8, cognitive 2–14) appear under **High complexity functions** with `30.0 ! CRAP (estimated coverage)` even though they are far below Fallow's `cyclomatic` and `cognitive` limits.
+When running `bun run lint` (`eslint --fix && bun run format && bun run audit --format json --quiet --explain --gate-marker agent`) or `bunx fallow`, newly added TypeScript/React functions with modest complexity (cyclomatic 5–8, cognitive 2–14) appear under **High complexity functions** with `30.0 ! CRAP (estimated coverage)` even though they are far below Fallow's `cyclomatic` and `cognitive` limits.
 
 ## Root Cause
 

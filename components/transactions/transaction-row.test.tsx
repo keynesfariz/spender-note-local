@@ -316,6 +316,12 @@ test("keyboard scroll keys scroll an open long-note tooltip without closing it o
   const beforePageDown = scrollTop
   keydown("PageDown")
   assert.ok(scrollTop > beforePageDown, "PageDown should scroll further")
+  const beforeArrowUp = scrollTop
+  keydown("ArrowUp")
+  assert.ok(scrollTop < beforeArrowUp, "ArrowUp should scroll back up")
+  const beforePageUp = scrollTop
+  keydown("PageUp")
+  assert.ok(scrollTop < beforePageUp, "PageUp should scroll further up")
   keydown("End")
   assert.equal(scrollTop, 400)
   keydown("Home")
@@ -328,6 +334,39 @@ test("keyboard scroll keys scroll an open long-note tooltip without closing it o
   assert.equal(enterEvent.defaultPrevented, false)
   assert.equal(spaceEvent.defaultPrevented, false)
   assert.deepEqual(noteCalls, [])
+})
+
+test("non-overflowing tooltip note leaves keyboard scroll keys unhandled", async (t) => {
+  const tx = makeTx({ note: "Short note" })
+  const { container, flushSync } = await renderRow(t, tx)
+
+  const noteBtn = container.querySelector(
+    'button[aria-label="Open note for expense Kopi Kenangan ($45.00)"]'
+  ) as unknown as TestButton | null
+  assert.ok(noteBtn)
+
+  flushSync(() => noteBtn.focus())
+  const noteRegion = document.querySelector(
+    '[data-slot="note-tooltip-note"]'
+  ) as HTMLElement | null
+  assert.ok(noteRegion)
+
+  Object.defineProperty(noteRegion, "clientHeight", {
+    configurable: true,
+    value: 192,
+  })
+  Object.defineProperty(noteRegion, "scrollHeight", {
+    configurable: true,
+    value: 120,
+  })
+
+  const arrowEvent = new KeyboardEvent("keydown", {
+    key: "ArrowDown",
+    bubbles: true,
+    cancelable: true,
+  })
+  flushSync(() => noteBtn.dispatchEvent(arrowEvent))
+  assert.equal(arrowEvent.defaultPrevented, false)
 })
 
 test("note button activation calls only the note-open callback", async (t) => {
@@ -427,4 +466,28 @@ test("primary row inspect, checkbox, and review controls stay independently oper
 
   flushSync(() => reviewBtn.click())
   assert.deepEqual(reviewCalls, [["tx-1"]])
+})
+
+test("clicking kind and edited icon tooltips activates row inspect without opening note", async (t) => {
+  const tx = makeTx({ note: "Delivered package", manual_override: 1 })
+  const inspectCalls: string[] = []
+  const noteCalls: string[] = []
+  const { container, flushSync } = await renderRow(t, tx, {
+    onSelectTransaction: (id) => inspectCalls.push(id),
+    onOpenTransactionNote: (id) => noteCalls.push(id),
+  })
+
+  const kindIconTrigger = container
+    .querySelector("svg.lucide-arrow-up-right")
+    ?.closest("span") as HTMLElement | null
+  const editedIconTrigger = container
+    .querySelector("svg.lucide-pencil")
+    ?.closest("span") as HTMLElement | null
+  assert.ok(kindIconTrigger)
+  assert.ok(editedIconTrigger)
+
+  flushSync(() => kindIconTrigger.click())
+  flushSync(() => editedIconTrigger.click())
+  assert.deepEqual(inspectCalls, ["tx-1", "tx-1"])
+  assert.deepEqual(noteCalls, [])
 })

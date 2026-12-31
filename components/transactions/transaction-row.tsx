@@ -5,6 +5,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { isTransactionKind, type TransactionKind } from "@/lib/api/transactions"
 import { type TransactionListItem } from "@/lib/api/types.generated"
 import {
@@ -20,8 +25,9 @@ import {
   ArrowUpRightIcon,
   Clock3Icon,
   PencilIcon,
+  StickyNoteIcon,
 } from "lucide-react"
-import { memo, useRef } from "react"
+import { memo, useRef, type ReactNode } from "react"
 
 const KIND_PRESENTATION = {
   expense: {
@@ -93,6 +99,130 @@ function TransactionAccountMeta({
   )
 }
 
+function RowIconTooltip({
+  label,
+  className,
+  onActivate,
+  children,
+}: {
+  label: string
+  className: string
+  onActivate: () => void
+  children: ReactNode
+}) {
+  return (
+    <IconTooltip label={label}>
+      <span
+        aria-hidden="true"
+        onClick={onActivate}
+        className={`pointer-events-auto relative z-20 ${className}`}
+      >
+        {children}
+      </span>
+    </IconTooltip>
+  )
+}
+
+const NOTE_SCROLL_KEYS: ReadonlySet<string> = new Set([
+  "ArrowDown",
+  "ArrowUp",
+  "PageDown",
+  "PageUp",
+  "Home",
+  "End",
+])
+
+function scrollNoteRegion(region: HTMLElement, key: string): boolean {
+  if (!NOTE_SCROLL_KEYS.has(key)) return false
+  const maxScroll = Math.max(0, region.scrollHeight - region.clientHeight)
+  if (maxScroll <= 0) return false
+
+  const page = Math.max(region.clientHeight * 0.8, 40)
+  let next = region.scrollTop
+  switch (key) {
+    case "ArrowDown":
+      next += 32
+      break
+    case "ArrowUp":
+      next -= 32
+      break
+    case "PageDown":
+      next += page
+      break
+    case "PageUp":
+      next -= page
+      break
+    case "Home":
+      next = 0
+      break
+    case "End":
+      next = maxScroll
+      break
+    default:
+      return false
+  }
+  region.scrollTop = Math.max(0, Math.min(maxScroll, next))
+  return true
+}
+
+function TransactionNoteIndicator({
+  txId,
+  note,
+  label,
+  onOpenNote,
+}: {
+  txId: string
+  note: string
+  label: string
+  onOpenNote: (id: string) => void
+}) {
+  const noteRegionRef = useRef<HTMLDivElement>(null)
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={label}
+            onClick={() => onOpenNote(txId)}
+            onKeyDown={(event) => {
+              const noteRegion = noteRegionRef.current
+              if (noteRegion && scrollNoteRegion(noteRegion, event.key)) {
+                event.preventDefault()
+              }
+            }}
+            className="pointer-events-auto relative z-20 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <StickyNoteIcon className="size-3.5" aria-hidden="true" />
+          </Button>
+        }
+      />
+      <TooltipContent
+        side="top"
+        align="start"
+        className="flex flex-col items-stretch gap-1.5 rounded-xl px-3 py-2 whitespace-normal"
+      >
+        <div
+          ref={noteRegionRef}
+          data-slot="note-tooltip-note"
+          className="max-h-48 overflow-y-auto overscroll-contain wrap-break-word whitespace-pre-wrap"
+        >
+          {note}
+        </div>
+        <span
+          data-slot="note-tooltip-hint"
+          className="shrink-0 text-xs text-background/70"
+        >
+          Click to open full note
+        </span>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 function TransactionReviewControl({
   txId,
   title,
@@ -138,6 +268,7 @@ export const TransactionRow = memo(function TransactionRow({
   onToggleRow,
   onSelectTransaction,
   onMarkReviewed,
+  onOpenTransactionNote,
   numberFormat,
 }: {
   tx: TransactionListItem
@@ -151,6 +282,7 @@ export const TransactionRow = memo(function TransactionRow({
   onToggleRow: (id: string, checked: boolean, shiftKey?: boolean) => void
   onSelectTransaction: (id: string) => void
   onMarkReviewed: (ids: string[]) => void
+  onOpenTransactionNote: (id: string) => void
 }) {
   const shiftKeyRef = useRef(false)
   const title = tx.remark
@@ -163,17 +295,21 @@ export const TransactionRow = memo(function TransactionRow({
   const foreignSuffix = tx.isForeignCurrency
     ? ` · Foreign (${tx.currency})`
     : ""
+  const rowSubject = `${kindLabel.toLowerCase()} ${title} (${formattedAmount})`
+  const note = tx.note ?? ""
+  const hasNote = note.trim().length > 0
 
   return (
     <li>
       {separated && <Separator className="my-1" />}
       <div
         data-selected={isSelected}
-        className="flex items-center gap-2 rounded-xl p-3 transition-colors hover:bg-muted/70 data-[selected=true]:bg-secondary/60 data-[selected=true]:hover:bg-secondary"
+        className="relative flex items-center gap-2 rounded-xl p-3 transition-colors hover:bg-muted/70 data-[selected=true]:bg-secondary/60 data-[selected=true]:hover:bg-secondary"
       >
         <Checkbox
-          aria-label={`Select ${kindLabel.toLowerCase()} ${title} (${formattedAmount})`}
+          aria-label={`Select ${rowSubject}`}
           checked={isSelected}
+          className="relative z-20"
           onPointerDown={(e) => {
             shiftKeyRef.current = e.shiftKey
           }}
@@ -185,27 +321,37 @@ export const TransactionRow = memo(function TransactionRow({
         <Button
           type="button"
           variant="ghost"
-          aria-label={`Inspect ${kindLabel.toLowerCase()} ${title} (${formattedAmount})${editedSuffix}`}
+          aria-label={`Inspect ${rowSubject}${editedSuffix}`}
           onClick={() => onSelectTransaction(tx.id)}
-          className="grid h-auto min-w-0 flex-1 grid-cols-1 items-center gap-x-4 gap-y-1 px-2 text-left font-normal whitespace-normal hover:bg-transparent sm:grid-cols-[minmax(0,1fr)_auto] dark:hover:bg-transparent"
-        >
+          className="absolute inset-0 z-10 h-full w-full rounded-xl p-0 hover:bg-transparent dark:hover:bg-transparent"
+        />
+        <span className="pointer-events-none grid min-w-0 flex-1 grid-cols-1 items-center gap-x-4 gap-y-1 px-2 text-left font-normal whitespace-normal sm:grid-cols-[minmax(0,1fr)_auto]">
           <span className="min-w-0 space-y-1">
-            <span className="flex items-center gap-2">
-              <IconTooltip label={kindLabel}>
-                <span
-                  aria-hidden="true"
-                  className={`inline-flex size-5 shrink-0 items-center justify-center rounded-md ${presentation.iconClass}`}
-                >
-                  <KindIcon className="size-3.5" aria-hidden="true" />
-                </span>
-              </IconTooltip>
+            <span className="flex min-w-0 items-center gap-2">
+              <RowIconTooltip
+                label={kindLabel}
+                className={`inline-flex size-5 shrink-0 items-center justify-center rounded-md ${presentation.iconClass}`}
+                onActivate={() => onSelectTransaction(tx.id)}
+              >
+                <KindIcon className="size-3.5" aria-hidden="true" />
+              </RowIconTooltip>
               <span className="truncate font-semibold">{title}</span>
+              {hasNote && (
+                <TransactionNoteIndicator
+                  txId={tx.id}
+                  note={note}
+                  label={`Open note for ${rowSubject}`}
+                  onOpenNote={onOpenTransactionNote}
+                />
+              )}
               {tx.manual_override === 1 && (
-                <IconTooltip label="Edited">
-                  <span className="text-muted-foreground">
-                    <PencilIcon className="size-3" aria-hidden="true" />
-                  </span>
-                </IconTooltip>
+                <RowIconTooltip
+                  label="Edited"
+                  className="text-muted-foreground"
+                  onActivate={() => onSelectTransaction(tx.id)}
+                >
+                  <PencilIcon className="size-3" aria-hidden="true" />
+                </RowIconTooltip>
               )}
             </span>
             <TransactionAccountMeta
@@ -237,14 +383,16 @@ export const TransactionRow = memo(function TransactionRow({
               {foreignSuffix}
             </span>
           </span>
-        </Button>
-        <TransactionReviewControl
-          txId={tx.id}
-          title={title}
-          reviewed={tx.reviewed}
-          actionsDisabled={actionsDisabled}
-          onMarkReviewed={onMarkReviewed}
-        />
+        </span>
+        <span className="relative z-20">
+          <TransactionReviewControl
+            txId={tx.id}
+            title={title}
+            reviewed={tx.reviewed}
+            actionsDisabled={actionsDisabled}
+            onMarkReviewed={onMarkReviewed}
+          />
+        </span>
       </div>
     </li>
   )

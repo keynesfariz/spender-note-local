@@ -41,6 +41,7 @@ type TransactionListPaginationProps = {
 
 export type TransactionListActionProps = {
   onSelectTransaction: (id: string) => void
+  onOpenTransactionNote: (id: string) => void
   onMarkAsTransfer: (selected: TransactionListItem[]) => void
   onMarkReviewed: (ids: string[]) => void
   isMarkingReviewed: boolean
@@ -75,6 +76,7 @@ function TransactionListBody({
   onToggleRow,
   onSelectTransaction,
   onMarkReviewed,
+  onOpenTransactionNote,
 }: {
   transactions: TransactionListItem[]
   accountTypesById: Record<string, string>
@@ -89,6 +91,7 @@ function TransactionListBody({
   onToggleRow: (id: string, checked: boolean, shiftKey?: boolean) => void
   onSelectTransaction: (id: string) => void
   onMarkReviewed: (ids: string[]) => void
+  onOpenTransactionNote: (id: string) => void
 }) {
   const numberFormat = useNumberFormat()
   if (isLoading) {
@@ -140,6 +143,7 @@ function TransactionListBody({
           onToggleRow={onToggleRow}
           onSelectTransaction={onSelectTransaction}
           onMarkReviewed={onMarkReviewed}
+          onOpenTransactionNote={onOpenTransactionNote}
         />
       ))}
     </ul>
@@ -432,6 +436,7 @@ export function TransactionList({
           onToggleRow={controller.handleRowToggle}
           onSelectTransaction={actions.onSelectTransaction}
           onMarkReviewed={actions.onMarkReviewed}
+          onOpenTransactionNote={actions.onOpenTransactionNote}
         />
       </CardContent>
 

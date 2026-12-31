@@ -9,6 +9,9 @@ import type { transactionsQuery } from "@/lib/api/transactions"
 import { getErrorMessage } from "@/lib/errors"
 
 export type ReviewDirection = "previous" | "next"
+export type ReviewTab = "details" | "note"
+
+const DEFAULT_REVIEW_TAB: ReviewTab = "details"
 
 type LedgerParams = NonNullable<Parameters<typeof transactionsQuery>[0]>
 
@@ -16,6 +19,7 @@ type ReviewSession = {
   id: string
   scope: string
   pending: boolean
+  initialTab: ReviewTab
   error?: string
 }
 
@@ -47,6 +51,7 @@ function deriveReviewState(
       previousId,
       nextId,
       pending: false,
+      initialTab: DEFAULT_REVIEW_TAB,
       error: undefined,
     }
   }
@@ -55,6 +60,7 @@ function deriveReviewState(
     previousId,
     nextId,
     pending: session.pending,
+    initialTab: session.initialTab,
     error: session.error,
   }
 }
@@ -164,18 +170,16 @@ export function useTransactionReview({
     enabled: Boolean(session && session.scope === scope),
   })
 
-  const { sessionId, previousId, nextId, pending, error } = deriveReviewState(
-    session,
-    neighborsQuery.data?.neighbors
-  )
+  const { sessionId, previousId, nextId, pending, initialTab, error } =
+    deriveReviewState(session, neighborsQuery.data?.neighbors)
 
   const open = useCallback(
-    (id: string) => {
+    (id: string, tab: ReviewTab = DEFAULT_REVIEW_TAB) => {
       openId.current = id
       void queryClient.prefetchQuery(
         transactionInspectorQuery(id, neighborScope)
       )
-      setSession({ id, scope, pending: false })
+      setSession({ id, scope, pending: false, initialTab: tab })
     },
     [neighborScope, queryClient, scope]
   )
@@ -220,6 +224,7 @@ export function useTransactionReview({
     previous: Boolean(previousId),
     next: Boolean(nextId),
     pending,
+    initialTab,
     error,
     open,
     close,

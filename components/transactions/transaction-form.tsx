@@ -10,6 +10,7 @@ import { AmountInput } from "@/components/amount-input"
 import { CategoryField } from "@/components/categories/category-field"
 import { DatePicker } from "@/components/date-picker"
 import { IconTooltip } from "@/components/icon-tooltip"
+import type { ReviewTab } from "@/hooks/use-transaction-review"
 import { UNASSIGNED_ACCOUNT, type MagicField } from "@/lib/transaction-draft"
 import { TagMultiSelect } from "@/components/tags/tag-multi-select"
 import { Badge } from "@/components/ui/badge"
@@ -348,15 +349,17 @@ export function TransactionForm({
   note,
   noteActions,
   sourceTab,
+  initialTab = "details",
   ...tabs
 }: {
   details: ReactNode
   note: ComponentProps<typeof TransactionNoteField>
   noteActions?: ReactNode
   sourceTab?: { count: number; content?: ReactNode }
+  initialTab?: ReviewTab
 } & Pick<ComponentProps<typeof Tabs>, "value" | "onValueChange">) {
   return (
-    <Tabs className="gap-4" defaultValue="details" {...tabs}>
+    <Tabs className="gap-4" defaultValue={initialTab} {...tabs}>
       <TabsList
         variant="line"
         className="max-w-full overflow-x-auto"

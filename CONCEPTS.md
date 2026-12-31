@@ -68,6 +68,10 @@ A transaction the user has explicitly marked as reviewed, as distinct from merel
 
 The free-text label describing what an expense was for. It is required on expense transactions and optional on income.
 
+### Note
+
+Free-form text attached to a transaction, optionally populated by Magic Enrich and editable from the transaction inspector. Transaction search matches note text in addition to the remark.
+
 ## Ingestion and Triage
 
 ### Email admission

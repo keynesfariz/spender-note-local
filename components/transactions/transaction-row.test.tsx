@@ -40,29 +40,69 @@ function makeTx(
   }
 }
 
-async function renderRow(t: TestContext, tx: TransactionListItem) {
+type TestButton = {
+  click: () => void
+  focus: () => void
+  blur: () => void
+  dispatchEvent: (event: unknown) => boolean
+  getAttribute: (name: string) => string | null
+  contains: (node: unknown) => boolean
+  tagName: string
+  type: string
+}
+
+type RowHandlers = {
+  onToggleRow?: (id: string, checked: boolean, shiftKey?: boolean) => void
+  onSelectTransaction?: (id: string) => void
+  onMarkReviewed?: (ids: string[]) => void
+  onOpenTransactionNote?: (id: string) => void
+}
+
+async function renderRow(
+  t: TestContext,
+  tx: TransactionListItem,
+  handlers: RowHandlers = {}
+) {
   return renderInDom(
     t,
     async () => {
+      const { TooltipProvider } = await import("@/components/ui/tooltip")
       const { TransactionRow } = await import("./transaction-row")
       return (
-        <TransactionRow
-          tx={tx}
-          accountType="wallet"
-          categoryIcon={undefined}
-          timezone="UTC"
-          isSelected={false}
-          separated={false}
-          actionsDisabled={false}
-          numberFormat={DEFAULT_NUMBER_FORMAT}
-          onToggleRow={() => {}}
-          onSelectTransaction={() => {}}
-          onMarkReviewed={() => {}}
-        />
+        <TooltipProvider delay={0}>
+          <TransactionRow
+            tx={tx}
+            accountType="wallet"
+            categoryIcon={undefined}
+            timezone="UTC"
+            isSelected={false}
+            separated={false}
+            actionsDisabled={false}
+            numberFormat={DEFAULT_NUMBER_FORMAT}
+            onToggleRow={handlers.onToggleRow ?? (() => {})}
+            onSelectTransaction={handlers.onSelectTransaction ?? (() => {})}
+            onMarkReviewed={handlers.onMarkReviewed ?? (() => {})}
+            onOpenTransactionNote={handlers.onOpenTransactionNote ?? (() => {})}
+          />
+        </TooltipProvider>
       )
     },
     { containerTag: "ul" }
   )
+}
+
+async function waitFor(assertion: () => void, attempts = 20) {
+  let lastError: unknown
+  for (let i = 0; i < attempts; i++) {
+    try {
+      assertion()
+      return
+    } catch (error) {
+      lastError = error
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  }
+  throw lastError
 }
 
 const ROW_CASES = [
@@ -122,7 +162,7 @@ for (const tc of ROW_CASES) {
       `button[aria-label="${tc.expectedInspectLabel}"]`
     )
     assert.ok(inspectBtn, "Inspect button should carry unsigned aria-label")
-    const amountEl = Array.from(inspectBtn.querySelectorAll("span")).find(
+    const amountEl = Array.from(container.querySelectorAll("span")).find(
       (el) => el.textContent?.trim() === tc.expectedSignedAmount
     )
     assert.ok(
@@ -134,7 +174,7 @@ for (const tc of ROW_CASES) {
       `Expected row amount to use ${tc.expectedAmountClass}`
     )
     assert.ok(
-      inspectBtn.querySelector(`svg.${tc.expectedKindIconClass}`),
+      container.querySelector(`svg.${tc.expectedKindIconClass}`),
       `Expected ${tc.expectedKindIconClass} kind icon to render`
     )
 
@@ -148,5 +188,243 @@ for (const tc of ROW_CASES) {
 
     const checkbox = container.querySelector('[role="checkbox"]')
     assert.equal(checkbox?.getAttribute("aria-label"), tc.expectedCheckboxLabel)
+    assert.equal(
+      container.querySelector('button[aria-label^="Open note for"]'),
+      null
+    )
   })
 }
+
+test("noted rows show a sibling note button with full multiline tooltip and hint", async (t) => {
+  const note =
+    "Line one\nLine two with enough text to wrap across lines\n\nFinal line"
+  const tx = makeTx({ note })
+  const { container, document, window, flushSync } = await renderRow(t, tx)
+
+  const noteBtn = container.querySelector(
+    'button[aria-label="Open note for expense Kopi Kenangan ($45.00)"]'
+  ) as unknown as TestButton | null
+  assert.ok(noteBtn, "Noted row should render a note button")
+  const inspectBtn = container.querySelector(
+    'button[aria-label="Inspect expense Kopi Kenangan ($45.00)"]'
+  ) as unknown as { contains: (node: unknown) => boolean } | null
+  assert.ok(inspectBtn)
+  assert.equal(inspectBtn.contains(noteBtn), false)
+
+  flushSync(() => noteBtn.focus())
+  await waitFor(() => {
+    const tooltip = document.querySelector('[data-slot="tooltip-content"]')
+    assert.ok(tooltip, "Focus should open the note tooltip")
+  })
+
+  const tooltip = document.querySelector('[data-slot="tooltip-content"]')!
+  const noteRegion = tooltip.querySelector('[data-slot="note-tooltip-note"]')!
+  assert.ok(noteRegion, "Tooltip should include the note region")
+  assert.equal(noteRegion.textContent, note)
+  assert.ok(noteRegion.classList.contains("whitespace-pre-wrap"))
+  assert.ok(noteRegion.classList.contains("wrap-break-word"))
+  assert.ok(noteRegion.classList.contains("max-h-48"))
+  assert.ok(noteRegion.classList.contains("overflow-y-auto"))
+
+  const hint = tooltip.querySelector('[data-slot="note-tooltip-hint"]')!
+  assert.ok(hint, "Tooltip should include the open-full-note hint")
+  assert.equal(hint.textContent?.trim(), "Click to open full note")
+  assert.equal(noteRegion.contains(hint), false)
+  assert.equal(tooltip.contains(hint), true)
+
+  flushSync(() => {
+    noteBtn.dispatchEvent(
+      new window.MouseEvent("mouseleave", { bubbles: true })
+    )
+    noteBtn.blur()
+  })
+})
+
+test("long unbroken notes stay intact inside the capped scroll region with the hint outside", async (t) => {
+  const note = `${"LongWordWithoutAnySpaces".repeat(18)}\nSecond paragraph ${"x".repeat(120)}`
+  const tx = makeTx({ note })
+  const { container, document, flushSync } = await renderRow(t, tx)
+
+  const noteBtn = container.querySelector(
+    'button[aria-label="Open note for expense Kopi Kenangan ($45.00)"]'
+  ) as unknown as TestButton | null
+  assert.ok(noteBtn)
+  flushSync(() => noteBtn.focus())
+  await waitFor(() => {
+    assert.ok(document.querySelector('[data-slot="tooltip-content"]'))
+  })
+
+  const tooltip = document.querySelector('[data-slot="tooltip-content"]')!
+  const noteRegion = tooltip.querySelector('[data-slot="note-tooltip-note"]')!
+  const hint = tooltip.querySelector('[data-slot="note-tooltip-hint"]')!
+  assert.equal(noteRegion.textContent, note)
+  assert.equal(hint.textContent?.trim(), "Click to open full note")
+  assert.equal(noteRegion.contains(hint), false)
+  assert.ok(noteRegion.classList.contains("overflow-y-auto"))
+  assert.ok(noteRegion.classList.contains("max-h-48"))
+})
+
+test("keyboard scroll keys scroll an open long-note tooltip without closing it or activating the note action", async (t) => {
+  const noteBtnLabel = "Open note for expense Kopi Kenangan ($45.00)"
+  const tx = makeTx({ note: "Long note ".repeat(80) })
+  const noteCalls: string[] = []
+  const { container, document, window, flushSync } = await renderRow(t, tx, {
+    onOpenTransactionNote: (id) => noteCalls.push(id),
+  })
+
+  const noteBtn = container.querySelector(
+    `button[aria-label="${noteBtnLabel}"]`
+  ) as unknown as TestButton | null
+  assert.ok(noteBtn)
+  flushSync(() => noteBtn.focus())
+  await waitFor(() => {
+    assert.ok(document.querySelector('[data-slot="tooltip-content"]'))
+  })
+
+  const noteRegion = document.querySelector('[data-slot="note-tooltip-note"]')!
+  let scrollTop = 0
+  Object.defineProperties(noteRegion, {
+    clientHeight: { configurable: true, value: 100 },
+    scrollHeight: { configurable: true, value: 500 },
+    scrollTop: {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = Math.max(0, Math.min(400, value))
+      },
+    },
+  })
+
+  function keydown(key: string) {
+    const event = new window.KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      cancelable: true,
+    })
+    flushSync(() => {
+      noteBtn!.dispatchEvent(event)
+    })
+    return event
+  }
+
+  const arrowEvent = keydown("ArrowDown")
+  assert.equal(arrowEvent.defaultPrevented, true)
+  assert.ok(scrollTop > 0, "ArrowDown should scroll the note region")
+  assert.deepEqual(noteCalls, [])
+  assert.ok(document.querySelector('[data-slot="tooltip-content"]'))
+
+  const beforePageDown = scrollTop
+  keydown("PageDown")
+  assert.ok(scrollTop > beforePageDown, "PageDown should scroll further")
+  keydown("End")
+  assert.equal(scrollTop, 400)
+  keydown("Home")
+  assert.equal(scrollTop, 0)
+  assert.ok(document.querySelector('[data-slot="tooltip-content"]'))
+  assert.deepEqual(noteCalls, [])
+
+  const enterEvent = keydown("Enter")
+  const spaceEvent = keydown(" ")
+  assert.equal(enterEvent.defaultPrevented, false)
+  assert.equal(spaceEvent.defaultPrevented, false)
+  assert.deepEqual(noteCalls, [])
+})
+
+test("note button activation calls only the note-open callback", async (t) => {
+  const tx = makeTx({ note: "Delivered package" })
+  const noteCalls: string[] = []
+  const inspectCalls: string[] = []
+  const { container, flushSync } = await renderRow(t, tx, {
+    onOpenTransactionNote: (id) => noteCalls.push(id),
+    onSelectTransaction: (id) => inspectCalls.push(id),
+  })
+
+  const noteBtn = container.querySelector(
+    'button[aria-label="Open note for expense Kopi Kenangan ($45.00)"]'
+  ) as unknown as TestButton | null
+  assert.ok(noteBtn)
+  assert.equal(noteBtn.tagName, "BUTTON")
+  assert.equal(noteBtn.type, "button")
+  flushSync(() => noteBtn.click())
+  assert.deepEqual(noteCalls, ["tx-1"])
+  assert.deepEqual(inspectCalls, [])
+})
+
+for (const activeNote of [null, "", "   \n\t "]) {
+  test(`un-noted row (${JSON.stringify(activeNote)}) renders no note button and keeps existing labels and controls`, async (t) => {
+    const tx = makeTx({ note: activeNote, reviewed: 0 })
+    const { container } = await renderRow(t, tx)
+
+    assert.equal(
+      container.querySelector('button[aria-label^="Open note for"]'),
+      null
+    )
+    assert.ok(
+      container.querySelector(
+        'button[aria-label="Inspect expense Kopi Kenangan ($45.00)"]'
+      )
+    )
+    assert.equal(
+      container.querySelector('[role="checkbox"]')?.getAttribute("aria-label"),
+      "Select expense Kopi Kenangan ($45.00)"
+    )
+    assert.ok(
+      container.querySelector(
+        'button[aria-label="Mark Kopi Kenangan as reviewed"]'
+      )
+    )
+    assert.ok(
+      Array.from(container.querySelectorAll("span")).some(
+        (span) => span.textContent?.trim() === "\u2212$45.00"
+      )
+    )
+    assert.ok(container.querySelector("svg.lucide-arrow-up-right"))
+  })
+}
+
+test("primary row inspect, checkbox, and review controls stay independently operable on noted rows", async (t) => {
+  const tx = makeTx({ note: "Delivered package", reviewed: 0 })
+  const toggles: [string, boolean, boolean | undefined][] = []
+  const inspectCalls: string[] = []
+  const reviewCalls: string[][] = []
+  const noteCalls: string[] = []
+  const { container, flushSync } = await renderRow(t, tx, {
+    onToggleRow: (id, checked, shiftKey) =>
+      toggles.push([id, checked, shiftKey]),
+    onSelectTransaction: (id) => inspectCalls.push(id),
+    onMarkReviewed: (ids) => reviewCalls.push(ids),
+    onOpenTransactionNote: (id) => noteCalls.push(id),
+  })
+
+  const inspectBtn = container.querySelector(
+    'button[aria-label="Inspect expense Kopi Kenangan ($45.00)"]'
+  ) as unknown as TestButton | null
+  const noteBtn = container.querySelector(
+    'button[aria-label="Open note for expense Kopi Kenangan ($45.00)"]'
+  ) as unknown as TestButton | null
+  const checkbox = container.querySelector('[role="checkbox"]') as unknown as {
+    click: () => void
+  }
+  const reviewBtn = container.querySelector(
+    'button[aria-label="Mark Kopi Kenangan as reviewed"]'
+  ) as unknown as TestButton | null
+  assert.ok(inspectBtn)
+  assert.ok(noteBtn)
+  assert.ok(reviewBtn)
+
+  flushSync(() => inspectBtn.click())
+  assert.deepEqual(inspectCalls, ["tx-1"])
+  assert.deepEqual(noteCalls, [])
+
+  flushSync(() => noteBtn.click())
+  assert.deepEqual(noteCalls, ["tx-1"])
+  assert.deepEqual(inspectCalls, ["tx-1"])
+
+  flushSync(() => checkbox.click())
+  assert.equal(toggles.length, 1)
+  assert.equal(toggles[0]?.[0], "tx-1")
+  assert.equal(toggles[0]?.[1], true)
+
+  flushSync(() => reviewBtn.click())
+  assert.deepEqual(reviewCalls, [["tx-1"]])
+})

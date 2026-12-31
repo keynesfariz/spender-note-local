@@ -153,6 +153,7 @@ function InspectorFormBody({
 
   return (
     <TransactionForm
+      initialTab={review.initialTab}
       note={{
         disabled: isTransfer || isFormInert,
         value: draft.note,

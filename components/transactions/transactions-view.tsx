@@ -278,6 +278,10 @@ function ConfiguredTransactionsView({
     onRefreshLocale,
   })
   const { queryState, skipped, triage } = controller
+  const openTransactionNote = useCallback(
+    (id: string) => controller.review.open(id, "note"),
+    [controller.review.open]
+  )
 
   return (
     <>
@@ -384,6 +388,7 @@ function ConfiguredTransactionsView({
           }}
           actions={{
             onSelectTransaction: controller.review.open,
+            onOpenTransactionNote: openTransactionNote,
             onMarkAsTransfer: (selected) =>
               controller.setTransferTargets(
                 selected.map((transaction) => ({
